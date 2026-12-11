@@ -1,0 +1,242 @@
+import * as T from 'three'
+import { halo, texture } from './paint.js'
+
+const glow = halo()
+const gold = new T.MeshStandardMaterial({ color: 0xbb7c39, metalness: 0.63, roughness: 0.59 })
+const wax = new T.MeshStandardMaterial({ color: 0xba8d5b, roughness: 0.81 })
+const dark = new T.MeshStandardMaterial({ color: 0x392217, metalness: 0.5 })
+const tau = 2 * Math.PI
+export function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const m = new T.Mesh(geometry, material)
+  m.position.set(x, y, z)
+  parent.add(m)
+  return m
+}
+export function radiance(parent, color, scale, x = 0, y = 0, z = 0, opacity = 0.75) {
+  const s = new T.Sprite(
+    new T.SpriteMaterial({
+      map: glow,
+      color,
+      blending: T.AdditiveBlending,
+      opacity,
+      depthWrite: false,
+      transparent: true,
+    }),
+  )
+  s.scale.setScalar(scale)
+  s.position.set(x, y, z)
+  parent.add(s)
+  return s
+}
+function candle(parent, x, z, h, r) {
+  const group = new T.Group()
+  parent.add(group)
+  group.position.set(x, 0, z)
+  const ring = (rad, y, width) =>
+    (mesh(group, new T.TorusGeometry(rad, width, 8, 40), gold, 0, y).rotation.x = Math.PI / 2)
+  const cylinder = (top, base, height, y, mat) =>
+    mesh(group, new T.CylinderGeometry(top, base, height, 36), mat, 0, y)
+  cylinder(r * 1.5, r * 1.72, 0.08, 0.05, dark)
+  ring(r * 1.67, 0.09, 0.04)
+  cylinder(r * 1.3, r * 1.35, 0.11, 0.14, gold)
+  ring(r * 1.25, 0.18, 0.035)
+  cylinder(r, r, h - 0.15, h / 2 + 0.075, wax).castShadow = true
+  ring(r * 1.03, 0.23, 0.035)
+  for (let i = 0; i < 12; i++) {
+    const a = (tau * i) / 12,
+      d = (0.08 + 0.23 * (Math.cos(i * 48.24) * 0.5 + 0.5)) * (h - 0.16)
+    const drip = mesh(
+      group,
+      new T.SphereGeometry(0.047, 8, 10),
+      wax,
+      Math.cos(a) * r * 0.96,
+      h - d * 0.5,
+      Math.sin(a) * r * 0.96,
+    )
+    drip.scale.y = 1 + d * 11
+  }
+  cylinder(0.018, 0.025, 0.18, h + 0.05, dark)
+  const flameProfile = [
+    [0, -1],
+    [0.63, -0.88],
+    [0.91, -0.57],
+    [1, -0.2],
+    [0.86, 0.09],
+    [0.56, 0.43],
+    [0.21, 0.83],
+    [0, 1.35],
+  ]
+  const flame = mesh(
+    group,
+    new T.LatheGeometry(
+      flameProfile.map(([u, v]) => new T.Vector2(u, v)),
+      20,
+    ),
+    new T.MeshBasicMaterial({ color: 0xfff8c6 }),
+    0,
+    h + 0.265,
+  )
+  const aura = radiance(group, 0xff8d25, 2.6, 0, h + 0.36, 0, 1)
+  radiance(group, 0xffce54, 1.1, 0, h + 0.26, 0, 0.93)
+  return (t) => {
+    const f = 0.92 + 0.07 * Math.sin(t * 8 + x) + 0.08 * Math.cos(t * 11 + z)
+    flame.scale.set(0.086, 0.26 * f, 0.086)
+    flame.rotation.z = 0.13 * Math.sin(t * 6 + x)
+    aura.scale.setScalar(2.8 * f)
+  }
+}
+function crystals(scene, x, z, tint) {
+  const group = new T.Group()
+  scene.add(group)
+  group.position.set(x, 0, z)
+  const mat = new T.MeshPhysicalMaterial({
+    color: tint,
+    metalness: 0.32,
+    roughness: 0.14,
+    flatShading: true,
+    emissive: tint,
+    emissiveIntensity: 0.15,
+    clearcoat: 1,
+    iridescence: 0.42,
+  })
+  const fill = new T.PointLight(tint, 2.3, 3.2, 1.6)
+  fill.position.set(0.58, 1.65, 0.45)
+  group.add(fill)
+  for (let i = 0; i < 7; i++) {
+    const a = (tau * i) / 6,
+      r = i === 6 ? 0 : 0.34,
+      h = i === 6 ? 1.36 : 0.36 + (1 + Math.cos(i * 9)) * 0.23
+    const prism = new T.Group()
+    group.add(prism)
+    prism.position.set(r * Math.cos(a), 0, r * Math.sin(a))
+    prism.rotation.z = -r * 1.46 * Math.cos(a)
+    prism.rotation.x = 1.46 * r * Math.sin(a)
+    mesh(prism, new T.CylinderGeometry(0.16, 0.21, h, 5), mat, 0, h * 0.5).castShadow = true
+    mesh(prism, new T.ConeGeometry(0.16, 0.42, 5), mat, 0, h + 0.207)
+  }
+  radiance(group, tint, 2.2, 0, 0.9, 0, 0.54)
+}
+export function sceneSetting(scene, board) {
+  const mat = new T.MeshStandardMaterial({ map: texture(board), roughness: 0.79, metalness: 0.07 })
+  const table = mesh(scene, new T.PlaneGeometry(27.6, 17.8), mat)
+  table.rotation.x = -Math.PI / 2
+  table.receiveShadow = true
+  const under = mesh(
+    scene,
+    new T.BoxGeometry(80, 0.45, 60),
+    new T.MeshStandardMaterial({ color: 0x110f10 }),
+    0,
+    -0.25,
+    0,
+  )
+  under.receiveShadow = true
+  scene.add(new T.HemisphereLight(0xfff9fa, 0x7499bb, 1.54))
+  const key = new T.DirectionalLight(0xffebcf, 1.94)
+  key.position.set(-6, 12, -5)
+  key.castShadow = true
+  key.shadow.mapSize.set(2048, 2048)
+  Object.assign(key.shadow.camera, { left: -15, right: 15, bottom: -12, top: 12, near: 0.1, far: 42 })
+  key.shadow.normalBias = 0.015
+  key.shadow.bias = -0.00018
+  key.shadow.radius = 3
+  scene.add(key)
+  const tick = []
+  for (const side of [-1, 1]) {
+    const x = side === 1 ? 10.54 : -8.83,
+      z = side === 1 ? -4.22 : 5.66
+    tick.push(
+      candle(scene, x, z, 1.75, 0.42),
+      candle(scene, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32),
+      candle(scene, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28),
+    )
+    const light = new T.PointLight(0xff892e, 18, 7, 1.65)
+    light.position.set(x - 0.5 * side, 2.92, z + 0.38 * side)
+    scene.add(light)
+    tick.push((t) => (light.intensity = 13 + 1.72 * Math.sin(t * 7 * side) + 1.16 * Math.sin(t * 13)))
+    crystals(scene, side === 1 ? -10.77 : 9.94, side === 1 ? -1.1 : 1.34, side === 1 ? 0xb65aff : 0x127694)
+    for (let j = 0; j < 9; j++) {
+      const u = x + side * Math.sin(j * 43) * 0.88,
+        v = z + side * (1.52 + 0.58 * Math.cos(j * 65))
+      const coin = mesh(scene, new T.CylinderGeometry(0.18, 0.19, 0.05, 24), gold, u, 0.04 + j * 0.014, v)
+      coin.rotation.z = Math.sin(j * 5) * 0.18
+      coin.castShadow = true
+      mesh(coin, new T.TorusGeometry(0.126, 0.013, 5, 22), gold, 0, 0.031, 0).rotation.x = Math.PI / 2
+    }
+  }
+  const motes = new Float32Array(175 * 3)
+  for (let i = 0; i < motes.length; i += 3) {
+    motes[i] = Math.random() * 24 - 12
+    motes[i + 1] = Math.random() * 3
+    motes[i + 2] = Math.random() * 15 - 7.5
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.BufferAttribute(motes, 3))
+  const dust = new T.Points(
+    geo,
+    new T.PointsMaterial({
+      size: 0.128,
+      color: 0xffcd71,
+      map: glow,
+      transparent: true,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+      opacity: 0.79,
+    }),
+  )
+  scene.add(dust)
+  const heart = radiance(scene, 0x3aede7, 1.5, 0, 0.23, 0, 0.7)
+  return (t, dt) => {
+    for (const f of tick) f(t)
+    for (let i = 0; i < motes.length; i += 3) {
+      motes[i + 1] = (motes[i + 1] + dt * (0.07 + 0.06 * Math.sin(i))) % 3
+      motes[i] += 0.046 * Math.sin(t + i) * dt
+    }
+    geo.attributes.position.needsUpdate = true
+    heart.material.opacity = 0.58 + 0.16 * Math.cos(t * 1.8)
+  }
+}
+export function targeting(scene, from, to, color) {
+  const group = new T.Group()
+  scene.add(group)
+  const a = from.clone(),
+    b = to.clone(),
+    dir = b.clone().sub(a).normalize()
+  a.addScaledVector(dir, 0.46)
+  b.addScaledVector(dir, -0.45)
+  a.y += 0.22
+  b.y += 0.22
+  const mid = a.clone().lerp(b, 0.52)
+  mid.y += Math.min(3, a.distanceTo(b) * 0.56)
+  mid.x += 0.45
+  const curve = new T.QuadraticBezierCurve3(a, mid, b)
+  for (const [r, alpha, col] of [
+    [0.14, 0.11, color],
+    [0.076, 0.46, color],
+    [0.031, 1, 0xffefd6],
+  ]) {
+    const mat = new T.MeshBasicMaterial({
+      color: col,
+      transparent: true,
+      opacity: alpha,
+      blending: T.AdditiveBlending,
+      depthWrite: false,
+    })
+    mesh(group, new T.TubeGeometry(curve, 40, r, 8, false), mat)
+  }
+  const arrow = mesh(group, new T.ConeGeometry(0.19, 0.53, 10), new T.MeshBasicMaterial({ color }))
+  arrow.position.copy(b)
+  arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), curve.getTangent(1))
+  radiance(group, color, 1.25).position.copy(a)
+  radiance(group, color, 1.5).position.copy(b)
+  const sparks = Array.from({ length: 7 }, () => radiance(group, color, 0.41))
+  group.userData.animate = (t) =>
+    sparks.forEach((s, i) => s.position.copy(curve.getPointAt((t * 0.74 + i / 7) % 1)))
+  return group
+}
+export function discard(obj) {
+  obj.removeFromParent()
+  obj.traverse((m) => {
+    if (m.isMesh) m.geometry.dispose()
+    if (m.material) m.material.dispose()
+  })
+}

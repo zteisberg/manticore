@@ -1,0 +1,25 @@
+{
+  "name": "3dtrice",
+  "productName": "3Dtrice",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "main": "app/main.cjs",
+  "scripts": {
+    "start": "node scripts/start.mjs",
+    "build": "node scripts/build.mjs",
+    "package": "node scripts/build.mjs --package",
+    "test": "node --test test/*.test.*"
+  },
+  "devDependencies": {
+    "@fontsource-variable/dm-sans": "^5.3.1",
+    "@fontsource/cinzel": "^5.3.1",
+    "@resvg/resvg-js": "^2.6.2",
+    "electron": "^45.7.0",
+    "esbuild": "^0.28.2",
+    "lucide": "^1.90.0",
+    "prettier": "^3.10.2",
+    "resedit": "^3.1.1",
+    "three": "^0.187.0"
+  }
+}

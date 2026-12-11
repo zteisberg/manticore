@@ -1,0 +1,6 @@
+node_modules/
+art/
+dist/
+builds/
+*.log
+*.tmp

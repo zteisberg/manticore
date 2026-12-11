@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; font-src 'self'"
+    />
+    <title>3Dtrice</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="3D tabletop"></canvas>
+    <div class="shade"></div>
+    <div id="hud">
+      <header>
+        <div class="brand">
+          <svg
+            width="44"
+            height="44"
+            viewBox="0 0 48 48"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          >
+            <path d="M24 2 27 16 43 9 32 22 45 26 30 28 24 45 18 28 3 26 16 22 5 9 21 16Z" />
+            <path d="m24 10 3 11 9 3-9 2-3 11-3-11-9-2 9-3Z" fill="currentColor" />
+            <path d="M11 33q13 15 26 0M12 10q12-8 24 0" /></svg
+          >3Dtrice
+        </div>
+        <div class="phase">
+          <div class="turn"><i></i><span id="turn"></span><i></i></div>
+          <div id="phase"></div>
+          <div id="progress"></div>
+        </div>
+        <nav>
+          <button id="source" hidden><span id="sourceText">Connect</span></button
+          ><button id="zones" title="Browse zones (G)"></button
+          ><button id="sound" title="Toggle sound (M)"></button
+          ><button id="help" title="Controls (?)"></button>
+        </nav>
+      </header>
+      <div id="players"></div>
+      <footer>
+        <div id="demo">
+          <div class="overline" id="caption">Demo match</div>
+          <select id="count" aria-label="Players" title="Choose demo size">
+            <option value="2">2 players</option>
+            <option value="3">3 players</option>
+            <option value="4" selected>4 players</option>
+            <option value="5">5 players</option>
+            <option value="6">6 players</option>
+            <option value="7">7 players</option>
+            <option value="8">8 players</option>
+          </select>
+          <div class="rail">
+            <button id="prev" title="Previous moment (Left)"></button
+            ><button id="play" title="Play or pause (Space)"></button
+            ><button id="next" title="Next moment (Right)"></button><span id="steps"></span
+            ><button id="reset" title="Restart demo (R)"></button>
+          </div>
+        </div>
+        <div id="liveInfo" class="rail" hidden>
+          <span id="status"></span><button id="privacy" title="Hide or show your hand (P)"></button
+          ><button id="redeal" title="Reshuffle practice deck" hidden>Redeal</button
+          ><button id="back" title="Back to demo">Demo</button>
+        </div>
+        <div class="rail view">
+          <button id="camera" title="Cycle camera (C)"><span>Table</span></button
+          ><button id="home" title="Reset view (Home)"></button
+          ><button id="full" title="Fullscreen (F)"></button>
+        </div>
+      </footer>
+      <div id="toast"></div>
+    </div>
+    <dialog id="library" class="panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small>Table zones</small>
+      <h2 id="seatName"></h2>
+      <div class="listbar">
+        <select id="seatPicker" aria-label="Player"></select>
+        <div id="tabs"></div>
+      </div>
+      <div id="collection"></div>
+    </dialog>
+    <dialog id="details">
+      <div id="preview"></div>
+      <div id="info">
+        <button class="close" title="Close (Esc)"></button><small id="kind"></small>
+        <h2 id="title"></h2>
+        <p id="note"></p>
+        <div id="actions"></div>
+      </div>
+    </dialog>
+    <dialog id="guide" class="panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small>3Dtrice</small>
+      <h2>Table controls</h2>
+      <dl>
+        <dt>Focus a seat</dt>
+        <dd>Portrait or 1–9</dd>
+        <dt>Browse zones / hide hand</dt>
+        <dd>G / P</dd>
+        <dt>Inspect a card</dt>
+        <dd>Click</dd>
+        <dt>Orbit / pan</dt>
+        <dd>Drag / right drag</dd>
+        <dt>Zoom / reset view</dt>
+        <dd>Wheel / Home</dd>
+        <dt>Camera / fullscreen</dt>
+        <dd>C / F</dd>
+        <dt>Sound / hide interface</dt>
+        <dd>M / H</dd>
+      </dl>
+      <small>Demo and practice</small>
+      <dl>
+        <dt>Play demo / pause</dt>
+        <dd>Space</dd>
+        <dt>Step demo / restart</dt>
+        <dd>← &nbsp; → &nbsp; / R</dd>
+        <dt>Draw / move</dt>
+        <dd>Click deck / drag card</dd>
+        <dt>Tap or untap</dt>
+        <dd>Right click</dd>
+        <dt>Toggle a target</dt>
+        <dd>Shift + drag between cards</dd>
+      </dl>
+      <p>Each step restores its scene. Your edits stay until you step or restart.</p>
+    </dialog>
+    <dialog id="connect" class="panel">
+      <button class="close" title="Close (Esc)"></button><small>Table source</small>
+      <h2>Cockatrice</h2>
+      <div id="connection"></div>
+      <div id="launchOptions">
+        <p>
+          Close Cockatrice first. Launch it here, then start a local game or join a table. 3Dtrice follows
+          your seat and sends no game commands.
+        </p>
+        <label><input type="checkbox" id="online" /> Include online games</label>
+        <p class="warning">
+          This session turns on diagnostics in Cockatrice. Its own local log can include hand contents, deck
+          lists and chat. Keep that log private. Launch Cockatrice normally next time to return to standard
+          logging.
+        </p>
+        <button class="action primary" id="launch">Launch Cockatrice</button>
+      </div>
+      <div id="attached" hidden>
+        <p id="sessionNote"></p>
+        <select id="games" aria-label="Choose game"></select>
+        <button class="action primary" id="watch">Watch table</button>
+      </div>
+      <div class="extras">
+        <small>Practice</small>
+        <p>
+          Load a .cod deck to draw and arrange your cards with the current demo seats. Your deck stays
+          unchanged.
+        </p>
+        <button class="action" id="importDeck">Open deck</button>
+        <button class="action" id="demoMode">Demo match</button>
+      </div>
+    </dialog>
+    <div id="loading">Preparing the table</div>
+    <script src="scene.js"></script>
+  </body>
+</html>
