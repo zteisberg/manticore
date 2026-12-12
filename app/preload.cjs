@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('trice', {
   picture: (name, print) => ipcRenderer.invoke('picture', name, print),
   tokens: (query, limit) => ipcRenderer.invoke('tokens', query, limit),
   searchCards: (query, limit) => ipcRenderer.invoke('searchCards', query, limit),
+  cardPrints: (name) => ipcRenderer.invoke('cardPrints', name),
+  resolvePrints: (entries) => ipcRenderer.invoke('resolvePrints', entries),
   cardMeta: (names) => ipcRenderer.invoke('cardMeta', names),
   openExternal: (url) => ipcRenderer.invoke('openExternal', url),
   onFeed: (callback) => ipcRenderer.on('feed', (_, data) => callback(data)),

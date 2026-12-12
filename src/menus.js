@@ -963,6 +963,199 @@ export function createMenus({
     showContextMenu(x, y, items)
   }
 
+  function openMultiCardMenu(cards, x, y) {
+    const game = getGame()
+    const table = getTable()
+    const list = (cards || []).filter((c) => c && c.side === 0)
+    if (!list.length) return
+    if (list.length === 1) {
+      handleTableContext(list[0], x, y)
+      return
+    }
+    const tableCards = list.filter((c) => c.zone === 'table')
+    const nonTable = list.filter((c) => c.zone !== 'table')
+    const stackLabel = game.commander ? 'Command Zone' : 'Stack'
+    const items = [{ header: `${list.length} cards selected` }]
+
+    if (!game.interactive) {
+      if (tableCards.length) {
+        const shouldTap = tableCards.some((c) => !c.tapped)
+        items.push({
+          label: shouldTap ? `Tap all (${tableCards.length})` : `Untap all (${tableCards.length})`,
+          onClick: () => {
+            for (const c of tableCards) {
+              if (Boolean(c.tapped) !== shouldTap) tap(c)
+            }
+          },
+        })
+      }
+      if (nonTable.length) {
+        items.push({
+          label: `Play all to Battlefield (${nonTable.length})`,
+          onClick: () => {
+            nonTable.forEach((c, i) => move(c, { x: -3 + i * 1.4, z: 2 }))
+            table.clearSelection?.()
+          },
+        })
+      }
+      items.push('sep', {
+        label: 'Clear selection',
+        shortcut: 'Esc',
+        onClick: () => table.clearSelection?.(),
+      })
+      showContextMenu(x, y, items)
+      return
+    }
+
+    const owned = list.filter((c) => c.ownerId === game.meId)
+    if (!canPlay() || !owned.length) {
+      items.push({ label: 'Clear selection', shortcut: 'Esc', onClick: () => table.clearSelection?.() })
+      showContextMenu(x, y, items)
+      return
+    }
+
+    const ownedTable = owned.filter((c) => c.zone === 'table')
+    const ownedNonTable = owned.filter((c) => c.zone !== 'table')
+
+    if (ownedTable.length) {
+      const shouldTap = ownedTable.some((c) => !c.tapped)
+      const shouldAttack = ownedTable.some((c) => !c.attacking)
+      const shouldFlipDown = ownedTable.some((c) => !c.faceDown)
+      items.push(
+        {
+          label: shouldTap ? `Tap all (${ownedTable.length})` : `Untap all (${ownedTable.length})`,
+          shortcut: 'Dbl-click',
+          onClick: () => {
+            for (const c of ownedTable) {
+              runGameCmd(
+                window.trice.game.setCardAttr(game.gameId, {
+                  zone: 'table',
+                  cardId: c.cardId,
+                  attribute: 'AttrTapped',
+                  value: shouldTap ? '1' : '0',
+                }),
+              )
+            }
+          },
+        },
+        {
+          label: shouldAttack ? 'Toggle attacking (all)' : 'Stop attacking (all)',
+          onClick: () => {
+            for (const c of ownedTable) {
+              runGameCmd(
+                window.trice.game.setCardAttr(game.gameId, {
+                  zone: 'table',
+                  cardId: c.cardId,
+                  attribute: 'AttrAttacking',
+                  value: shouldAttack ? '1' : '0',
+                }),
+              )
+            }
+          },
+        },
+        {
+          label: shouldFlipDown ? 'Flip all face down' : 'Flip all face up',
+          onClick: () => {
+            for (const c of ownedTable) {
+              runGameCmd(
+                window.trice.game.flipCard(game.gameId, {
+                  zone: 'table',
+                  cardId: c.cardId,
+                  faceDown: shouldFlipDown,
+                }),
+              )
+            }
+          },
+        },
+        'sep',
+        {
+          label: 'Add counter (+1) to all',
+          shortcut: 'Ctrl+.',
+          onClick: () => {
+            for (const c of ownedTable) {
+              runGameCmd(
+                window.trice.game.incCardCounter(game.gameId, {
+                  zone: 'table',
+                  cardId: c.cardId,
+                  counterId: 0,
+                  delta: 1,
+                }),
+              )
+            }
+          },
+        },
+        {
+          label: 'Remove counter (−1) from all',
+          shortcut: 'Ctrl+,',
+          onClick: () => {
+            for (const c of ownedTable) {
+              runGameCmd(
+                window.trice.game.incCardCounter(game.gameId, {
+                  zone: 'table',
+                  cardId: c.cardId,
+                  counterId: 0,
+                  delta: -1,
+                }),
+              )
+            }
+          },
+        },
+        'sep',
+      )
+    }
+
+    if (ownedNonTable.length) {
+      items.push(
+        {
+          label: `Play all to Battlefield (${ownedNonTable.length})`,
+          shortcut: ownedTable.length ? undefined : 'Dbl-click',
+          onClick: () => {
+            for (const c of ownedNonTable) moveCardCmd(c, 'table')
+            table.clearSelection?.()
+          },
+        },
+        {
+          label: `Play all Face Down (${ownedNonTable.length})`,
+          onClick: () => {
+            for (const c of ownedNonTable) moveCardCmd(c, 'table', { faceDown: true })
+            table.clearSelection?.()
+          },
+        },
+        'sep',
+      )
+    }
+
+    const moveAll = (zone, extra = {}) => {
+      for (const c of owned) {
+        if (c.zone === zone && zone !== 'deck') continue
+        moveCardCmd(c, zone, extra)
+      }
+      table.clearSelection?.()
+    }
+
+    if (owned.some((c) => c.zone !== 'hand')) {
+      items.push({ label: 'Return all to Hand', onClick: () => moveAll('hand') })
+    }
+    if (owned.some((c) => c.zone !== 'stack')) {
+      items.push({ label: `Move all to ${stackLabel}`, onClick: () => moveAll('stack') })
+    }
+    items.push(
+      { label: 'Move all to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveAll('grave') },
+      { label: 'Move all to Exile', onClick: () => moveAll('rfg') },
+      { label: 'Move all to Sideboard', onClick: () => moveAll('sb') },
+      { label: 'Move all to Top of Library', onClick: () => moveAll('deck', { x: 0 }) },
+      {
+        label: 'Move all to Bottom of Library',
+        shortcut: 'Ctrl+B',
+        onClick: () => moveAll('deck', { x: -1 }),
+      },
+      'sep',
+      { label: 'Clear selection', shortcut: 'Esc', onClick: () => table.clearSelection?.() },
+    )
+
+    showContextMenu(x, y, items)
+  }
+
   function handleTableContext(card, x, y) {
     if (card.zone === 'deck') {
       if (card.side === 0) openDeckMenu(x, y)
@@ -1058,6 +1251,7 @@ export function createMenus({
   return {
     handleTableContext,
     openCardMenu,
+    openMultiCardMenu,
     openDeckView,
     openTokenDialog,
     cloneCardAsToken,

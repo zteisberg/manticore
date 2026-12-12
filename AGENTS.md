@@ -88,7 +88,8 @@ Keep entries high-level and scannable (general idea of changes, decisions, and n
 ## Before Finishing a Task
 
 1. Run `npm test` — all tests must pass.
-2. Run `npm run build` — verify clean esbuild bundle.
+2. Run `npm run build` and `npm run build:web` — verify clean Electron and browser bundles.
 3. Run `electron . --check-renderer` (with `ELECTRON_RUN_AS_NODE` unset) — verify exit code `0` and `Table ready`.
 4. Format modified files with Prettier (`npx prettier --write ...`).
 5. Update `HANDOFF.md` with what changed, what was verified, and what is planned next.
+6. Commit and push verified changes to `master` (which triggers automatic GitHub Pages deployment), unless the user says otherwise.

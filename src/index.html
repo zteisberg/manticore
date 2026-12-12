@@ -12,6 +12,7 @@
   </head>
   <body>
     <canvas id="world" aria-label="3D tabletop"></canvas>
+    <div id="selectionBox" class="selection-box" hidden></div>
     <div class="shade"></div>
     <main id="mainMenu" aria-label="Main menu">
       <div class="menu-card">
@@ -251,6 +252,10 @@
               <span id="dePreviewType"></span>
               <span id="dePreviewPt" class="drawer-pt"></span>
             </div>
+            <div class="de-print-bar">
+              <span id="dePreviewPrint" class="de-print-label">Default printing</span>
+              <button type="button" class="de-swap" id="deChangePrintBtn" hidden>Change printing</button>
+            </div>
             <p id="dePreviewText" class="drawer-oracle"></p>
           </div>
           <div class="de-curve-wrap">
@@ -259,6 +264,19 @@
           </div>
         </aside>
       </div>
+    </dialog>
+
+    <dialog id="printingDialog" class="panel deck-view-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small id="printMeta">Choose printing</small>
+      <h2 id="printTitle">Select printing</h2>
+      <div class="listbar deck-toolbar">
+        <input id="printFilter" type="search" placeholder="Filter by set code, set name, or collector #…" />
+        <label class="check compact" id="printSplitWrap" hidden>
+          <input type="checkbox" id="printSplitOne" /> Apply to 1 copy only (split)
+        </label>
+      </div>
+      <div id="printGrid" class="card-grid print-grid"></div>
     </dialog>
 
     <dialog id="deckTextDialog" class="panel compact-panel">
@@ -311,8 +329,10 @@
         <dd>G / P / I</dd>
         <dt>Inspect a card</dt>
         <dd>Click</dd>
-        <dt>Orbit / pan</dt>
-        <dd>Drag / right drag</dd>
+        <dt>Orbit / pan / box-select</dt>
+        <dd>Alt+drag / right drag / left-drag empty board</dd>
+        <dt>Multi-select toggle / clear</dt>
+        <dd>Shift+click card / Esc or click board</dd>
         <dt>Zoom / reset view</dt>
         <dd>Wheel / Home</dd>
         <dt>Camera / fullscreen</dt>

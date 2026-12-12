@@ -428,6 +428,7 @@ export function createWebArtResolver(options = {}) {
   const imageUrlCache = new Map()
   const tokenSearchCache = new Map()
   const cardSearchCache = new Map()
+  const printsCache = new Map()
   const stapleByName = new Map(STAPLE_TOKENS.map((t) => [t.name.toLowerCase(), t]))
 
   const cdnQueue = createQueue(CDN_CONCURRENT, cdnGapMs)
@@ -909,6 +910,8 @@ export function createWebArtResolver(options = {}) {
             items.push({
               name,
               print: card.id || '',
+              set: String(card.set || '').toUpperCase(),
+              collectorNumber: String(card.collector_number || ''),
               ...meta,
             })
           }
@@ -935,6 +938,163 @@ export function createWebArtResolver(options = {}) {
     return items
   }
 
+  async function cardPrints(name = '') {
+    const cleanName = String(name || '')
+      .split(' // ')[0]
+      .trim()
+    if (!cleanName) return []
+    const key = cleanName.toLowerCase()
+    const cached = printsCache.get(key)
+    if (cached && Date.now() - cached.at < 30 * 60 * 1000) {
+      record({ op: 'cardPrints', kind: 'memory-hit', host: 'local', name: cleanName, ok: true, fetchMs: 0 })
+      return cached.items
+    }
+    const items = []
+    try {
+      const q = `!"${cleanName.replace(/"/g, '')}"`
+      const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&unique=prints&order=released`
+      await apiQueue.run(async (ctx) => {
+        const started = Date.now()
+        let status = 0
+        let ok = false
+        try {
+          const resp = await fetcher(url)
+          status = resp?.status ?? (resp?.ok ? 200 : 0)
+          if (status === 429) apiQueue.backoff(1000)
+          if (!resp || !resp.ok) return
+          const json = await resp.json()
+          ok = true
+          for (const card of (json.data || []).slice(0, 120)) {
+            const thumb =
+              card.image_uris?.small ||
+              card.card_faces?.[0]?.image_uris?.small ||
+              card.image_uris?.normal ||
+              card.card_faces?.[0]?.image_uris?.normal ||
+              ''
+            const normal =
+              card.image_uris?.normal ||
+              card.card_faces?.[0]?.image_uris?.normal ||
+              (UUID_RE.test(String(card.id || ''))
+                ? `https://cards.scryfall.io/normal/front/${card.id[0]}/${card.id[1]}/${card.id}.jpg`
+                : '')
+            items.push({
+              id: card.id || '',
+              name: card.name || cleanName,
+              set: String(card.set || '').toUpperCase(),
+              setName: card.set_name || '',
+              collectorNumber: String(card.collector_number || ''),
+              releasedAt: card.released_at || '',
+              thumbUrl: thumb || normal,
+              imageUrl: normal,
+            })
+          }
+          printsCache.set(key, { at: Date.now(), items })
+        } finally {
+          record({
+            op: 'cardPrints',
+            kind: 'api-prints',
+            host: 'api.scryfall.com',
+            name: cleanName,
+            returned: items.length,
+            status,
+            ok,
+            queueWaitMs: ctx.queueWaitMs,
+            fetchMs: Math.max(0, Date.now() - started),
+            active: ctx.concurrency,
+          })
+        }
+      })
+    } catch {}
+    return items
+  }
+
+  async function resolvePrints(entries = []) {
+    const clean = (Array.isArray(entries) ? entries : [])
+      .map((e) => ({
+        name: String(e?.name || '').trim(),
+        set: String(e?.set || '')
+          .trim()
+          .toLowerCase(),
+        collectorNumber: String(e?.collectorNumber || '').trim(),
+      }))
+      .filter((e) => e.set && (e.collectorNumber || e.name))
+
+    const resolved = {}
+    const entriesToPersist = []
+    for (let i = 0; i < clean.length; i += 75) {
+      const chunk = clean.slice(i, i + 75)
+      const identifiers = chunk.map((e) =>
+        e.collectorNumber
+          ? { set: e.set, collector_number: e.collectorNumber }
+          : { name: e.name.split(' // ')[0].trim(), set: e.set },
+      )
+      try {
+        await apiQueue.run(async (ctx) => {
+          const started = Date.now()
+          let status = 0
+          let ok = false
+          let returned = 0
+          try {
+            const resp = await fetcher('https://api.scryfall.com/cards/collection', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ identifiers }),
+            })
+            status = resp?.status ?? (resp?.ok ? 200 : 0)
+            if (status === 429) apiQueue.backoff(1000)
+            if (!resp || !resp.ok) return
+            const json = await resp.json()
+            ok = true
+            returned = (json.data || []).length
+            for (const card of json.data || []) {
+              const { meta, imageUrl } = mapScryfallCard(card)
+              const setUp = String(card.set || '').toUpperCase()
+              const num = String(card.collector_number || '')
+              const val = {
+                id: card.id || '',
+                name: card.name || '',
+                set: setUp,
+                collectorNumber: num,
+                imageUrl,
+                meta,
+              }
+              if (setUp && num) resolved[`${setUp}|${num.toLowerCase()}`] = val
+              if (card.name && setUp) {
+                resolved[`${card.name.toLowerCase()}|${setUp}`] = val
+                const front = card.name.split(' // ')[0].trim().toLowerCase()
+                resolved[`${front}|${setUp}`] = val
+                metaCache.set(card.name.toLowerCase(), meta)
+                metaCache.set(front, meta)
+                if (imageUrl) {
+                  imageUrlCache.set(card.name.toLowerCase(), imageUrl)
+                  imageUrlCache.set(front, imageUrl)
+                }
+                entriesToPersist.push({ key: card.name.toLowerCase(), meta, imageUrl })
+              }
+            }
+          } finally {
+            record({
+              op: 'resolvePrints',
+              kind: 'api-collection-prints',
+              host: 'api.scryfall.com',
+              count: chunk.length,
+              returned,
+              status,
+              ok,
+              queueWaitMs: ctx.queueWaitMs,
+              fetchMs: Math.max(0, Date.now() - started),
+              active: ctx.concurrency,
+            })
+          }
+        })
+      } catch {}
+    }
+    if (entriesToPersist.length && metaDisk) {
+      metaDisk.putMany(entriesToPersist).catch(() => {})
+    }
+    return resolved
+  }
+
   function stats() {
     const byKind = {}
     let network = 0
@@ -955,5 +1115,5 @@ export function createWebArtResolver(options = {}) {
     return { total: profileEvents.length, network, apiCalls, cdnCalls, bytes, byKind, events: profileEvents }
   }
 
-  return { picture, cardMeta, searchTokens, searchCards, stats, record }
+  return { picture, cardMeta, searchTokens, searchCards, cardPrints, resolvePrints, stats, record }
 }

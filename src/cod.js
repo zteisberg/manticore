@@ -59,13 +59,23 @@ export function mergeCardEntry(list, entry) {
   const name = String(entry?.name || '').trim()
   const count = Math.trunc(Number(entry?.count ?? 1))
   const print = String(entry?.print || '').trim()
+  const set = String(entry?.set || '')
+    .trim()
+    .toUpperCase()
+  const collectorNumber = String(entry?.collectorNumber || '').trim()
   if (!name || !Number.isFinite(count) || count <= 0) return
   const key = name.toLowerCase()
-  const existing = list.find((c) => c.name.toLowerCase() === key && (c.print || '') === print)
+  const existing = list.find(
+    (c) =>
+      c.name.toLowerCase() === key &&
+      (c.print || '') === print &&
+      (c.set || '') === set &&
+      (c.collectorNumber || '') === collectorNumber,
+  )
   if (existing) {
     existing.count = Math.min(999, existing.count + count)
   } else {
-    list.push({ name, count: Math.min(999, count), print })
+    list.push({ name, count: Math.min(999, count), print, set, collectorNumber })
   }
 }
 
@@ -108,10 +118,14 @@ export function parseCod(xmlText) {
       const name = String(a.name || '').trim()
       const count = Number(a.number || 1)
       const print = String(a.uuid || a.providerId || '').trim()
+      const set = String(a.setShortName || a.set || '')
+        .trim()
+        .toUpperCase()
+      const collectorNumber = String(a.collectorNumber || '').trim()
       if (!name || !Number.isInteger(count) || count < 1) continue
       totalCards += count
       if (totalCards > 4096) throw new Error('Deck exceeds 4096 cards.')
-      mergeCardEntry(target, { name, count, print })
+      mergeCardEntry(target, { name, count, print, set, collectorNumber })
     }
   }
 
@@ -137,21 +151,18 @@ export function serializeCod(deck) {
     for (const tag of tags) lines.push(`        <tag>${escapeXml(tag)}</tag>`)
     lines.push('    </tags>')
   }
-  lines.push('    <zone name="main">')
-  for (const c of main) {
-    const uuid = c.print ? ` uuid="${escapeXml(c.print)}"` : ''
-    lines.push(
-      `        <card number="${Math.max(1, Math.trunc(c.count))}" name="${escapeXml(c.name)}"${uuid}/>`,
-    )
+  const formatCardLine = (c) => {
+    const attrs = [`number="${Math.max(1, Math.trunc(c.count))}"`, `name="${escapeXml(c.name)}"`]
+    if (c.set) attrs.push(`setShortName="${escapeXml(c.set)}"`)
+    if (c.collectorNumber) attrs.push(`collectorNumber="${escapeXml(c.collectorNumber)}"`)
+    if (c.print) attrs.push(`uuid="${escapeXml(c.print)}"`)
+    return `        <card ${attrs.join(' ')}/>`
   }
+  lines.push('    <zone name="main">')
+  for (const c of main) lines.push(formatCardLine(c))
   lines.push('    </zone>')
   lines.push('    <zone name="side">')
-  for (const c of side) {
-    const uuid = c.print ? ` uuid="${escapeXml(c.print)}"` : ''
-    lines.push(
-      `        <card number="${Math.max(1, Math.trunc(c.count))}" name="${escapeXml(c.name)}"${uuid}/>`,
-    )
-  }
+  for (const c of side) lines.push(formatCardLine(c))
   lines.push('    </zone>')
   lines.push('</cockatrice_deck>')
   return lines.join('\n') + '\n'
@@ -199,31 +210,48 @@ export function parseDeckText(text, fallbackName = 'Imported Deck') {
       count = Math.max(1, Math.min(999, Number(m[1]) || 1))
       name = m[2]
     }
-    // Strip Arena/Moxfield trailing set/collector/foil annotations e.g. "(C21) 263 *F*" or "[M11]"
+    // Capture Arena/Moxfield trailing set/collector annotations e.g. "(C21) 263 *F*" or "[M11]"
+    let set = ''
+    let collectorNumber = ''
     name = name
-      .replace(/\s+\*[A-Z]+\*\s*$/g, '')
-      .replace(/\s+\([A-Z0-9]{2,6}\)(?:\s+[A-Z0-9-]+)?\s*$/i, '')
-      .replace(/\s+\[[A-Z0-9]{2,6}\]\s*$/i, '')
       .replace(/\s+#.*$/, '')
+      .replace(/\s+\*[A-Z]+\*\s*$/g, '')
       .trim()
+    const parenMatch = /\s+\(([A-Z0-9]{2,6})\)(?:\s+([A-Z0-9★-]+))?\s*$/i.exec(name)
+    if (parenMatch) {
+      set = parenMatch[1].toUpperCase()
+      collectorNumber = (parenMatch[2] || '').trim()
+      name = name.slice(0, parenMatch.index).trim()
+    } else {
+      const bracketMatch = /\s+\[([A-Z0-9]{2,6})\]\s*$/i.exec(name)
+      if (bracketMatch) {
+        set = bracketMatch[1].toUpperCase()
+        name = name.slice(0, bracketMatch.index).trim()
+      }
+    }
     if (!name) continue
     if (zone === deck.main) sawMainCards = true
-    mergeCardEntry(zone, { name, count, print: '' })
+    mergeCardEntry(zone, { name, count, print: '', set, collectorNumber })
   }
 
   return deck
 }
 
 export function serializeDeckText(deck) {
+  const formatLine = (c) => {
+    let suffix = ''
+    if (c.set) suffix = ` (${c.set})` + (c.collectorNumber ? ` ${c.collectorNumber}` : '')
+    return `${c.count} ${c.name}${suffix}`
+  }
   const lines = []
   for (const c of deck?.main || []) {
-    if (c?.name && c.count > 0) lines.push(`${c.count} ${c.name}`)
+    if (c?.name && c.count > 0) lines.push(formatLine(c))
   }
   const side = (deck?.side || []).filter((c) => c?.name && c.count > 0)
   if (side.length) {
     if (lines.length) lines.push('')
     lines.push('Sideboard')
-    for (const c of side) lines.push(`${c.count} ${c.name}`)
+    for (const c of side) lines.push(formatLine(c))
   }
   return lines.join('\n') + (lines.length ? '\n' : '')
 }

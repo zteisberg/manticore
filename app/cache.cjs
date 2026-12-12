@@ -165,6 +165,7 @@ class Cache {
             side,
             ids: [],
             idSet: new Set(),
+            printings: [],
             picUrls: new Map(),
             urls: [],
             urlSet: new Set(),
@@ -181,9 +182,13 @@ class Cache {
         }
 
         const blockIds = []
-        for (const m of block.matchAll(/<set\b([^>]*)>/gi)) {
+        for (const m of block.matchAll(/<set\b([^>]*?)(?:\/>|>([^<]*)<\/set>)/gi)) {
           const attrs = m[1]
+          const setCode = unescapeXml(m[2] || '')
+            .trim()
+            .toUpperCase()
           const uuid = attrs.match(/\buuid="([0-9a-f-]{36})"/i)?.[1]?.toLowerCase()
+          const collectorNumber = unescapeXml(attrs.match(/\bnum="([^"]+)"/i)?.[1] || '').trim()
           const rawUrl = attrs.match(/\bpicURL="([^"]+)"/i)?.[1]
           const picUrl = rawUrl ? unescapeXml(rawUrl).trim() : ''
           if (uuid) {
@@ -191,6 +196,7 @@ class Cache {
             if (!entry.idSet.has(uuid)) {
               entry.idSet.add(uuid)
               entry.ids.push(uuid)
+              entry.printings.push({ id: uuid, set: setCode, collectorNumber, picUrl })
             }
             if (picUrl && !entry.picUrls.has(uuid)) entry.picUrls.set(uuid, picUrl)
           }
@@ -555,6 +561,8 @@ class Cache {
       return matches.slice(0, max).map(({ entry }) => ({
         name: entry.name,
         print: entry.ids[0] || '',
+        set: entry.printings[0]?.set || '',
+        collectorNumber: entry.printings[0]?.collectorNumber || '',
         maintype: entry.maintype || entry.type || '',
         type: entry.fullType || entry.type || '',
         manacost: entry.manacost || '',
@@ -586,6 +594,8 @@ class Cache {
         return {
           name: c.name || '',
           print: c.id || '',
+          set: String(c.set || '').toUpperCase(),
+          collectorNumber: String(c.collector_number || ''),
           maintype: type.split('—')[0].trim().split(' ').pop() || 'Other',
           type,
           manacost: c.mana_cost || face.mana_cost || '',
@@ -602,6 +612,117 @@ class Cache {
     } catch {
       return []
     }
+  }
+
+  async cardPrints(name = '') {
+    const cleanName = String(name || '')
+      .split(' // ')[0]
+      .trim()
+    if (!cleanName) return []
+    const entry = this.lookupMeta(name)
+    if (entry?.printings?.length) {
+      return entry.printings.slice(0, 120).map((p) => ({
+        id: p.id,
+        name: entry.name,
+        set: p.set || '',
+        setName: '',
+        collectorNumber: p.collectorNumber || '',
+        releasedAt: '',
+        thumbUrl: '',
+        imageUrl: '',
+      }))
+    }
+    if (!this.allowDownload || !this.fetcher) return []
+    try {
+      const q = `!"${cleanName.replace(/"/g, '')}"`
+      const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&unique=prints&order=released`
+      const resp = await this.scheduleFetch(() =>
+        this.fetcher(url, {
+          headers: { 'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)', Accept: 'application/json' },
+        }),
+      )
+      if (!resp || !resp.ok) return []
+      const json = await resp.json()
+      return (json.data || []).slice(0, 120).map((c) => ({
+        id: c.id || '',
+        name: c.name || cleanName,
+        set: String(c.set || '').toUpperCase(),
+        setName: c.set_name || '',
+        collectorNumber: String(c.collector_number || ''),
+        releasedAt: c.released_at || '',
+        thumbUrl: '',
+        imageUrl: '',
+      }))
+    } catch {
+      return []
+    }
+  }
+
+  async resolvePrints(entries = []) {
+    const out = Object.create(null)
+    const missing = []
+    for (const e of Array.isArray(entries) ? entries : []) {
+      const name = String(e?.name || '').trim()
+      const set = String(e?.set || '')
+        .trim()
+        .toUpperCase()
+      const collectorNumber = String(e?.collectorNumber || '').trim()
+      if (!set) continue
+      const meta = name ? this.lookupMeta(name) : null
+      const localMatch = meta?.printings?.find(
+        (p) =>
+          p.set === set &&
+          (!collectorNumber ||
+            String(p.collectorNumber || '').toLowerCase() === collectorNumber.toLowerCase()),
+      )
+      if (localMatch) {
+        const val = {
+          id: localMatch.id,
+          name: meta.name,
+          set,
+          collectorNumber: localMatch.collectorNumber || collectorNumber,
+        }
+        if (collectorNumber) out[`${set}|${collectorNumber.toLowerCase()}`] = val
+        if (name) out[`${name.toLowerCase()}|${set}`] = val
+      } else {
+        missing.push({ name, set: set.toLowerCase(), collectorNumber })
+      }
+    }
+    if (!missing.length || !this.allowDownload || !this.fetcher) return out
+    for (let i = 0; i < missing.length; i += 75) {
+      const chunk = missing.slice(i, i + 75)
+      const identifiers = chunk.map((e) =>
+        e.collectorNumber
+          ? { set: e.set, collector_number: e.collectorNumber }
+          : { name: e.name.split(' // ')[0].trim(), set: e.set },
+      )
+      try {
+        const resp = await this.scheduleFetch(() =>
+          this.fetcher('https://api.scryfall.com/cards/collection', {
+            method: 'POST',
+            headers: {
+              'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)',
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({ identifiers }),
+          }),
+        )
+        if (!resp || !resp.ok) continue
+        const json = await resp.json()
+        for (const c of json.data || []) {
+          const setUp = String(c.set || '').toUpperCase()
+          const num = String(c.collector_number || '')
+          const val = { id: c.id || '', name: c.name || '', set: setUp, collectorNumber: num }
+          if (setUp && num) out[`${setUp}|${num.toLowerCase()}`] = val
+          if (c.name && setUp) {
+            out[`${c.name.toLowerCase()}|${setUp}`] = val
+            out[`${c.name.split(' // ')[0].trim().toLowerCase()}|${setUp}`] = val
+          }
+        }
+      } catch {}
+    }
+    return out
   }
 
   searchTokens(query = '', limit = 40) {
@@ -657,6 +778,16 @@ if (parentPort) {
     if (msg.type === 'searchCards') {
       const cards = await cache.searchCards(msg.query, msg.limit)
       parentPort.postMessage({ id: msg.id, cards })
+      return
+    }
+    if (msg.type === 'cardPrints') {
+      const prints = await cache.cardPrints(msg.name)
+      parentPort.postMessage({ id: msg.id, prints })
+      return
+    }
+    if (msg.type === 'resolvePrints') {
+      const resolved = await cache.resolvePrints(msg.entries)
+      parentPort.postMessage({ id: msg.id, resolved })
       return
     }
     if (msg.type === 'meta') {

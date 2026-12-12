@@ -169,13 +169,23 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
           allowDownload: !qa,
         },
       })
-      worker.on('message', ({ id, url, tokens, cards, meta, refresh }) => {
+      worker.on('message', ({ id, url, tokens, cards, prints, resolved, meta, refresh }) => {
         if (refresh) {
           clearTimeout(refreshTimer)
           refreshTimer = setTimeout(() => send('refresh'), 600)
         } else {
           pending.get(id)?.(
-            tokens !== undefined ? tokens : cards !== undefined ? cards : meta !== undefined ? meta : url,
+            tokens !== undefined
+              ? tokens
+              : cards !== undefined
+                ? cards
+                : prints !== undefined
+                  ? prints
+                  : resolved !== undefined
+                    ? resolved
+                    : meta !== undefined
+                      ? meta
+                      : url,
           )
           pending.delete(id)
         }
@@ -223,6 +233,24 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
         query: String(query || '').slice(0, 160),
         limit: Math.min(60, Math.max(1, Number(limit) || 30)),
       })
+    })
+  })
+  ipcMain.handle('cardPrints', (_, name = '') => {
+    const w = ensureWorker()
+    const id = ++index
+    return new Promise((resolve) => {
+      pending.set(id, (res) => resolve(Array.isArray(res) ? res : []))
+      w.postMessage({ type: 'cardPrints', id, name: String(name || '').slice(0, 256) })
+    })
+  })
+  ipcMain.handle('resolvePrints', (_, entries = []) => {
+    const clean = Array.isArray(entries) ? entries.slice(0, 400) : []
+    if (!clean.length) return {}
+    const w = ensureWorker()
+    const id = ++index
+    return new Promise((resolve) => {
+      pending.set(id, (res) => resolve(res && typeof res === 'object' ? res : {}))
+      w.postMessage({ type: 'resolvePrints', id, entries: clean })
     })
   })
   ipcMain.handle('cardMeta', (_, names = []) => {

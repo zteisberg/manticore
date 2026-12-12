@@ -772,6 +772,179 @@ function move(card, p, under = null) {
   render()
   chime(282)
 }
+function moveMany(cards, p, under = null) {
+  const list = (cards || []).filter((c) => c && c.side === 0)
+  if (!list.length) return
+  if (list.length === 1) {
+    move(list[0], p, under)
+    return
+  }
+  const targetZone = dropZoneAt(game, p, under)
+  if (canPlay()) {
+    const owned = list.filter((c) => c.ownerId === game.meId)
+    if (!owned.length) return
+    if (
+      targetZone === 'hand' ||
+      targetZone === 'grave' ||
+      targetZone === 'rfg' ||
+      targetZone === 'deck' ||
+      targetZone === 'stack'
+    ) {
+      chime(282)
+      let moved = 0
+      for (const card of owned) {
+        if (card.zone === targetZone && targetZone !== 'deck') continue
+        moved++
+        runGameCmd(
+          window.trice.game.moveCard(game.gameId, {
+            startPlayerId: game.meId,
+            startZone: card.zone,
+            cardId: card.cardId,
+            targetPlayerId: game.meId,
+            targetZone,
+            x: 0,
+            y: 0,
+          }),
+        )
+      }
+      if (moved) {
+        const label =
+          targetZone === 'grave'
+            ? 'graveyard'
+            : targetZone === 'rfg'
+              ? 'exile'
+              : targetZone === 'hand'
+                ? 'hand'
+                : targetZone === 'stack'
+                  ? game.commander
+                    ? 'Command Zone'
+                    : 'stack'
+                  : 'top of library'
+        toast(`Moved ${moved} cards to ${label}`)
+        table?.clearSelection?.()
+      }
+      return
+    }
+    const { gx, gy } = worldToGrid(game, 0, p)
+    chime(282)
+    owned.forEach((card, i) => {
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: card.zone,
+          cardId: card.cardId,
+          targetPlayerId: game.meId,
+          targetZone: 'table',
+          x: gx + i * 3,
+          y: gy,
+        }),
+      )
+    })
+    return
+  }
+  if (!edit()) return
+  const scale = seatAt(0, game.players.length).scale
+  const stepX = 1.75 * scale
+  const startX = p.x - ((list.length - 1) * stepX) / 2
+  list.forEach((c, i) => {
+    const card = game.cards.find((x) => x.uid === c.uid) || c
+    if (!card || card.hidden) return
+    if (
+      targetZone === 'hand' ||
+      targetZone === 'grave' ||
+      targetZone === 'rfg' ||
+      targetZone === 'deck' ||
+      targetZone === 'stack'
+    ) {
+      if (card.zone === targetZone && targetZone !== 'deck') return
+      if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
+      if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+      if (targetZone === 'deck') {
+        const idx = game.cards.indexOf(card)
+        if (idx >= 0) game.cards.splice(idx, 1)
+        if (deck) stock.push({ name: card.name, print: card.print })
+        game.players[0].deck = (game.players[0].deck || 0) + 1
+      } else {
+        Object.assign(card, { zone: targetZone, tapped: false })
+        delete card.world
+        if (targetZone === 'grave') game.players[0].grave = (game.players[0].grave || 0) + 1
+        if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
+      }
+      return
+    }
+    if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
+    if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+    Object.assign(card, {
+      zone: 'table',
+      world: true,
+      scale,
+      x: Math.min(10, Math.max(-10, startX + i * stepX)),
+      z: Math.min(6, Math.max(-6, p.z)),
+      lift: 0.075,
+    })
+  })
+  if (targetZone !== 'table') table?.clearSelection?.()
+  render()
+  chime(282)
+}
+function dblclickMany(cards) {
+  const list = (cards || []).filter((c) => c && c.side === 0)
+  if (!list.length) return
+  if (list.length === 1) {
+    dblclick(list[0])
+    return
+  }
+  const tableCards = list.filter((c) => c.zone === 'table')
+  if (tableCards.length) {
+    const shouldTap = tableCards.some((c) => !c.tapped)
+    if (canPlay()) {
+      chime(shouldTap ? 222 : 333)
+      for (const c of tableCards) {
+        if (c.ownerId !== game.meId) continue
+        runGameCmd(
+          window.trice.game.setCardAttr(game.gameId, {
+            zone: 'table',
+            cardId: c.cardId,
+            attribute: 'AttrTapped',
+            value: shouldTap ? '1' : '0',
+          }),
+        )
+      }
+      return
+    }
+    if (!edit()) return
+    for (const c of tableCards) {
+      const liveCard = game.cards.find((x) => x.uid === c.uid) || c
+      liveCard.tapped = shouldTap
+    }
+    chime(shouldTap ? 222 : 333)
+    render()
+    return
+  }
+  const playableCards = list.filter((c) => c.zone === 'hand' || c.zone === 'stack')
+  if (!playableCards.length) return
+  if (canPlay()) {
+    chime(282)
+    for (const c of playableCards) {
+      if (c.ownerId !== game.meId) continue
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: c.zone,
+          cardId: c.cardId,
+          targetPlayerId: game.meId,
+          targetZone: 'table',
+          x: -1,
+          y: 0,
+        }),
+      )
+    }
+    table?.clearSelection?.()
+    return
+  }
+  const s = seatAt(0, game.players.length)
+  moveMany(playableCards, { x: s.x, z: s.z })
+}
 function dblclick(card) {
   if (card.zone === 'table') {
     tap(card)
@@ -1195,7 +1368,9 @@ window.onkeydown = (e) => {
   if (e.target.matches?.('input, textarea')) return
   if (e.target.tagName === 'SELECT' && e.key.startsWith('Arrow')) return
   const key = e.key.toLowerCase()
+  const selectedOwn = canPlay() ? (table?.selected?.() || []).filter((c) => c.ownerId === game.meId) : []
   const ownHover = canPlay() && hoveredCard && hoveredCard.ownerId === game.meId ? hoveredCard : null
+  const ownTargets = selectedOwn.length ? selectedOwn : ownHover ? [ownHover] : []
 
   if (e.altKey && !e.ctrlKey) {
     if (key === 'y' && canPlay()) {
@@ -1203,28 +1378,33 @@ window.onkeydown = (e) => {
       menus?.moveTopOfDeck('grave')
       return
     }
-    if (!ownHover) return
-    if (key === '.' && ownHover.zone === 'table') {
+    if (!ownTargets.length) return
+    const tableTargets = ownTargets.filter((c) => c.zone === 'table')
+    if (key === '.' && tableTargets.length) {
       e.preventDefault()
-      runGameCmd(
-        window.trice.game.incCardCounter(game.gameId, {
-          zone: 'table',
-          cardId: ownHover.cardId,
-          counterId: 0,
-          delta: 1,
-        }),
-      )
-    } else if (key === ',' && ownHover.zone === 'table') {
+      for (const c of tableTargets) {
+        runGameCmd(
+          window.trice.game.incCardCounter(game.gameId, {
+            zone: 'table',
+            cardId: c.cardId,
+            counterId: 0,
+            delta: 1,
+          }),
+        )
+      }
+    } else if (key === ',' && tableTargets.length) {
       e.preventDefault()
-      runGameCmd(
-        window.trice.game.incCardCounter(game.gameId, {
-          zone: 'table',
-          cardId: ownHover.cardId,
-          counterId: 0,
-          delta: -1,
-        }),
-      )
-    } else if (key === 'n') {
+      for (const c of tableTargets) {
+        runGameCmd(
+          window.trice.game.incCardCounter(game.gameId, {
+            zone: 'table',
+            cardId: c.cardId,
+            counterId: 0,
+            delta: -1,
+          }),
+        )
+      }
+    } else if (key === 'n' && ownHover) {
       e.preventDefault()
       table.inspect(ownHover)
     }
@@ -1289,52 +1469,64 @@ window.onkeydown = (e) => {
     } else if (key === 'enter') {
       e.preventDefault()
       el('nextTurnBtn').click()
-    } else if (ownHover && (key === 'delete' || key === 'backspace')) {
+    } else if (ownTargets.length && (key === 'delete' || key === 'backspace')) {
       e.preventDefault()
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: ownHover.zone,
-          cardId: ownHover.cardId,
-          targetPlayerId: game.meId,
-          targetZone: 'grave',
-          x: 0,
-          y: 0,
-        }),
-      )
-    } else if (ownHover && key === 'b') {
+      for (const c of ownTargets) {
+        runGameCmd(
+          window.trice.game.moveCard(game.gameId, {
+            startPlayerId: game.meId,
+            startZone: c.zone,
+            cardId: c.cardId,
+            targetPlayerId: game.meId,
+            targetZone: 'grave',
+            x: 0,
+            y: 0,
+          }),
+        )
+      }
+      if (selectedOwn.length) table?.clearSelection?.()
+    } else if (ownTargets.length && key === 'b') {
       e.preventDefault()
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: ownHover.zone,
-          cardId: ownHover.cardId,
-          targetPlayerId: game.meId,
-          targetZone: 'deck',
-          x: -1,
-          y: 0,
-        }),
-      )
-    } else if (ownHover && (key === '.' || key === '>') && ownHover.zone === 'table') {
+      for (const c of ownTargets) {
+        runGameCmd(
+          window.trice.game.moveCard(game.gameId, {
+            startPlayerId: game.meId,
+            startZone: c.zone,
+            cardId: c.cardId,
+            targetPlayerId: game.meId,
+            targetZone: 'deck',
+            x: -1,
+            y: 0,
+          }),
+        )
+      }
+      if (selectedOwn.length) table?.clearSelection?.()
+    } else if (ownTargets.some((c) => c.zone === 'table') && (key === '.' || key === '>')) {
       e.preventDefault()
-      runGameCmd(
-        window.trice.game.incCardCounter(game.gameId, {
-          zone: 'table',
-          cardId: ownHover.cardId,
-          counterId: 0,
-          delta: 1,
-        }),
-      )
-    } else if (ownHover && (key === ',' || key === '<') && ownHover.zone === 'table') {
+      for (const c of ownTargets) {
+        if (c.zone !== 'table') continue
+        runGameCmd(
+          window.trice.game.incCardCounter(game.gameId, {
+            zone: 'table',
+            cardId: c.cardId,
+            counterId: 0,
+            delta: 1,
+          }),
+        )
+      }
+    } else if (ownTargets.some((c) => c.zone === 'table') && (key === ',' || key === '<')) {
       e.preventDefault()
-      runGameCmd(
-        window.trice.game.incCardCounter(game.gameId, {
-          zone: 'table',
-          cardId: ownHover.cardId,
-          counterId: 0,
-          delta: -1,
-        }),
-      )
+      for (const c of ownTargets) {
+        if (c.zone !== 'table') continue
+        runGameCmd(
+          window.trice.game.incCardCounter(game.gameId, {
+            zone: 'table',
+            cardId: c.cardId,
+            counterId: 0,
+            delta: -1,
+          }),
+        )
+      }
     } else if (ownHover && key === 'p') {
       e.preventDefault()
       table.inspect(ownHover)
@@ -1386,6 +1578,11 @@ window.onkeydown = (e) => {
     }
   }
 
+  if (key === 'escape' && table?.selected?.().length) {
+    e.preventDefault()
+    table.clearSelection()
+    return
+  }
   if (/^[1-9]$/.test(key)) {
     table.focus(Number(key) - 1)
     return
@@ -1854,12 +2051,15 @@ async function start() {
   table = await tabletop(el('world'), {
     tap,
     dblclick,
+    dblclickMany,
     draw,
     move,
+    moveMany,
     arrow,
     inspect,
     browse,
     context: (card, x, y) => menus?.handleTableContext(card, x, y),
+    contextMany: (cards, x, y) => menus?.openMultiCardMenu(cards, x, y),
     pickTarget: (card) => menus?.tryCompleteAttach(card) || false,
     hover: (card) => {
       hoveredCard = card

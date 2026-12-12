@@ -86,7 +86,60 @@ export async function tabletop(canvas, events) {
   const cards = new Map(),
     maps = new Map(),
     arcs = new Map(),
+    selectedUids = new Set(),
     ray = new T.Raycaster()
+  const selectionBoxEl = document.getElementById('selectionBox')
+  const selectable = (card) =>
+    Boolean(
+      events.editable() &&
+      card.side === 0 &&
+      (card.zone === 'table' || card.zone === 'hand' || card.zone === 'stack'),
+    )
+  function selectedCards() {
+    const out = []
+    for (const uid of selectedUids) {
+      const n = cards.get(uid)
+      if (n && selectable(n.card)) out.push(n.card)
+    }
+    return out
+  }
+  function clearSelection() {
+    if (!selectedUids.size) return
+    selectedUids.clear()
+    events.select?.([])
+  }
+  function hideSelectionBox() {
+    if (selectionBoxEl) selectionBoxEl.hidden = true
+  }
+  function updateSelectionBox(x1, y1, x2, y2, additive, baseSet) {
+    const left = Math.min(x1, x2)
+    const right = Math.max(x1, x2)
+    const top = Math.min(y1, y2)
+    const bottom = Math.max(y1, y2)
+    if (selectionBoxEl) {
+      selectionBoxEl.hidden = false
+      selectionBoxEl.style.left = left + 'px'
+      selectionBoxEl.style.top = top + 'px'
+      selectionBoxEl.style.width = right - left + 'px'
+      selectionBoxEl.style.height = bottom - top + 'px'
+    }
+    selectedUids.clear()
+    if (additive && baseSet) {
+      for (const uid of baseSet) selectedUids.add(uid)
+    }
+    const proj = new T.Vector3()
+    for (const [uid, n] of cards) {
+      if (!selectable(n.card)) continue
+      proj.copy(n.group.position).project(camera)
+      if (proj.z < -1 || proj.z > 1) continue
+      const sx = (proj.x * 0.5 + 0.5) * innerWidth
+      const sy = (-proj.y * 0.5 + 0.5) * innerHeight
+      if (sx >= left && sx <= right && sy >= top && sy <= bottom) {
+        selectedUids.add(uid)
+      }
+    }
+    events.select?.(selectedCards())
+  }
   const back = texture(cardBack())
   const cameraState = { pitch: 0.48, yaw: 0, zoom: 1, x: 0, z: 0 },
     goal = { ...cameraState }
@@ -586,6 +639,7 @@ export async function tabletop(canvas, events) {
     for (const [key, n] of cards) {
       if (!active.has(key)) {
         if (hover === n) setHover(null)
+        selectedUids.delete(key)
         n.group.removeFromParent()
         n.shadow.removeFromParent()
         for (const m of n.badges) m.material.map.dispose()
@@ -625,6 +679,10 @@ export async function tabletop(canvas, events) {
           unresolved.delete(key)
         }
     }
+    for (const uid of [...selectedUids]) {
+      const n = cards.get(uid)
+      if (!n || !selectable(n.card)) selectedUids.delete(uid)
+    }
     hasScene = true
   }
   function pointer(e, exclude = null) {
@@ -647,6 +705,9 @@ export async function tabletop(canvas, events) {
       base: { ...goal },
       moved: false,
       shift: e.shiftKey,
+      alt: e.altKey,
+      baseSelection: new Set(selectedUids),
+      marquee: false,
     }
     if (node && e.button === 0 && interactive(node.card)) setHover(node)
   })
@@ -687,6 +748,12 @@ export async function tabletop(canvas, events) {
       }
       return
     }
+    if (!drag.node && drag.button === 0 && events.editable() && !drag.alt) {
+      drag.marquee = true
+      canvas.style.cursor = 'crosshair'
+      updateSelectionBox(drag.x, drag.y, e.clientX, e.clientY, drag.shift, drag.baseSelection)
+      return
+    }
     canvas.style.cursor = 'grabbing'
     if (drag.node && events.editable() && drag.button === 0 && interactive(drag.node.card) && !drag.shift) {
       const p = ray.ray.intersectPlane(tablePlane, new T.Vector3())
@@ -704,11 +771,24 @@ export async function tabletop(canvas, events) {
   })
   canvas.addEventListener('pointerup', (e) => {
     if (!drag) return
-    const { node, moved, point, button, shift } = drag
+    const { node, moved, point, button, shift, marquee } = drag
     drag = null
     clearPreviewArc()
+    hideSelectionBox()
     const end = pointer(e)
+    if (marquee) {
+      setHover(end)
+      canvas.style.cursor = hover ? 'pointer' : 'grab'
+      return
+    }
+    if (!node) {
+      if (!moved && button === 0) clearSelection()
+      setHover(end)
+      canvas.style.cursor = hover ? 'pointer' : 'grab'
+      return
+    }
     if (node) {
+      const isMulti = selectedUids.size > 1 && selectedUids.has(node.card.uid)
       const isArrowDrop =
         moved && events.editable() && node.card.zone !== 'deck' && (button === 2 || (button === 0 && shift))
       if (isArrowDrop) {
@@ -721,11 +801,22 @@ export async function tabletop(canvas, events) {
         }
       } else if (point) {
         const under = pointer(e, node)?.card || null
-        events.move(node.card, point, under)
+        if (isMulti && events.moveMany) {
+          const group = selectedCards()
+          clearSelection()
+          events.moveMany(group, point, under)
+        } else {
+          events.move(node.card, point, under)
+        }
       } else if (!moved) {
         if (button === 2) {
-          if (events.context) events.context(node.card, e.clientX, e.clientY)
+          if (isMulti && events.contextMany) events.contextMany(selectedCards(), e.clientX, e.clientY)
+          else if (events.context) events.context(node.card, e.clientX, e.clientY)
           else events.tap(node.card)
+        } else if (shift && button === 0 && selectable(node.card)) {
+          if (selectedUids.has(node.card.uid)) selectedUids.delete(node.card.uid)
+          else selectedUids.add(node.card.uid)
+          events.select?.(selectedCards())
         } else if (node.card.zone === 'deck') events.draw(node.card.side)
         else if (['grave', 'rfg'].includes(node.card.zone) && events.live())
           events.browse(node.card.side, node.card.zone)
@@ -746,7 +837,8 @@ export async function tabletop(canvas, events) {
               clearTimeout(clickTimer)
               lastClickUid = null
               lastClickTime = 0
-              events.dblclick(node.card)
+              if (isMulti && events.dblclickMany) events.dblclickMany(selectedCards())
+              else events.dblclick(node.card)
             } else {
               clearTimeout(clickTimer)
               lastClickUid = node.card.uid
@@ -771,6 +863,7 @@ export async function tabletop(canvas, events) {
   canvas.onpointercancel = () => {
     drag = null
     clearPreviewArc()
+    hideSelectionBox()
     setHover(null)
   }
   canvas.oncontextmenu = (e) => e.preventDefault()
@@ -793,9 +886,19 @@ export async function tabletop(canvas, events) {
     origin.set(x, 0, z + 0.32)
     camera.position.setFromSphericalCoords(distance, pitch, yaw).add(origin)
     camera.lookAt(origin)
+    const groupDragDelta =
+      drag?.point && drag.node && selectedUids.size > 1 && selectedUids.has(drag.node.card.uid)
+        ? drag.point.clone().sub(drag.node.dest)
+        : null
     for (const n of cards.values()) {
       const { group: g, card, dest } = n
-      const held = drag?.node === n && drag.point
+      const isSelected = selectedUids.has(card.uid)
+      const held =
+        drag?.node === n && drag.point
+          ? drag.point
+          : groupDragDelta && isSelected
+            ? dest.clone().add(groupDragDelta)
+            : null
       const raised = hover === n && !drag?.moved && !card.hidden
       const hand = card.zone === 'hand' && card.side === 0
       if (n.jump > 0) {
@@ -806,15 +909,17 @@ export async function tabletop(canvas, events) {
         n.spark.material.opacity = card.zone === 'table' ? Math.pow(u, 5) * 0.48 : 0
       } else {
         g.position.lerp(held || dest, k)
-        const offset = held ? 1.22 : raised ? (hand ? 0.42 : 0.22) : 0
+        const offset = held ? 1.22 : raised ? (hand ? 0.42 : 0.22) : isSelected ? 0.14 : 0
         g.position.y += offset * k
         n.spark.material.opacity *= 1 - k
       }
       g.rotation.y = ease(g.rotation.y, raised && hand ? 0 : n.yaw, k)
       g.rotation.x = ease(g.rotation.x, held ? 0.09 : n.tilt, k)
-      g.scale.setScalar(ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : 1), k))
-      n.aura.visible = !!raised || !!card.attacking
-      n.aura.material.color.set(card.attacking ? 0xff7341 : 0xffdda0)
+      g.scale.setScalar(
+        ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : isSelected ? 1.04 : 1), k),
+      )
+      n.aura.visible = !!raised || !!card.attacking || isSelected
+      n.aura.material.color.set(isSelected ? 0x67e5ca : card.attacking ? 0xff7341 : 0xffdda0)
       n.shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)
       n.shadow.rotation.z = g.rotation.y
       n.shadow.scale.copy(g.scale)
@@ -842,6 +947,8 @@ export async function tabletop(canvas, events) {
   return {
     set,
     focus,
+    selected: selectedCards,
+    clearSelection,
     setPlaymatGrid: (enabled) => {
       playmatEnabled = Boolean(enabled)
       if (!playmatEnabled) {

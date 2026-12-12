@@ -240,6 +240,8 @@ export function createWebBridge(options = {}) {
     picture: (name, print) => art.picture(name, print),
     tokens: (query = '', limit = 40) => art.searchTokens(query, limit),
     searchCards: (query = '', limit = 30) => art.searchCards(query, limit),
+    cardPrints: (name = '') => art.cardPrints(name),
+    resolvePrints: (entries = []) => art.resolvePrints(entries),
     cardMeta: (names = []) => art.cardMeta(names),
     artStats: () => art.stats(),
     openExternal(rawUrl) {

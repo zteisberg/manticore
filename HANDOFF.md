@@ -11,6 +11,16 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Specific Card Printings (Deck Editor + `.cod`/Text) & In-Game Marquee Multi-Select
+- **Specific Card Printings (`src/cod.js`, `src/deck.js`, `src/web/art.js`, `src/web/bridge.js`, `app/cache.cjs`, `app/bridge.cjs`, `app/preload.cjs`, `src/index.html`, `src/style.css`):**
+  - Preserved `setShortName`, `collectorNumber`, and `uuid`/`providerId` in `.cod` XML and `(SET) 123` / `[SET]` in plain-text import/export (`src/cod.js`), keying deck entries by `(name, print, set, collectorNumber)` so multiple distinct printings of the same card (e.g. mixed basic land arts) stay separate.
+  - Added `cardPrints(name)` and batched `resolvePrints(entries)` across both Electron desktop (`app/cache.cjs` reading `<set uuid="..." num="..." picURL="...">SET</set>` from `cards.xml` with Scryfall fallback) and browser (`src/web/art.js` querying Scryfall `unique=prints` & `/cards/collection`).
+  - Added a visual **Printing Picker** modal (`#printingDialog`) in the Deck Editor (`#deChangePrintBtn` in the preview pane and per-row `.de-set-badge` buttons) with filter input, thumbnail grid, current-printing highlight, **Apply to 1 copy only** splitting for multi-copy rows, and automatic `(SET) 123` → UUID resolution on deck load and text import.
+- **In-Game Marquee Multi-Select & Batch Actions (`src/table.js`, `src/menus.js`, `src/ui.js`, `src/index.html`, `src/style.css`):**
+  - Left-click dragging on empty board space when editable draws a translucent marquee box (`#selectionBox`) and highlights all enclosed seat-0 cards (`table`, `hand`, `stack`) with a cyan selection aura; `Shift+click` toggles individual cards, `Shift+drag` adds to selection, `Esc` or clicking empty space clears selection, and `Alt+left-drag` orbits the camera when editable (Demo/Spectator keeps plain left-drag orbit).
+  - Enabled batch operations across selected cards: group drag-and-drop (fans onto battlefield columns or drops the entire selection into Graveyard/Exile/Hand/Library/Command Zone), double-click to tap/untap all selected permanents (or play all selected hand cards), multi-card right-click context menu (`openMultiCardMenu` in `src/menus.js`), and multi-card hotkeys (`Ctrl+Del`, `Ctrl+B`, `Ctrl+.`, `Ctrl+,`, `Alt+.`, `Alt+,`, `Esc`).
+- **Verified:** `npm test` (31/31 passing, including `.cod`/text printing round-trips and `cardPrints`/`resolvePrints` unit tests), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`).
+
 ### 2026-12-11 — Browser Build Support (`dist-web/`) with Desktop-Only Settings Hidden
 - **Browser Runtime (`src/web/`):**
   - Created a zero-dependency browser-native Cockatrice v14 stack mirroring the Electron main process behind `window.trice` (`isWeb: true`):

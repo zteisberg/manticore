@@ -28,6 +28,8 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
   let searchTimer = null
   let searchSeq = 0
   let previewTarget = null
+  let previewContext = null // { zoneKey, entry } when previewing a card in the deck
+  let activePrintPicker = null // { zoneKey, entry, prints }
   let groupByType = true
 
   function primaryGroup(name) {
@@ -57,9 +59,10 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     } catch {}
   }
 
-  async function showPreview(card) {
+  async function showPreview(card, ctx = null) {
     if (!card?.name) return
     previewTarget = card
+    previewContext = ctx
     el('dePreviewEmpty').hidden = true
     el('dePreviewBody').hidden = false
     el('dePreviewName').textContent = card.name
@@ -68,6 +71,13 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     el('dePreviewType').textContent = info.type || info.maintype || ''
     el('dePreviewPt').textContent = info.pt || ''
     el('dePreviewText').textContent = info.text || ''
+    const printTag = card.set
+      ? `${card.set}${card.collectorNumber ? ` #${card.collectorNumber}` : ''}`
+      : card.print
+        ? `UUID ${card.print.slice(0, 8)}…`
+        : 'Default printing'
+    el('dePreviewPrint').textContent = printTag
+    el('deChangePrintBtn').hidden = !ctx
     const imgEl = el('dePreviewArt')
     imgEl.alt = card.name
     imgEl.removeAttribute('src')
@@ -132,7 +142,13 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
   function swapCardZone(fromZone, entry) {
     const toZone = fromZone === 'main' ? 'side' : 'main'
     adjustCard(fromZone, entry, -1)
-    mergeCardEntry(current[toZone], { name: entry.name, count: 1, print: entry.print || '' })
+    mergeCardEntry(current[toZone], {
+      name: entry.name,
+      count: 1,
+      print: entry.print || '',
+      set: entry.set || '',
+      collectorNumber: entry.collectorNumber || '',
+    })
     renderDeckList()
     renderCurve()
   }
@@ -150,16 +166,145 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
         pt: card.pt || '',
       })
     }
-    mergeCardEntry(current[zoneKey], { name: card.name, count: 1, print: card.print || '' })
+    mergeCardEntry(current[zoneKey], {
+      name: card.name,
+      count: 1,
+      print: card.print || '',
+      set: card.set || '',
+      collectorNumber: card.collectorNumber || '',
+    })
+    const added = current[zoneKey].find(
+      (c) =>
+        c.name.toLowerCase() === card.name.toLowerCase() &&
+        (c.print || '') === (card.print || '') &&
+        (c.set || '') === String(card.set || '').toUpperCase(),
+    )
     renderDeckList()
     renderCurve()
-    showPreview(card)
+    showPreview(added || card, added ? { zoneKey, entry: added } : null)
+  }
+
+  function applyPrintingChoice(zoneKey, entry, chosen, splitOne = false) {
+    const list = current[zoneKey]
+    const idx = list.indexOf(entry)
+    if (idx < 0) return
+    const nextPrint = chosen.id || ''
+    const nextSet = String(chosen.set || '').toUpperCase()
+    const nextNum = String(chosen.collectorNumber || '')
+    if (splitOne && entry.count > 1) {
+      entry.count -= 1
+      mergeCardEntry(list, {
+        name: entry.name,
+        count: 1,
+        print: nextPrint,
+        set: nextSet,
+        collectorNumber: nextNum,
+      })
+    } else {
+      const qty = entry.count
+      list.splice(idx, 1)
+      mergeCardEntry(list, {
+        name: entry.name,
+        count: qty,
+        print: nextPrint,
+        set: nextSet,
+        collectorNumber: nextNum,
+      })
+    }
+    const updated = list.find(
+      (c) =>
+        c.name.toLowerCase() === entry.name.toLowerCase() &&
+        (c.print || '') === nextPrint &&
+        (c.set || '') === nextSet &&
+        (c.collectorNumber || '') === nextNum,
+    )
+    renderDeckList()
+    if (updated) showPreview(updated, { zoneKey, entry: updated })
+    toast(`Set printing: ${nextSet || 'Custom'}${nextNum ? ` #${nextNum}` : ''}`)
+  }
+
+  function renderPrintingGrid() {
+    const grid = el('printGrid')
+    grid.replaceChildren()
+    if (!activePrintPicker) return
+    const q = el('printFilter').value.trim().toLowerCase()
+    const { zoneKey, entry, prints } = activePrintPicker
+    const filtered = prints.filter(
+      (p) =>
+        !q ||
+        (p.set || '').toLowerCase().includes(q) ||
+        (p.setName || '').toLowerCase().includes(q) ||
+        (p.collectorNumber || '').toLowerCase().includes(q) ||
+        (p.releasedAt || '').includes(q),
+    )
+    el('printMeta').textContent = `${filtered.length} of ${prints.length} printings`
+    if (!filtered.length) {
+      const p = document.createElement('p')
+      p.textContent = 'No printings match your filter.'
+      grid.append(p)
+      return
+    }
+    for (const p of filtered) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'print-tile' + (entry.print && entry.print === p.id ? ' current' : '')
+      const img = new Image()
+      img.alt = `${p.name} (${p.set})`
+      img.loading = 'lazy'
+      if (p.thumbUrl) {
+        img.src = p.thumbUrl
+      } else if (window.trice?.picture) {
+        window.trice.picture(p.name, p.id).then((url) => {
+          if (url) img.src = url
+        })
+      }
+      const cap = document.createElement('span')
+      cap.textContent = `${p.set || 'SET'}${p.collectorNumber ? ` #${p.collectorNumber}` : ''}`
+      const sub = document.createElement('small')
+      sub.textContent = p.setName
+        ? `${p.setName}${p.releasedAt ? ` (${p.releasedAt.slice(0, 4)})` : ''}`
+        : p.id.slice(0, 8)
+      b.append(img, cap, sub)
+      b.onclick = () => {
+        const splitOne = entry.count > 1 && el('printSplitOne').checked
+        el('printingDialog').close()
+        applyPrintingChoice(zoneKey, entry, p, splitOne)
+      }
+      grid.append(b)
+    }
+  }
+
+  async function openPrintingPicker(zoneKey, entry) {
+    if (!entry?.name || !window.trice?.cardPrints) return
+    activePrintPicker = { zoneKey, entry, prints: [] }
+    el('printTitle').textContent = entry.name
+    el('printMeta').textContent = 'Loading printings…'
+    el('printFilter').value = ''
+    el('printSplitWrap').hidden = entry.count <= 1
+    el('printSplitOne').checked = false
+    el('printGrid').replaceChildren()
+    const loadingMsg = document.createElement('p')
+    loadingMsg.textContent = 'Fetching printings…'
+    el('printGrid').append(loadingMsg)
+    el('printingDialog').showModal()
+    el('printFilter').focus()
+
+    try {
+      const prints = (await window.trice.cardPrints(entry.name)) || []
+      if (!activePrintPicker || activePrintPicker.entry !== entry) return
+      activePrintPicker.prints = prints
+      renderPrintingGrid()
+    } catch {
+      if (activePrintPicker?.entry === entry) {
+        el('printMeta').textContent = 'Could not load printings'
+      }
+    }
   }
 
   function buildCardRow(zoneKey, entry) {
     const row = document.createElement('div')
     row.className = 'de-card-row'
-    row.onmouseenter = () => showPreview(entry)
+    row.onmouseenter = () => showPreview(entry, { zoneKey, entry })
 
     const minus = document.createElement('button')
     minus.type = 'button'
@@ -183,7 +328,16 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     titleBtn.type = 'button'
     titleBtn.className = 'de-name'
     titleBtn.textContent = entry.name
-    titleBtn.onclick = () => showPreview(entry)
+    titleBtn.onclick = () => showPreview(entry, { zoneKey, entry })
+
+    const setBtn = document.createElement('button')
+    setBtn.type = 'button'
+    setBtn.className = 'de-set-badge' + (entry.set || entry.print ? ' has-print' : '')
+    setBtn.textContent = entry.set || 'Art'
+    setBtn.title = entry.set
+      ? `Printing: ${entry.set}${entry.collectorNumber ? ` #${entry.collectorNumber}` : ''} · Click to change`
+      : 'Choose specific printing / art'
+    setBtn.onclick = () => openPrintingPicker(zoneKey, entry)
 
     const info = metaMap.get(entry.name.toLowerCase())
     const cost = document.createElement('span')
@@ -204,7 +358,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     del.title = 'Remove all copies'
     del.onclick = () => adjustCard(zoneKey, entry, -entry.count)
 
-    row.append(minus, qty, plus, titleBtn, cost, swap, del)
+    row.append(minus, qty, plus, titleBtn, setBtn, cost, swap, del)
     return row
   }
 
@@ -368,13 +522,52 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     renderCurve()
     const allNames = [...current.main, ...current.side].map((c) => c.name)
     hydrateMeta(allNames)
-    const first = current.side[0] || current.main[0]
-    if (first) showPreview(first)
+    const firstZone = current.side[0] ? 'side' : current.main[0] ? 'main' : null
+    const first = firstZone ? current[firstZone][0] : null
+    if (first) showPreview(first, { zoneKey: firstZone, entry: first })
     else {
       previewTarget = null
+      previewContext = null
       el('dePreviewEmpty').hidden = false
       el('dePreviewBody').hidden = true
     }
+    resolveMissingPrintUuids(current)
+  }
+
+  async function resolveMissingPrintUuids(deckObj) {
+    if (!window.trice?.resolvePrints) return
+    const all = [...(deckObj.main || []), ...(deckObj.side || [])]
+    const need = all.filter((c) => c.set && !c.print)
+    if (!need.length) return
+    try {
+      const map = await window.trice.resolvePrints(need)
+      let updated = false
+      for (const c of need) {
+        const hit =
+          (c.collectorNumber && map[`${c.set}|${c.collectorNumber.toLowerCase()}`]) ||
+          map[`${c.name.toLowerCase()}|${c.set}`] ||
+          map[`${c.name.split(' // ')[0].trim().toLowerCase()}|${c.set}`]
+        if (hit?.id) {
+          c.print = hit.id
+          if (hit.collectorNumber && !c.collectorNumber) c.collectorNumber = hit.collectorNumber
+          if (hit.meta) metaMap.set(c.name.toLowerCase(), hit.meta)
+          updated = true
+        }
+      }
+      if (updated && current === deckObj && el('deckEditorDialog').open) {
+        renderDeckList()
+        renderCurve()
+        if (previewTarget && previewContext) showPreview(previewTarget, previewContext)
+      }
+    } catch {}
+  }
+
+  el('deChangePrintBtn').onclick = () => {
+    if (previewContext) openPrintingPicker(previewContext.zoneKey, previewContext.entry)
+  }
+  el('printFilter').oninput = renderPrintingGrid
+  el('printingDialog').onclose = () => {
+    activePrintPicker = null
   }
 
   el('deName').oninput = () => {

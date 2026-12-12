@@ -540,7 +540,7 @@ test('createWebBridge marks isWeb=true, disables secret storage, and persists pr
   assert.equal(saveRes.fileName, 'My Deck.cod')
 })
 
-test('cod parser/serializer round-trips .cod XML, entities, tags, sideboard, and text lists', () => {
+test('cod parser/serializer round-trips .cod XML, printings, entities, tags, sideboard, and text lists', () => {
   const sampleXml = `<?xml version="1.0" encoding="UTF-8"?>
 <cockatrice_deck version="1">
   <deckname>Atraxa &amp; Friends</deckname>
@@ -548,8 +548,9 @@ test('cod parser/serializer round-trips .cod XML, entities, tags, sideboard, and
   <comments>Superfriends &lt;3</comments>
   <tags><tag>Commander</tag><tag>EDH</tag></tags>
   <zone name="main">
-    <card number="1" name="Sol Ring" uuid="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"/>
-    <card number="4" name="Forest"/>
+    <card number="1" name="Sol Ring" setShortName="C21" collectorNumber="263" uuid="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"/>
+    <card number="2" name="Forest" setShortName="UNH" collectorNumber="140"/>
+    <card number="2" name="Forest" setShortName="UST" collectorNumber="216"/>
   </zone>
   <zone name="side">
     <card number="1" name="Atraxa, Praetors&apos; Voice" providerId="11111111-2222-3333-4444-555555555555"/>
@@ -560,12 +561,19 @@ test('cod parser/serializer round-trips .cod XML, entities, tags, sideboard, and
   assert.equal(parsed.name, 'Atraxa & Friends')
   assert.equal(parsed.comments, 'Superfriends <3')
   assert.deepEqual(parsed.tags, ['Commander', 'EDH'])
-  assert.equal(parsed.main.length, 2)
+  assert.equal(parsed.main.length, 3)
+  assert.equal(parsed.main[0].set, 'C21')
+  assert.equal(parsed.main[0].collectorNumber, '263')
+  assert.equal(parsed.main[1].set, 'UNH')
+  assert.equal(parsed.main[2].set, 'UST')
   assert.equal(parsed.side[0].name, "Atraxa, Praetors' Voice")
   assert.equal(parsed.side[0].print, '11111111-2222-3333-4444-555555555555')
   assert.deepEqual(deckCounts(parsed), { main: 5, side: 1, total: 6 })
 
-  const reparsed = parseCod(serializeCod(parsed))
+  const xmlOut = serializeCod(parsed)
+  assert.match(xmlOut, /setShortName="C21"/)
+  assert.match(xmlOut, /collectorNumber="263"/)
+  const reparsed = parseCod(xmlOut)
   assert.deepEqual(reparsed, parsed)
   assert.throws(() => parseCod('<!DOCTYPE foo><cockatrice_deck></cockatrice_deck>'), /Unsupported XML/)
 
@@ -574,9 +582,84 @@ test('cod parser/serializer round-trips .cod XML, entities, tags, sideboard, and
     'Test List',
   )
   assert.equal(fromText.main[0].name, 'Sol Ring')
+  assert.equal(fromText.main[0].set, 'C21')
+  assert.equal(fromText.main[0].collectorNumber, '263')
   assert.equal(fromText.main[1].count, 4)
+  assert.equal(fromText.main[1].set, 'M11')
   assert.equal(fromText.side[0].name, "Atraxa, Praetors' Voice")
   assert.equal(fromText.side[1].name, 'Swords to Plowshares')
-  assert.match(serializeDeckText(fromText), /1 Sol Ring/)
-  assert.match(serializeDeckText(fromText), /Sideboard/)
+  const txtOut = serializeDeckText(fromText)
+  assert.match(txtOut, /1 Sol Ring \(C21\) 263/)
+  assert.match(txtOut, /4 Lightning Bolt \(M11\)/)
+  assert.match(txtOut, /Sideboard/)
+})
+
+test('web art resolver lists cardPrints and resolves set/collectorNumber printings via Scryfall', async () => {
+  const art = createWebArtResolver({
+    cdnGapMs: 0,
+    apiGapMs: 0,
+    fetcher: async (url, init) => {
+      if (url.startsWith('https://api.scryfall.com/cards/search')) {
+        assert.match(decodeURIComponent(url), /unique=prints/)
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              {
+                id: 'aaaaaaaa-0000-0000-0000-000000000001',
+                name: 'Sol Ring',
+                set: 'cmm',
+                set_name: 'Commander Masters',
+                collector_number: '410',
+                released_at: '2023-08-04',
+                artist: 'Mike Bierek',
+                image_uris: { small: 'https://cards.scryfall.io/small/front/a/a/1.jpg' },
+              },
+              {
+                id: 'aaaaaaaa-0000-0000-0000-000000000002',
+                name: 'Sol Ring',
+                set: 'c21',
+                set_name: 'Commander 2021',
+                collector_number: '263',
+                released_at: '2021-04-23',
+                artist: 'Mike Bierek',
+                image_uris: { small: 'https://cards.scryfall.io/small/front/a/a/2.jpg' },
+              },
+            ],
+          }),
+        }
+      }
+      if (url === 'https://api.scryfall.com/cards/collection') {
+        const body = JSON.parse(init.body)
+        assert.deepEqual(body.identifiers, [{ set: 'c21', collector_number: '263' }])
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              {
+                id: 'aaaaaaaa-0000-0000-0000-000000000002',
+                name: 'Sol Ring',
+                set: 'c21',
+                set_name: 'Commander 2021',
+                collector_number: '263',
+              },
+            ],
+          }),
+        }
+      }
+      return { ok: false, status: 404 }
+    },
+  })
+
+  const prints = await art.cardPrints('Sol Ring')
+  assert.equal(prints.length, 2)
+  assert.equal(prints[0].set, 'CMM')
+  assert.equal(prints[0].collectorNumber, '410')
+  assert.equal(prints[1].id, 'aaaaaaaa-0000-0000-0000-000000000002')
+
+  const resolved = await art.resolvePrints([{ name: 'Sol Ring', set: 'C21', collectorNumber: '263' }])
+  assert.equal(resolved['C21|263'].id, 'aaaaaaaa-0000-0000-0000-000000000002')
+  assert.equal(resolved['sol ring|C21'].id, 'aaaaaaaa-0000-0000-0000-000000000002')
 })
