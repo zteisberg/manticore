@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { layout, accents, seatAt, seatPileSpots, handDropZ } from './layout.js'
+import { layout, accents, seatAt, seatPileSpots, handDropZ, boardCenterZ } from './layout.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { cardBack, face, image, label, texture, halo, surface } from './paint.js'
 import { mesh, radiance, sceneSetting, targeting, discard } from './setting.js'
@@ -45,7 +45,7 @@ export async function tabletop(canvas, events) {
   const [board, art, portraits] = await Promise.all(
     ['board', 'atlas', 'portraits', 'seats'].map((name) => image(name + '.webp')),
   )
-  const updateRoom = sceneSetting(scene, board)
+  const updateRoom = sceneSetting(scene, board, boardCenterZ(2))
   const tiles = []
   let seats = []
   function tile(i) {
@@ -387,7 +387,7 @@ export async function tabletop(canvas, events) {
       const { sign, x: cx, z: cz, scale: s } = seat
       const front = side === 0
       const halfW = (multi ? 5.18 : 5.55) * s
-      const halfH = 2.78 * s
+      const halfH = 2.75 * s
       const bx = wx(cx - halfW)
       const by = wz(cz - halfH)
       const bw = halfW * 2 * S
@@ -500,7 +500,7 @@ export async function tabletop(canvas, events) {
 
     // Centerline divider in 2-player matches
     if (!multi) {
-      const midY = wz(-0.55)
+      const midY = wz(boardCenterZ(total))
       const grad = ctx.createLinearGradient(wx(-7.8), midY, wx(7.8), midY)
       grad.addColorStop(0, gold(0))
       grad.addColorStop(0.2, gold(0.28))
@@ -563,6 +563,7 @@ export async function tabletop(canvas, events) {
   }
   function set(gameState, instant = false) {
     game = gameState
+    updateRoom.align(boardCenterZ(gameState.players.length))
     updatePlaymatGrid(gameState)
     const active = new Set()
     const targets = new Map()
@@ -633,7 +634,7 @@ export async function tabletop(canvas, events) {
         m.position.set(s.x, 0.006, s.z)
         m.scale.set(
           s.solo && seats.length === 3 ? 15.65 : 8.73,
-          Math.min(5.1, seats.length <= 4 ? 8.92 * s.scale : 10.92 / Math.ceil(seats.length / 2)),
+          Math.min(5.1, seats.length <= 4 ? 8.92 * s.scale : 10.2 / Math.ceil(seats.length / 2)),
           1,
         )
         m.material.opacity = i === game.active ? 1 : 0.55

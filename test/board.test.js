@@ -1,7 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pod } from '../src/pods.js'
-import { layout, worldToGrid, isHandDrop, dropZoneAt, seatPileSpots } from '../src/layout.js'
+import {
+  layout,
+  worldToGrid,
+  isHandDrop,
+  dropZoneAt,
+  seatPileSpots,
+  seatAt,
+  boardCenterZ,
+} from '../src/layout.js'
 test('each demo beat has distinct seats, unique ids and valid targets across 2–8 players', () => {
   for (let seats = 2; seats <= 8; seats++)
     for (let step = 0; step < 12; step++) {
@@ -95,5 +103,73 @@ test('commander layout places command zone far left, graveyard above exile, and 
       assert.equal(dropZoneAt(game, pile), pile.zone, `drop onto ${pile.zone} in ${seats}p`)
     }
     assert.equal(dropZoneAt(game, { x: 0, z: 0 }, { side: 0, zone: 'stack' }), 'stack')
+  }
+})
+test('boardCenterZ sits symmetrically between top and bottom players across 2–8 seats', () => {
+  for (let total = 2; total <= 8; total++) {
+    const mid = boardCenterZ(total)
+    const seats = Array.from({ length: total }, (_, side) => seatAt(side, total))
+    const rows = total <= 2 ? 2 : Math.ceil(total / 2)
+    if (rows % 2 === 0) {
+      const topSeats = seats.filter((s) => s.sign < 0)
+      const botSeats = seats.filter((s) => s.sign > 0)
+      assert.ok(topSeats.length > 0 && botSeats.length > 0, `both halves present in ${total}p`)
+      const topMaxEdge = Math.max(...topSeats.map((s) => s.z + 2.75 * s.scale))
+      const botMinEdge = Math.min(...botSeats.map((s) => s.z - 2.75 * s.scale))
+      assert.ok(
+        topMaxEdge < mid,
+        `top battlefields stay above center line in ${total}p (${topMaxEdge} < ${mid})`,
+      )
+      assert.ok(
+        botMinEdge > mid,
+        `bottom battlefields stay below center line in ${total}p (${botMinEdge} > ${mid})`,
+      )
+      // Check seat tile gap midpoint for multiplayer (and battlefield midpoint for 2p)
+      if (total === 2) {
+        assert.ok(Math.abs((topMaxEdge + botMinEdge) / 2 - mid) < 1e-6, '2p battlefields centered on mid')
+      } else {
+        const tileHalf = (s) => Math.min(5.1, total <= 4 ? 8.92 * s.scale : 10.2 / Math.ceil(total / 2)) / 2
+        const topTileBottom = Math.max(...topSeats.map((s) => s.z + tileHalf(s)))
+        const botTileTop = Math.min(...botSeats.map((s) => s.z - tileHalf(s)))
+        assert.ok(topTileBottom < mid && botTileTop > mid, `tiles stay on own side of center in ${total}p`)
+        assert.ok(Math.abs((topTileBottom + botTileTop) / 2 - mid) < 1e-3, `tile gap centered in ${total}p`)
+      }
+    } else {
+      const zs = seats.map((s) => s.z)
+      assert.ok(
+        Math.abs((Math.min(...zs) + Math.max(...zs)) / 2 - mid) < 1e-6,
+        `odd rows centered in ${total}p`,
+      )
+    }
+  }
+  // 2-player Commander piles and frontline cards are symmetric across boardCenterZ(2) with zero overlap
+  const cmd2p = {
+    commander: true,
+    players: [
+      { deck: 99, grave: 1, rfg: 1 },
+      { deck: 99, grave: 1, rfg: 1 },
+    ],
+    cards: [
+      { uid: 'f0', side: 0, zone: 'table', gx: 0, gy: 0 },
+      { uid: 'f1', side: 1, zone: 'table', gx: 0, gy: 0 },
+    ],
+  }
+  const mid2 = boardCenterZ(2)
+  const { positions } = layout(cmd2p)
+  const f0 = positions.find((p) => p.card.uid === 'f0')
+  const f1 = positions.find((p) => p.card.uid === 'f1')
+  const cardHalfH = (0.79 * 2.265) / 2
+  assert.ok(f1.z + cardHalfH < mid2, 'seat 1 frontline card stays above center line')
+  assert.ok(f0.z - cardHalfH > mid2, 'seat 0 frontline card stays below center line')
+  assert.ok(Math.abs((f0.z + f1.z) / 2 - mid2) < 1e-6, '2p frontline rows symmetric across center line')
+  const p0 = Object.fromEntries(seatPileSpots(cmd2p, 0).map((s) => [s.zone, s]))
+  const p1 = Object.fromEntries(seatPileSpots(cmd2p, 1).map((s) => [s.zone, s]))
+  for (const zone of ['deck', 'grave', 'rfg', 'stack']) {
+    assert.ok(p1[zone].z + 1.02 < mid2, `seat 1 ${zone} stays above center line`)
+    assert.ok(p0[zone].z - 1.02 > mid2, `seat 0 ${zone} stays below center line`)
+    assert.ok(
+      Math.abs((p0[zone].z + p1[zone].z) / 2 - mid2) < 1e-6,
+      `2p ${zone} symmetric across center line`,
+    )
   }
 })

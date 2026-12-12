@@ -11,6 +11,17 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Playmat Centerline & Multi-Seat Board Alignment (2–8 Players)
+
+- **Root causes:**
+  - `assets/board.webp` (`1672 × 941`) places its horizontal gold centerline at `y ≈ 448.38` (`z = -0.4184` on the `17.8`-tall plane), while seat rows centered around `-0.525` (2p), `-0.588` (3p tiles), `-0.55` (4p), and `-0.65` (5–8p), and the pulsing teal `heart` sprite sat at `z = 0`.
+  - In 2-player mode (`src/layout.js`), `seat 0`/`seat 1` battlefields slightly overlapped across the center (`2.15` / `-3.20` with `halfH = 2.78`), and `grave`/`command` piles used `upperZ = sign * 1.25` (midpoint `0.00`), pushing the opponent's Command Zone and Graveyard across the center line.
+  - In 5–8 player mode (`src/table.js`), seat tile heights (`10.92 / rows`) exceeded row pitch (`10.6 / rows`), causing adjacent row frames to overlap.
+- **Fix (`src/layout.js`, `src/setting.js`, `src/table.js`, `test/board.test.js`):**
+  - Exported `BOARD_CENTER_Z` (`-0.55`) and `boardCenterZ(total)` from `src/layout.js`, unifying the vertical center of 2–8 player layouts around `-0.55`, separating 2p battlefields (`+2.30` / `-3.40`, `halfH = 2.75`) and making 2p `grave`/`command`/`rfg`/`deck` piles strictly symmetric around `-0.55`, adjusting 3p solo seat (`+2.225`) so the tile gap centers on `-0.55`, and tightening 5–8p tile height (`10.2 / rows`) so rows have clean gaps.
+  - Grouped the playmat mesh, compass `heart` radiance (anchored at `PLAYMAT_LINE_Z`), candles, coins, and crystals in `src/setting.js` with `update.align(centerZ)` called from `src/table.js` so the playmat's gold centerline and teal gem stay locked to `boardCenterZ(total)` across all player counts.
+- **Verified:** `npm test` (45/45 passing, including new 2–8p centerline symmetry & non-overlap test in `test/board.test.js`), `npm run build`, `npm run build:web`, `electron . --check-renderer` (`Table ready`), and visual screenshot inspection across 2–8 players on the `3160480` baseline at `0.5.0`.
+
 ### 2026-12-12 — Real Recorded CC0 Tabletop Sound Effects (`assets/sfx/*.mp3`)
 
 - **Recorded CC0 Audio Assets (`assets/sfx/*.mp3`, `assets/sfx/LICENSE.txt`):**

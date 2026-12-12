@@ -10,15 +10,33 @@ export const accents = [
   '#ff96c0',
   '#b3c6ed',
 ]
+export const BOARD_CENTER_Z = -0.55
+export function boardCenterZ(total = 2) {
+  return BOARD_CENTER_Z
+}
 export function seatAt(side, total) {
   if (total <= 2)
-    return { x: 0, z: side ? -3.2 : 2.15, sign: side ? -1 : 1, edge: -1, scale: 1, top: side ? 28 : 71 }
+    return {
+      x: 0,
+      z: side ? BOARD_CENTER_Z - 2.85 : BOARD_CENTER_Z + 2.85,
+      sign: side ? -1 : 1,
+      edge: -1,
+      scale: 1,
+      top: side ? 28 : 71,
+    }
   const rows = Math.ceil(total / 2)
   const solo = total % 2 === 1 && side === 0
   const left = side < rows
   const row = left ? rows - 1 - side : side - rows
   const sign = row < rows / 2 ? -1 : 1
-  const z = rows === 2 ? (sign > 0 ? 2.15 : -3.25) : -5.95 + ((row + 0.5) * 10.6) / rows
+  const z =
+    rows === 2
+      ? sign > 0
+        ? solo
+          ? 2.225
+          : 2.15
+        : -3.25
+      : BOARD_CENTER_Z + ((row + 0.5) / rows - 0.5) * 10.6
   const scale = solo && rows === 2 ? 0.86 : Math.min(0.555, 1.53 / rows)
   return {
     x: solo ? 0 : left ? -4.46 : 4.46,
@@ -35,12 +53,11 @@ function seatPiles(seat, multi, front) {
   const outside = multi && !seat.solo ? edge : 1
   if (!multi) {
     const deckX = front ? 7.18 : 7.74
-    const deckZ = front ? 3.72 : -4.72
     const leftX = -6.48
-    const upperZ = sign * 1.25
-    const lowerZ = deckZ
+    const upperZ = cz - sign * 1.15
+    const lowerZ = cz + sign * 1.5
     return {
-      deck: { x: deckX, z: deckZ },
+      deck: { x: deckX, z: lowerZ },
       grave: { x: leftX, z: upperZ },
       rfg: { x: leftX, z: lowerZ },
       command: { x: leftX - 2.05, z: upperZ },

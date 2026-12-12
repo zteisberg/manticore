@@ -116,9 +116,14 @@ function crystals(scene, x, z, tint) {
   }
   radiance(group, tint, 2.2, 0, 0.9, 0, 0.54)
 }
-export function sceneSetting(scene, board) {
+// Horizontal center line of assets/board.webp (y ≈ 448.38 of 941) in local plane Z coordinates.
+export const PLAYMAT_LINE_Z = (448.38 / 941 - 0.5) * 17.8
+export function sceneSetting(scene, board, centerZ = PLAYMAT_LINE_Z) {
+  const playmat = new T.Group()
+  playmat.position.z = centerZ - PLAYMAT_LINE_Z
+  scene.add(playmat)
   const mat = new T.MeshStandardMaterial({ map: texture(board), roughness: 0.79, metalness: 0.07 })
-  const table = mesh(scene, new T.PlaneGeometry(27.6, 17.8), mat)
+  const table = mesh(playmat, new T.PlaneGeometry(27.6, 17.8), mat)
   table.rotation.x = -Math.PI / 2
   table.receiveShadow = true
   const under = mesh(
@@ -145,19 +150,19 @@ export function sceneSetting(scene, board) {
     const x = side === 1 ? 10.54 : -8.83,
       z = side === 1 ? -4.22 : 5.66
     tick.push(
-      candle(scene, x, z, 1.75, 0.42),
-      candle(scene, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32),
-      candle(scene, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28),
+      candle(playmat, x, z, 1.75, 0.42),
+      candle(playmat, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32),
+      candle(playmat, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28),
     )
     const light = new T.PointLight(0xff892e, 18, 7, 1.65)
     light.position.set(x - 0.5 * side, 2.92, z + 0.38 * side)
-    scene.add(light)
+    playmat.add(light)
     tick.push((t) => (light.intensity = 13 + 1.72 * Math.sin(t * 7 * side) + 1.16 * Math.sin(t * 13)))
-    crystals(scene, side === 1 ? -10.77 : 9.94, side === 1 ? -1.1 : 1.34, side === 1 ? 0xb65aff : 0x127694)
+    crystals(playmat, side === 1 ? -10.77 : 9.94, side === 1 ? -1.1 : 1.34, side === 1 ? 0xb65aff : 0x127694)
     for (let j = 0; j < 9; j++) {
       const u = x + side * Math.sin(j * 43) * 0.88,
         v = z + side * (1.52 + 0.58 * Math.cos(j * 65))
-      const coin = mesh(scene, new T.CylinderGeometry(0.18, 0.19, 0.05, 24), gold, u, 0.04 + j * 0.014, v)
+      const coin = mesh(playmat, new T.CylinderGeometry(0.18, 0.19, 0.05, 24), gold, u, 0.04 + j * 0.014, v)
       coin.rotation.z = Math.sin(j * 5) * 0.18
       coin.castShadow = true
       mesh(coin, new T.TorusGeometry(0.126, 0.013, 5, 22), gold, 0, 0.031, 0).rotation.x = Math.PI / 2
@@ -184,8 +189,8 @@ export function sceneSetting(scene, board) {
     }),
   )
   scene.add(dust)
-  const heart = radiance(scene, 0x3aede7, 1.5, 0, 0.23, 0, 0.7)
-  return (t, dt) => {
+  const heart = radiance(playmat, 0x3aede7, 1.5, 0, 0.23, PLAYMAT_LINE_Z, 0.7)
+  const update = (t, dt) => {
     for (const f of tick) f(t)
     for (let i = 0; i < motes.length; i += 3) {
       motes[i + 1] = (motes[i + 1] + dt * (0.07 + 0.06 * Math.sin(i))) % 3
@@ -194,6 +199,10 @@ export function sceneSetting(scene, board) {
     geo.attributes.position.needsUpdate = true
     heart.material.opacity = 0.58 + 0.16 * Math.cos(t * 1.8)
   }
+  update.align = (z) => {
+    playmat.position.z = z - PLAYMAT_LINE_Z
+  }
+  return update
 }
 export function targeting(scene, from, to, color) {
   const group = new T.Group()
