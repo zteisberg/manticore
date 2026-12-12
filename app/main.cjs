@@ -3,8 +3,12 @@ const path = require('node:path')
 const fs = require('node:fs')
 const qa = !app.isPackaged && process.env.TRICE_QA
 const check = process.argv.includes('--check-renderer')
-if (fs.existsSync('D:/3dtrice')) {
-  const data = 'D:/3dtrice/' + (qa ? 'qa/electron' : 'profile')
+// Linked worktrees have a .git file. Keep concurrent dev sessions and checks off the shared profile.
+const linked =
+  !app.isPackaged && fs.statSync(path.join(__dirname, '../.git'), { throwIfNoEntry: false })?.isFile()
+const root = linked ? path.join(__dirname, '../.electron') : 'D:/3dtrice'
+if (linked || fs.existsSync(root)) {
+  const data = path.join(root, qa ? 'qa/electron' : 'profile')
   fs.mkdirSync(data, { recursive: true })
   app.setPath('userData', data)
   const storage = path.join(data, 'session-' + app.getVersion())

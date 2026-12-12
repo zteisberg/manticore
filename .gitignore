@@ -1,4 +1,5 @@
 node_modules/
+/.electron/
 art/
 dist/
 dist-web/

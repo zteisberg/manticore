@@ -2,11 +2,31 @@
 
 Guide for AI coding agents working in this repository.
 
+## Start each task in its own worktree
+
+Read `HANDOFF.md` first. Before editing, run `git worktree list`, `git status -sb` and `git fetch origin master`. The integration branch is **`master`**. Keep the primary checkout available for the user.
+
+- **One writer per worktree and branch**, including parallel agents on the same task. Read-only reviews can share a checkout. Never switch, stash, reset, clean or stage files in another writer's checkout.
+- Reuse a dedicated worktree assigned by T3 or another runner. Keep its unique task branch. For a fresh detached worktree, create a branch with `git switch -c agent/<unique-task>`. Start independent work at the latest `origin/master` (`git merge --ff-only origin/master` if behind). If the branch includes unrelated commits, start a fresh worktree. Keep the requested base for dependent work.
+- If you start in the primary or a shared checkout, create a sibling worktree. Use the following PowerShell commands from the repository root, replacing `<unique-task>` with a short, unique slug. Stop on any error. Use the new path for **all** subsequent edits, commands and builds, including in fresh shells.
+
+```powershell
+$task = '<unique-task>'
+$primary = Split-Path -Parent (git rev-parse --path-format=absolute --git-common-dir)
+$tree = "$primary-worktrees/$task"
+git worktree add --no-track -b "agent/$task" $tree origin/master
+Set-Location -LiteralPath $tree
+git status -sb
+```
+
+Read the worktree's `HANDOFF.md` if the base changed. Run `npm ci --prefer-offline` in a fresh worktree. Keep `node_modules` private and leave the primary checkout's junctions alone. Linked development checkouts use their own ignored `.electron/` profile. Choose a free `$env:PORT` for concurrent web servers and set `$env:TRICE_BUILDS` to a worktree-local `builds` directory for test packages.
+
 ## Overview
 
 **Manticore** (repo directory `3dtrice`) is a Windows Electron + Three.js + static-browser 3D tabletop client for Cockatrice (protocol v14, aligned with Cockatrice 3.1.2).
 
 It currently supports four table modes:
+
 1. **Standalone server client** (two-way Cockatrice v14 TCP/WebSocket client: auth, rooms, game lobby, chat, create/join/spectate, deck submission, ready-up, live state sync; in-game card actions are Phase 2).
 2. **Watch Cockatrice companion** (spawns stock `cockatrice.exe` with Qt debug logging on `stderr` and mirrors board state read-only).
 3. **Practice** (loads a local `.cod` deck against example seats).
@@ -40,17 +60,18 @@ It currently supports four table modes:
 
 Use PowerShell on Windows (Node.js 24):
 
-| Command | Purpose |
-| --- | --- |
-| `npm test` | Run all `node:test` suites (`test/*.test.*`) |
-| `npm run build` | Bundle Electron renderer and copy static assets to `dist/` |
-| `npm run build:web` | Build static browser bundle to `dist-web/` |
-| `npm run dev:web` | Build and serve the browser app at `http://127.0.0.1:3000` |
-| `npm start` | Build and launch Electron dev window |
-| `npm run package` | Build and package Windows folder to `D:\3dtrice\builds\3Dtrice-<version>` |
+| Command                        | Purpose                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------- |
+| `npm test`                     | Run all `node:test` suites (`test/*.test.*`)                              |
+| `npm run build`                | Bundle Electron renderer and copy static assets to `dist/`                |
+| `npm run build:web`            | Build static browser bundle to `dist-web/`                                |
+| `npm run dev:web`              | Build and serve the browser app at `http://127.0.0.1:3000`                |
+| `npm start`                    | Build and launch Electron dev window                                      |
+| `npm run package`              | Build and package Windows folder to `D:\3dtrice\builds\3Dtrice-<version>` |
 | `npx prettier --write <files>` | Format using `.prettierrc.json` (`singleQuote`, no semicolons, 110 width) |
 
 ### Important Environment & Electron Gotchas
+
 - **`ELECTRON_RUN_AS_NODE`**: Some agent shells set `ELECTRON_RUN_AS_NODE=1`. Always clear it before launching `electron` directly (or use `scripts/start.mjs`), otherwise `require('electron')` resolves to the binary path string and `app` is `undefined`:
   ```powershell
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
@@ -78,6 +99,7 @@ Use PowerShell on Windows (Node.js 24):
 ## Cross-Run Continuity (`HANDOFF.md`)
 
 **`HANDOFF.md` is the shared living log across agent runs.** Every agent working in this repo MUST:
+
 1. **Read `HANDOFF.md` first** before planning or making changes, to understand the latest state, active roadmap, and open gaps.
 2. **Update `HANDOFF.md` before finishing** any run that changes code, architecture, builds, or plans:
    - Append a concise entry to the **Run Log** (date, high-level summary of changes/decisions, verification status, build/commit reference).
@@ -85,11 +107,29 @@ Use PowerShell on Windows (Node.js 24):
 
 Keep entries high-level and scannable (general idea of changes, decisions, and next plans — not a line-by-line diff).
 
-## Before Finishing a Task
+## Before finishing a task
 
-1. Run `npm test` — all tests must pass.
-2. Run `npm run build` and `npm run build:web` — verify clean Electron and browser bundles.
-3. Run `electron . --check-renderer` (with `ELECTRON_RUN_AS_NODE` unset) — verify exit code `0` and `Table ready`.
-4. Format modified files with Prettier (`npx prettier --write ...`).
-5. Update `HANDOFF.md` with what changed, what was verified, and what is planned next.
-6. Commit and push verified changes to `master` (which triggers automatic GitHub Pages deployment), unless the user says otherwise.
+Unless the user says otherwise, **merge and push completed work to `origin/master`**. This triggers GitHub Pages. For a coordinated task, the lead integrates the other agents' commits and publishes once. If the user wants local review first, run the checks and update the handoff on the task branch, then keep its worktree for review.
+
+1. Format modified files with `npx prettier --write <files>`. Review the diff, stage only task files, commit on the task branch and check that the worktree is clean.
+2. Prepare the merge **inside your own worktree**. Confirm `$branch` names your task branch and the log contains only the intended commits before detaching. Stop on errors and resolve conflicts before continuing.
+
+   ```powershell
+   $branch = git branch --show-current
+   git fetch origin master
+   git log --oneline origin/master..HEAD
+   git switch --detach origin/master
+   git merge --no-ff --no-commit $branch
+   ```
+
+3. Refresh dependencies with `npm ci` if the lockfile changed. Run `npm test`, `npm run build`, `npm run build:web` and `npx electron . --check-renderer` with `ELECTRON_RUN_AS_NODE` unset on the merged result. Require all tests and builds to pass, exit code `0` and `Table ready`.
+4. Add your `HANDOFF.md` entry to the merged version, preserving concurrent entries and plans. Format it, stage it and review `git diff --cached`. Commit and push the verified merge.
+
+   ```powershell
+   git commit -m "Merge $branch into master"
+   $merged = git rev-parse HEAD
+   git push origin HEAD:refs/heads/master
+   ```
+
+5. If another push wins, keep `$merged` for reference, switch back to `$branch` and repeat from step 2 against the new tip. Reapply any resolutions and your log entry, then reverify. Never force-push. On an unresolved conflict or other blocker, preserve your worktree and report the branch and issue.
+6. After success, return to the task branch and fast-forward it to `$merged`. Only if the primary checkout is clean, idle and on `master`, fast-forward it with `git -C <primary> merge --ff-only origin/master`. Leave other checkouts alone. Let the runner manage its worktrees. For a worktree you created manually, confirm the commits reached `origin/master`, then remove only your clean worktree and merged branch with `git worktree remove` and `git branch -d` from outside it.
