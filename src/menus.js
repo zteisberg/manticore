@@ -16,6 +16,25 @@ function adjustPt(current, dp, dt) {
   return `${p}/${t}`
 }
 
+function tokenColorCode(raw) {
+  const clean = String(raw || '')
+    .toLowerCase()
+    .replace(/[^wubrg]/g, '')
+  if (!clean) return ''
+  return clean.length === 1 ? clean : 'm'
+}
+
+export function formatRelatedLabel(rel, { own = false, zone = '' } = {}) {
+  if (!rel?.name) return ''
+  if (rel.attach === 'transform') return `Transform into ${rel.name}`
+  const ptPart = rel.pt ? `${rel.pt} ` : ''
+  const countPart = rel.variableCount ? 'X× ' : rel.count > 1 ? `${rel.count}× ` : ''
+  const attachPart = rel.attach === 'attach' && own && zone === 'table' ? ' (attach)' : ''
+  const isEmblem = /emblem/i.test(rel.type || rel.name)
+  const prefix = isEmblem ? 'Emblem: ' : rel.isToken !== false ? 'Token: ' : 'Related: '
+  return `${prefix}${countPart}${ptPart}${rel.name}${attachPart}`
+}
+
 export function createMenus({
   el,
   toast,
@@ -27,17 +46,24 @@ export function createMenus({
   move,
   browse,
   inspect,
+  spawnLocalToken,
 }) {
   const menuEl = el('contextMenu')
   let menuOpen = false
+  let menuSeq = 0
+  let pendingMenuSeq = 0
   let pendingAttach = null // card being attached to another battlefield card
   let activeDeckView = null // { numberCards, isReversed, cards, total, meta, colorFilter, shuffled }
   let selectedTokenProviderId = ''
   let promptResolve = null
+  const relatedCache = new Map() // lowerCardName -> Array<RelatedCard>
+  const relatedInFlight = new Map() // lowerCardName -> Promise<Array<RelatedCard>>
 
   function closeContextMenu() {
+    pendingMenuSeq++
     if (!menuOpen) return
     menuOpen = false
+    menuSeq++
     try {
       if (menuEl.matches(':popover-open')) menuEl.hidePopover()
     } catch {
@@ -47,9 +73,7 @@ export function createMenus({
     if (menuEl.parentElement !== document.body) document.body.append(menuEl)
   }
 
-  function showContextMenu(x, y, items) {
-    closeContextMenu()
-    if (!items.length) return
+  function renderMenuFragment(items) {
     const frag = document.createDocumentFragment()
     for (const item of items) {
       if (item === 'sep') {
@@ -79,22 +103,40 @@ export function createMenus({
         frag.append(b)
       }
     }
-    // Reparent inside the topmost open modal <dialog> so modal inertness never blocks menu clicks.
-    const host = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
-    if (menuEl.parentElement !== host) host.append(menuEl)
-    menuEl.replaceChildren(frag)
-    menuOpen = true
-    try {
-      menuEl.showPopover()
-    } catch {
-      menuEl.hidden = false
-    }
+    return frag
+  }
+
+  function positionContextMenu(x, y) {
     const rect = menuEl.getBoundingClientRect()
     const pad = 10
     const left = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad))
     const top = Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad))
     menuEl.style.left = left + 'px'
     menuEl.style.top = top + 'px'
+  }
+
+  function showContextMenu(x, y, items) {
+    closeContextMenu()
+    if (!items.length) return 0
+    // Reparent inside the topmost open modal <dialog> so modal inertness never blocks menu clicks.
+    const host = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
+    if (menuEl.parentElement !== host) host.append(menuEl)
+    menuEl.replaceChildren(renderMenuFragment(items))
+    menuOpen = true
+    const seq = ++menuSeq
+    try {
+      menuEl.showPopover()
+    } catch {
+      menuEl.hidden = false
+    }
+    positionContextMenu(x, y)
+    return seq
+  }
+
+  function appendContextMenuItems(seq, extraItems, x, y) {
+    if (!menuOpen || seq !== menuSeq || !extraItems.length) return
+    menuEl.append(renderMenuFragment(extraItems))
+    positionContextMenu(x, y)
   }
   el('library')?.addEventListener('close', closeContextMenu)
 
@@ -304,16 +346,188 @@ export function createMenus({
 
   function cloneCardAsToken(card) {
     const game = getGame()
-    if (!canPlay() || !card) return
-    runGameCmd(
-      window.trice.game.createToken(game.gameId, {
+    if (!card) return
+    if (canPlay()) {
+      runGameCmd(
+        window.trice.game.createToken(game.gameId, {
+          name: card.name || 'Token',
+          pt: card.pt || '',
+          annotation: card.note || 'Copy',
+          providerId: card.print || '',
+        }),
+        `Cloned ${card.name || 'card'}`,
+      )
+      return
+    }
+    if (!game.interactive && spawnLocalToken) {
+      spawnLocalToken({
         name: card.name || 'Token',
         pt: card.pt || '',
-        annotation: card.note || 'Copy',
+        note: card.note || 'Copy',
         providerId: card.print || '',
-      }),
-      `Cloned ${card.name || 'card'}`,
-    )
+      })
+      toast(`Cloned ${card.name || 'card'}`)
+    }
+  }
+
+  function fetchRelatedCards(name) {
+    const clean = String(name || '').trim()
+    if (!clean || !window.trice?.relatedCards) return Promise.resolve([])
+    const key = clean.toLowerCase()
+    if (relatedCache.has(key)) return Promise.resolve(relatedCache.get(key))
+    if (relatedInFlight.has(key)) return relatedInFlight.get(key)
+    const req = Promise.resolve()
+      .then(() => window.trice.relatedCards(clean))
+      .then((res) => {
+        const list = Array.isArray(res) ? res : []
+        if (relatedCache.size >= 500) {
+          const oldest = relatedCache.keys().next().value
+          if (oldest !== undefined) relatedCache.delete(oldest)
+        }
+        relatedCache.set(key, list)
+        return list
+      })
+      .catch(() => [])
+      .finally(() => {
+        relatedInFlight.delete(key)
+      })
+    relatedInFlight.set(key, req)
+    return req
+  }
+
+  async function triggerRelatedAction(card, rel, { own }) {
+    const game = getGame()
+    if (!rel?.name) return
+
+    if (rel.attach === 'transform') {
+      if (!own || card.zone !== 'table') return
+      if (canPlay()) {
+        await runGameCmd(
+          window.trice.game.createToken(game.gameId, {
+            name: rel.name,
+            pt: rel.pt || '',
+            color: tokenColorCode(rel.colors),
+            providerId: rel.providerId || '',
+            destroyOnZoneChange: false,
+            targetZone: 'table',
+            targetCardId: card.cardId,
+            targetMode: 1,
+          }),
+          `Transformed into ${rel.name}`,
+        )
+        return
+      }
+      if (!game.interactive && spawnLocalToken) {
+        spawnLocalToken({
+          transformCard: card,
+          name: rel.name,
+          pt: rel.pt || '',
+          providerId: rel.providerId || '',
+        })
+        toast(`Transformed into ${rel.name}`)
+      }
+      return
+    }
+
+    let count = Math.max(1, Math.min(20, Number(rel.count) || 1))
+    if (rel.variableCount) {
+      const val = await askValue({
+        meta: card.name || 'Token',
+        title: `Create ${rel.name}`,
+        label: 'How many tokens?',
+        value: count,
+        type: 'number',
+        min: 1,
+        max: 50,
+        quick: [
+          { label: '1', value: 1 },
+          { label: '2', value: 2 },
+          { label: '3', value: 3 },
+          { label: '5', value: 5 },
+          { label: '10', value: 10 },
+        ],
+      })
+      if (val === null) return
+      count = Math.max(1, Math.min(50, Number(val) || 1))
+    }
+
+    const shouldAttach = rel.attach === 'attach' && own && card.zone === 'table'
+    if (canPlay()) {
+      for (let i = 0; i < count; i++) {
+        const res = await window.trice.game.createToken(game.gameId, {
+          name: rel.name,
+          pt: rel.pt || '',
+          color: tokenColorCode(rel.colors),
+          providerId: rel.providerId || '',
+          destroyOnZoneChange: !rel.persistent,
+          ...(shouldAttach && i === 0
+            ? { targetZone: 'table', targetCardId: card.cardId, targetMode: 0 }
+            : {}),
+        })
+        if (!res?.ok) {
+          toast(res?.error || 'Could not create token')
+          break
+        }
+      }
+      return
+    }
+    if (!game.interactive && spawnLocalToken) {
+      for (let i = 0; i < count; i++) {
+        spawnLocalToken({
+          name: rel.name,
+          pt: rel.pt || '',
+          providerId: rel.providerId || '',
+        })
+      }
+    }
+  }
+
+  function buildRelatedMenuItems(card, relatedList, { own }) {
+    if (!Array.isArray(relatedList) || !relatedList.length) return []
+    const out = []
+    for (const rel of relatedList) {
+      if (!rel?.name) continue
+      if (rel.attach === 'transform' && (!own || card.zone !== 'table')) continue
+      const label = formatRelatedLabel(rel, { own, zone: card.zone })
+      if (!label) continue
+      out.push({
+        label,
+        onClick: () => triggerRelatedAction(card, rel, { own }),
+      })
+    }
+    return out.length ? ['sep', ...out] : []
+  }
+
+  function showCardMenuWithRelated(card, x, y, items, { own, allowRelated }) {
+    if (!allowRelated || card.hidden || card.faceDown || !card.name || !window.trice?.relatedCards) {
+      showContextMenu(x, y, items)
+      return
+    }
+    const key = card.name.trim().toLowerCase()
+    if (relatedCache.has(key)) {
+      const extra = buildRelatedMenuItems(card, relatedCache.get(key), { own })
+      showContextMenu(x, y, [...items, ...extra])
+      return
+    }
+
+    const openId = ++pendingMenuSeq
+    const req = fetchRelatedCards(card.name)
+    Promise.race([
+      req.then((list) => ({ ready: true, list })),
+      new Promise((resolve) => setTimeout(() => resolve({ ready: false }), 35)),
+    ]).then((res) => {
+      if (openId !== pendingMenuSeq) return
+      if (res.ready) {
+        const extra = buildRelatedMenuItems(card, res.list, { own })
+        showContextMenu(x, y, [...items, ...extra])
+        return
+      }
+      const seq = showContextMenu(x, y, items)
+      req.then((list) => {
+        const extra = buildRelatedMenuItems(card, list, { own })
+        appendContextMenuItems(seq, extra, x, y)
+      })
+    })
   }
 
   // --- Attach targeting ---
@@ -776,7 +990,7 @@ export function createMenus({
         { label: 'Move top card to Bottom of Library', onClick: () => moveCardCmd(top, 'deck', { x: -1 }) },
       )
     }
-    showContextMenu(x, y, items)
+    showCardMenuWithRelated(card, x, y, items, { own: true, allowRelated: true })
   }
 
   function openCardMenu(card, x, y) {
@@ -799,17 +1013,26 @@ export function createMenus({
           onClick: () => move(card, { x: 0, z: 2 }),
         })
       }
+      if (!card.hidden && card.zone === 'table' && spawnLocalToken) {
+        items.push({ label: 'Clone as token', onClick: () => cloneCardAsToken(card) })
+      }
       if (!card.hidden) items.push({ label: 'Inspect card', onClick: () => table.inspect(card) })
-      showContextMenu(x, y, items)
+      showCardMenuWithRelated(card, x, y, items, {
+        own: card.side === 0,
+        allowRelated: Boolean(spawnLocalToken),
+      })
       return
     }
 
     const own = canPlay() && card.ownerId === game.meId
     if (!own) {
       const items = [{ header: card.hidden ? 'Face down card' : card.name || 'Card' }]
+      if (!card.hidden && !card.faceDown && canPlay() && card.zone === 'table') {
+        items.push({ label: 'Clone as token', shortcut: 'Ctrl+J', onClick: () => cloneCardAsToken(card) })
+      }
       if (!card.hidden) items.push({ label: 'Inspect card', onClick: () => table.inspect(card) })
       items.push({ label: 'Browse player zones', onClick: () => browse(card.side, card.zone) })
-      showContextMenu(x, y, items)
+      showCardMenuWithRelated(card, x, y, items, { own: false, allowRelated: canPlay() })
       return
     }
 
@@ -960,7 +1183,7 @@ export function createMenus({
       )
     }
 
-    showContextMenu(x, y, items)
+    showCardMenuWithRelated(card, x, y, items, { own: true, allowRelated: true })
   }
 
   function openMultiCardMenu(cards, x, y) {
@@ -1153,7 +1376,7 @@ export function createMenus({
       { label: 'Clear selection', shortcut: 'Esc', onClick: () => table.clearSelection?.() },
     )
 
-    showContextMenu(x, y, items)
+    showCardMenuWithRelated(card, x, y, items, { own: true, allowRelated: true })
   }
 
   function handleTableContext(card, x, y) {
@@ -1186,7 +1409,10 @@ export function createMenus({
         'aria-selected',
         String(selectedTokenProviderId && t.providerId === selectedTokenProviderId),
       )
-      const meta = [t.pt, t.colors ? t.colors.toUpperCase() : '', t.type].filter(Boolean).join(' · ')
+      const rawColors = t.colors ?? t.color ?? ''
+      const meta = [t.pt, rawColors ? String(rawColors).toUpperCase() : '', t.type]
+        .filter(Boolean)
+        .join(' · ')
       const title = document.createElement('strong')
       title.textContent = t.name
       const sub = document.createElement('span')
@@ -1195,7 +1421,7 @@ export function createMenus({
       b.onclick = () => {
         el('tkName').value = t.name
         el('tkPt').value = t.pt || ''
-        el('tkColor').value = t.colors.length === 1 ? t.colors : t.colors.length > 1 ? 'm' : ''
+        el('tkColor').value = tokenColorCode(rawColors)
         selectedTokenProviderId = t.providerId || ''
         for (const other of listEl.querySelectorAll('.token-item'))
           other.setAttribute('aria-selected', String(other === b))

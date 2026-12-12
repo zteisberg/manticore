@@ -1549,9 +1549,16 @@ window.onkeydown = (e) => {
     } else if (key === 'w') {
       e.preventDefault()
       menus?.openDeckView({ numberCards: 3, isReversed: e.shiftKey })
-    } else if (ownHover && key === 'j' && ownHover.zone === 'table') {
+    } else if (
+      canPlay() &&
+      hoveredCard &&
+      !hoveredCard.hidden &&
+      !hoveredCard.faceDown &&
+      key === 'j' &&
+      hoveredCard.zone === 'table'
+    ) {
       e.preventDefault()
-      menus?.cloneCardAsToken(ownHover)
+      menus?.cloneCardAsToken(hoveredCard)
     } else if (key === ' ') {
       e.preventDefault()
       el('nextPhaseBtn').click()
@@ -2184,6 +2191,29 @@ async function start() {
     move,
     browse,
     inspect,
+    spawnLocalToken: (opts = {}) => {
+      if (!edit()) return
+      if (opts.transformCard) {
+        opts.transformCard.name = opts.name || opts.transformCard.name
+        opts.transformCard.pt = opts.pt || ''
+        opts.transformCard.print = opts.providerId || opts.transformCard.print || ''
+        render()
+        return
+      }
+      const existing = game.cards.filter((c) => c.side === 0 && c.zone === 'table').length
+      game.cards.push({
+        uid: 'tok' + uid++,
+        side: 0,
+        zone: 'table',
+        type: 'Token',
+        name: opts.name || 'Token',
+        pt: opts.pt || '',
+        note: opts.note || '',
+        print: opts.providerId || '',
+        spot: { x: -2.4 + (existing % 5) * 1.25, z: 1.4 + Math.floor(existing / 5) * 1.1 },
+      })
+      render()
+    },
   })
   deckEditor = createDeckEditor({
     el,

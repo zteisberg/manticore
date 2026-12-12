@@ -8,6 +8,7 @@ import { WebStandaloneClient, resolveWebTransport } from '../src/web/client.js'
 import { createWebArtResolver } from '../src/web/art.js'
 import { createWebBridge } from '../src/web/bridge.js'
 import { parseCod, serializeCod, parseDeckText, serializeDeckText, deckCounts } from '../src/cod.js'
+import { formatRelatedLabel } from '../src/menus.js'
 
 const require = createRequire(import.meta.url)
 const nodeProto = require('../app/proto.cjs')
@@ -662,4 +663,168 @@ test('web art resolver lists cardPrints and resolves set/collectorNumber printin
   const resolved = await art.resolvePrints([{ name: 'Sol Ring', set: 'C21', collectorNumber: '263' }])
   assert.equal(resolved['C21|263'].id, 'aaaaaaaa-0000-0000-0000-000000000002')
   assert.equal(resolved['sol ring|C21'].id, 'aaaaaaaa-0000-0000-0000-000000000002')
+})
+
+test('web art resolver resolves Scryfall all_parts tokens, DFC transforms, and back-face CDN art', async () => {
+  const calls = []
+  const art = createWebArtResolver({
+    cdnGapMs: 0,
+    apiGapMs: 0,
+    createObjectURL: () => 'blob:mock-back',
+    fetcher: async (url, init) => {
+      calls.push({ url, body: init?.body ? JSON.parse(init.body) : null })
+      if (url === 'https://api.scryfall.com/cards/collection') {
+        const ids = JSON.parse(init.body).identifiers
+        if (ids[0]?.name === 'Gor Muldrak, Amphinologist') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [
+                {
+                  id: '22ff4985-981c-4748-b6f4-5d0dab6c787b',
+                  name: 'Gor Muldrak, Amphinologist',
+                  type_line: 'Legendary Creature — Human Scout',
+                  colors: ['U', 'G'],
+                  cmc: 3,
+                  power: '3',
+                  toughness: '2',
+                  all_parts: [
+                    {
+                      id: '4c0a6832-677f-4226-bd8d-f93eeeffd02d',
+                      component: 'token',
+                      name: 'Salamander Warrior',
+                      type_line: 'Token Creature — Salamander Warrior',
+                    },
+                    {
+                      id: '22ff4985-981c-4748-b6f4-5d0dab6c787b',
+                      component: 'combo_piece',
+                      name: 'Gor Muldrak, Amphinologist',
+                      type_line: 'Legendary Creature — Human Scout',
+                    },
+                  ],
+                },
+              ],
+            }),
+          }
+        }
+        if (ids[0]?.id === '4c0a6832-677f-4226-bd8d-f93eeeffd02d') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [
+                {
+                  id: '4c0a6832-677f-4226-bd8d-f93eeeffd02d',
+                  name: 'Salamander Warrior',
+                  type_line: 'Token Creature — Salamander Warrior',
+                  power: '4',
+                  toughness: '3',
+                  colors: ['U'],
+                },
+              ],
+            }),
+          }
+        }
+        if (ids[0]?.name === 'Delver of Secrets') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              data: [
+                {
+                  id: 'a992bbe3-c389-4a4a-927b-dfc01a4cd9be',
+                  name: 'Delver of Secrets // Insectile Aberration',
+                  layout: 'transform',
+                  cmc: 1,
+                  card_faces: [
+                    {
+                      name: 'Delver of Secrets',
+                      type_line: 'Creature — Human Wizard',
+                      colors: ['U'],
+                      power: '1',
+                      toughness: '1',
+                    },
+                    {
+                      name: 'Insectile Aberration',
+                      type_line: 'Creature — Human Insect',
+                      colors: ['U'],
+                      power: '3',
+                      toughness: '2',
+                    },
+                  ],
+                },
+              ],
+            }),
+          }
+        }
+      }
+      if (url.startsWith('https://cards.scryfall.io/normal/back/')) {
+        return { ok: true, status: 200, blob: async () => ({ size: 128 }) }
+      }
+      return { ok: false, status: 404 }
+    },
+  })
+
+  const gor = await art.relatedCards('Gor Muldrak, Amphinologist')
+  assert.equal(gor.length, 1)
+  assert.equal(gor[0].name, 'Salamander Warrior')
+  assert.equal(gor[0].pt, '4/3')
+  assert.equal(gor[0].colors, 'u')
+  assert.equal(gor[0].providerId, '4c0a6832-677f-4226-bd8d-f93eeeffd02d')
+  const callsAfterFirst = calls.length
+  assert.equal((await art.relatedCards('Gor Muldrak, Amphinologist')).length, 1)
+  assert.equal(calls.length, callsAfterFirst)
+
+  const delver = await art.relatedCards('Delver of Secrets')
+  assert.equal(delver.length, 1)
+  assert.equal(delver[0].attach, 'transform')
+  assert.equal(delver[0].name, 'Insectile Aberration')
+  const backFace = await art.relatedCards('Insectile Aberration')
+  assert.equal(backFace[0].name, 'Delver of Secrets')
+  assert.equal(
+    await art.picture('Insectile Aberration', 'a992bbe3-c389-4a4a-927b-dfc01a4cd9be'),
+    'blob:mock-back',
+  )
+})
+
+test('formatRelatedLabel formats token, count, attach, emblem, and transform context menu labels', () => {
+  assert.equal(
+    formatRelatedLabel({ name: 'Salamander Warrior Token', pt: '4/3', isToken: true, count: 1 }),
+    'Token: 4/3 Salamander Warrior Token',
+  )
+  assert.equal(
+    formatRelatedLabel({ name: 'Soldier Token', pt: '1/1', isToken: true, count: 3 }),
+    'Token: 3× 1/1 Soldier Token',
+  )
+  assert.equal(
+    formatRelatedLabel({ name: 'Plant Token', pt: '0/1', isToken: true, variableCount: true }),
+    'Token: X× 0/1 Plant Token',
+  )
+  assert.equal(
+    formatRelatedLabel(
+      { name: 'Phyrexian Germ Token', pt: '0/0', isToken: true, attach: 'attach' },
+      { own: true, zone: 'table' },
+    ),
+    'Token: 0/0 Phyrexian Germ Token (attach)',
+  )
+  assert.equal(
+    formatRelatedLabel(
+      { name: 'Phyrexian Germ Token', pt: '0/0', isToken: true, attach: 'attach' },
+      { own: false, zone: 'table' },
+    ),
+    'Token: 0/0 Phyrexian Germ Token',
+  )
+  assert.equal(
+    formatRelatedLabel({
+      name: "Elspeth, Sun's Champion Emblem",
+      type: 'Emblem — Elspeth',
+      isToken: true,
+    }),
+    "Emblem: Elspeth, Sun's Champion Emblem",
+  )
+  assert.equal(
+    formatRelatedLabel({ name: 'Insectile Aberration', attach: 'transform' }),
+    'Transform into Insectile Aberration',
+  )
 })

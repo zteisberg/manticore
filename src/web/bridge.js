@@ -243,6 +243,7 @@ export function createWebBridge(options = {}) {
     cardPrints: (name = '') => art.cardPrints(name),
     resolvePrints: (entries = []) => art.resolvePrints(entries),
     cardMeta: (names = []) => art.cardMeta(names),
+    relatedCards: (name = '') => art.relatedCards(name),
     artStats: () => art.stats(),
     openExternal(rawUrl) {
       try {

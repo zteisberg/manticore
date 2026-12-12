@@ -1069,7 +1069,7 @@ export class WebStandaloneClient {
 
   createToken(gameId, opts = {}) {
     const payload = {
-      zone: 'table',
+      zone: String(opts.zone || 'table'),
       card_name: String(opts.name || 'Token').trim() || 'Token',
       color: String(opts.color || ''),
       pt: String(opts.pt || ''),
@@ -1079,6 +1079,11 @@ export class WebStandaloneClient {
       y: Number(opts.y ?? 0),
     }
     if (opts.providerId) payload.card_provider_id = String(opts.providerId)
+    if (opts.targetCardId != null) {
+      payload.target_zone = String(opts.targetZone || 'table')
+      payload.target_card_id = Number(opts.targetCardId)
+      if (opts.targetMode != null) payload.target_mode = Number(opts.targetMode)
+    }
     return this.execGameCommand(gameId, { create_token: payload })
   }
 

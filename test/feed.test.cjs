@@ -1,7 +1,10 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
 const { Feed, parse } = require('../app/feed.cjs')
-const { mimeImage } = require('../app/cache.cjs')
+const { Cache, mimeImage } = require('../app/cache.cjs')
 const beginning = (client = 'remote_client', who = '') =>
   '3Dtrice|' + client + '|' + who + 'IN 87 bytes message_type: '
 const join = (me = 7, id = 15, spectator = false) =>
@@ -201,4 +204,197 @@ test('cached payloads only return recognized image bytes', () => {
   assert.equal(mimeImage(Buffer.from('abcde')), undefined)
   const bytes = Buffer.from([0, 0, 42, 255, 216, 255, 20])
   assert.equal(mimeImage(bytes), 'data:image/jpeg;base64,' + bytes.subarray(3).toString('base64'))
+})
+
+test('Cache.relatedCards parses XML related/reverse-related tokens, counts, attach/transform, and falls back to Scryfall', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trice-rel-'))
+  try {
+    fs.writeFileSync(
+      path.join(dir, 'cards.xml'),
+      `<cockatrice_carddatabase>
+        <cards>
+          <card>
+            <name>Gor Muldrak, Amphinologist</name>
+            <prop><type>Legendary Creature — Human Scout</type><pt>3/2</pt><colors>UG</colors></prop>
+            <set uuid="40b006f9-a287-4e64-915f-ca71712b8d27">CMR</set>
+          </card>
+          <card>
+            <name>Delver of Secrets</name>
+            <prop><type>Creature — Human Wizard</type><pt>1/1</pt><colors>U</colors><side>front</side></prop>
+            <set uuid="a992bbe3-c389-4a4a-927b-dfc01a4cd9be">ISD</set>
+            <related attach="transform">Insectile Aberration</related>
+          </card>
+          <card>
+            <name>Insectile Aberration</name>
+            <prop><type>Creature — Human Insect</type><pt>3/2</pt><colors>U</colors><side>back</side></prop>
+            <set uuid="a992bbe3-c389-4a4a-927b-dfc01a4cd9be">ISD</set>
+            <related attach="transform">Delver of Secrets</related>
+          </card>
+          <card>
+            <name>Batterskull</name>
+            <prop><type>Artifact — Equipment</type></prop>
+          </card>
+          <card>
+            <name>Avenger of Zendikar</name>
+            <prop><type>Creature — Elemental</type><pt>5/5</pt><colors>G</colors></prop>
+          </card>
+          <card>
+            <name>Elspeth, Sun&apos;s Champion</name>
+            <prop><type>Legendary Planeswalker — Elspeth</type><colors>W</colors></prop>
+          </card>
+        </cards>
+      </cockatrice_carddatabase>`,
+      'utf8',
+    )
+    fs.writeFileSync(
+      path.join(dir, 'tokens.xml'),
+      `<cockatrice_carddatabase>
+        <cards>
+          <card>
+            <name>Salamander Warrior Token</name>
+            <prop><colors>U</colors><type>Token Creature — Salamander Warrior</type><pt>4/3</pt></prop>
+            <set uuid="e83a33d7-b5ff-4a9e-8be4-10a46771f44b">TDC</set>
+            <reverse-related>Gor Muldrak, Amphinologist</reverse-related>
+            <token>1</token>
+          </card>
+          <card>
+            <name>Phyrexian Germ Token</name>
+            <prop><colors>B</colors><type>Token Creature — Phyrexian Germ</type><pt>0/0</pt></prop>
+            <set uuid="65c65445-1016-4fd3-963e-1c9eb252d4a6">TNPH</set>
+            <reverse-related attach="attach">Batterskull</reverse-related>
+            <token>1</token>
+          </card>
+          <card>
+            <name>Plant Token</name>
+            <prop><colors>G</colors><type>Token Creature — Plant</type><pt>0/1</pt></prop>
+            <set uuid="3db07715-d315-4361-8af5-ce68d20e6c08">TWWK</set>
+            <reverse-related count="x">Avenger of Zendikar</reverse-related>
+            <token>1</token>
+          </card>
+          <card>
+            <name>Soldier Token</name>
+            <prop><colors>W</colors><type>Token Creature — Soldier</type><pt>1/1</pt></prop>
+            <set uuid="a58c2fc3-c07f-4f06-a9d5-1d0fe3dbde1f">TTHS</set>
+            <reverse-related count="3">Elspeth, Sun&apos;s Champion</reverse-related>
+            <token>1</token>
+          </card>
+          <card>
+            <name>Elspeth, Sun&apos;s Champion Emblem</name>
+            <prop><type>Emblem — Elspeth</type></prop>
+            <set uuid="dffbc23b-23d3-4cc5-9ea2-fa3aab785ffe">TTHS</set>
+            <reverse-related exclude="exclude">Elspeth, Sun&apos;s Champion</reverse-related>
+            <token>1</token>
+          </card>
+          <card>
+            <name>Angel Token </name>
+            <prop><colors>B</colors><type>Token Creature — Angel</type><pt>3/3</pt></prop>
+            <set uuid="11111111-1111-1111-1111-111111111111">T1</set>
+            <reverse-related>Haunted Angel</reverse-related>
+            <token>1</token>
+          </card>
+          <card>
+            <name>Angel Token  </name>
+            <prop><colors>W</colors><type>Token Creature — Angel</type><pt>4/4</pt></prop>
+            <set uuid="22222222-2222-2222-2222-222222222222">T2</set>
+            <reverse-related count="2">Entreat the Angels</reverse-related>
+            <token>1</token>
+          </card>
+        </cards>
+      </cockatrice_carddatabase>`,
+      'utf8',
+    )
+
+    let scryfallCalls = 0
+    const cache = new Cache(dir, path.join(dir, 'cache'), null, {
+      minGapMs: 0,
+      fetcher: async (url, init) => {
+        scryfallCalls++
+        const body = JSON.parse(init.body)
+        if (body.identifiers[0]?.name === 'Mystery Token Maker') {
+          return {
+            ok: true,
+            json: async () => ({
+              data: [
+                {
+                  id: '99999999-9999-9999-9999-999999999999',
+                  name: 'Mystery Token Maker',
+                  all_parts: [
+                    {
+                      id: '88888888-8888-8888-8888-888888888888',
+                      component: 'token',
+                      name: 'Drake',
+                      type_line: 'Token Creature — Drake',
+                    },
+                  ],
+                },
+              ],
+            }),
+          }
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                id: '88888888-8888-8888-8888-888888888888',
+                name: 'Drake',
+                type_line: 'Token Creature — Drake',
+                power: '2',
+                toughness: '2',
+                colors: ['U'],
+              },
+            ],
+          }),
+        }
+      },
+    })
+
+    const gor = await cache.relatedCards('Gor Muldrak, Amphinologist')
+    assert.equal(gor.length, 1)
+    assert.equal(gor[0].name, 'Salamander Warrior Token')
+    assert.equal(gor[0].pt, '4/3')
+    assert.equal(gor[0].colors, 'u')
+    assert.equal(gor[0].providerId, 'e83a33d7-b5ff-4a9e-8be4-10a46771f44b')
+
+    const bat = await cache.relatedCards('Batterskull')
+    assert.equal(bat[0].attach, 'attach')
+    assert.equal(bat[0].name, 'Phyrexian Germ Token')
+
+    const avenger = await cache.relatedCards('Avenger of Zendikar')
+    assert.equal(avenger[0].variableCount, true)
+    assert.equal(avenger[0].pt, '0/1')
+
+    const elspeth = await cache.relatedCards("Elspeth, Sun's Champion")
+    assert.equal(elspeth.length, 2)
+    assert.equal(elspeth[0].count, 3)
+    assert.equal(elspeth[1].persistent, true)
+
+    const delver = await cache.relatedCards('Delver of Secrets')
+    assert.equal(delver[0].attach, 'transform')
+    assert.equal(delver[0].name, 'Insectile Aberration')
+    assert.equal(delver[0].persistent, true)
+
+    // Trailing-space disambiguation keeps distinct Angel tokens separate
+    const haunted = await cache.relatedCards('Haunted Angel')
+    const entreat = await cache.relatedCards('Entreat the Angels')
+    assert.equal(haunted[0].pt, '3/3')
+    assert.equal(haunted[0].colors, 'b')
+    assert.equal(entreat[0].pt, '4/4')
+    assert.equal(entreat[0].colors, 'w')
+    assert.equal(entreat[0].count, 2)
+    assert.equal(scryfallCalls, 0)
+
+    // Scryfall fallback for cards not in local XML
+    const fallback = await cache.relatedCards('Mystery Token Maker')
+    assert.equal(fallback.length, 1)
+    assert.equal(fallback[0].name, 'Drake')
+    assert.equal(fallback[0].pt, '2/2')
+    assert.equal(fallback[0].colors, 'u')
+    assert.equal(scryfallCalls, 2)
+    // Cached on second lookup
+    await cache.relatedCards('Mystery Token Maker')
+    assert.equal(scryfallCalls, 2)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

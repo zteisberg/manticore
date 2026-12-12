@@ -179,8 +179,11 @@ function primaryType(typeLine) {
   return s.split('—')[0].trim() || 'Other'
 }
 
+const DFC_LAYOUTS = new Set(['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'])
+
 function mapScryfallCard(card) {
-  const face = Array.isArray(card.card_faces) && card.card_faces.length ? card.card_faces[0] : card
+  const faces = Array.isArray(card.card_faces) && card.card_faces.length ? card.card_faces : null
+  const face = faces ? faces[0] : card
   const type = card.type_line || face.type_line || ''
   const colors = Array.isArray(card.colors)
     ? card.colors.join('')
@@ -194,15 +197,55 @@ function mapScryfallCard(card) {
         ? `${face.power}/${face.toughness}`
         : ''
   const text =
-    Array.isArray(card.card_faces) && card.card_faces.length > 1
-      ? card.card_faces.map((f) => `${f.name}: ${f.oracle_text || ''}`.trim()).join('\n//\n')
+    faces && faces.length > 1
+      ? faces.map((f) => `${f.name}: ${f.oracle_text || ''}`.trim()).join('\n//\n')
       : card.oracle_text || face.oracle_text || ''
   const imageUrl =
     card.image_uris?.normal ||
-    card.card_faces?.[0]?.image_uris?.normal ||
+    faces?.[0]?.image_uris?.normal ||
     (UUID_RE.test(String(card.id || ''))
       ? `https://cards.scryfall.io/normal/front/${card.id[0]}/${card.id[1]}/${card.id}.jpg`
       : '')
+
+  const selfFull = String(card.name || '')
+    .trim()
+    .toLowerCase()
+  const selfFront = selfFull.split(' // ')[0].trim()
+  const allParts = (Array.isArray(card.all_parts) ? card.all_parts : [])
+    .filter((p) => {
+      if (!p || !p.id || p.id === card.id) return false
+      const pn = String(p.name || '')
+        .trim()
+        .toLowerCase()
+      if (!pn || pn === selfFull || pn === selfFront) return false
+      const comp = String(p.component || '').toLowerCase()
+      const tl = String(p.type_line || '').toLowerCase()
+      return comp === 'token' || comp === 'meld_result' || tl.startsWith('token') || tl.includes('emblem')
+    })
+    .map((p) => ({
+      id: String(p.id),
+      component: String(p.component || ''),
+      name: String(p.name || ''),
+      type: String(p.type_line || ''),
+    }))
+
+  let transformFaces = null
+  if (faces && faces.length >= 2 && DFC_LAYOUTS.has(card.layout)) {
+    transformFaces = faces.slice(0, 2).map((f, idx) => ({
+      name: f.name || '',
+      pt: f.power != null && f.toughness != null ? `${f.power}/${f.toughness}` : '',
+      colors: Array.isArray(f.colors) ? f.colors.join('').toLowerCase() : '',
+      type: f.type_line || '',
+      providerId: card.id || '',
+      side: idx === 1 ? 'back' : 'front',
+      imageUrl:
+        f.image_uris?.normal ||
+        (UUID_RE.test(String(card.id || ''))
+          ? `https://cards.scryfall.io/normal/${idx === 1 ? 'back' : 'front'}/${card.id[0]}/${card.id[1]}/${card.id}.jpg`
+          : ''),
+    }))
+  }
+
   return {
     meta: {
       maintype: primaryType(type),
@@ -212,6 +255,9 @@ function mapScryfallCard(card) {
       colors,
       cmc: Number(card.cmc || 0),
       pt,
+      allParts,
+      transformFaces,
+      relatedChecked: true,
     },
     imageUrl,
   }
@@ -426,6 +472,9 @@ export function createWebArtResolver(options = {}) {
   const failedAt = new Map()
   const metaCache = new Map()
   const imageUrlCache = new Map()
+  const backFaceNames = new Set()
+  const relatedCache = new Map()
+  const partDetailCache = new Map()
   const tokenSearchCache = new Map()
   const cardSearchCache = new Map()
   const printsCache = new Map()
@@ -470,6 +519,14 @@ export function createWebArtResolver(options = {}) {
             metaCache.set(k, meta)
             if (imageUrl) imageUrlCache.set(k, imageUrl)
             entriesToPersist.push({ key: k, meta, imageUrl })
+          }
+          if (meta.transformFaces?.[1]?.name) {
+            const back = meta.transformFaces[1]
+            const backKey = back.name.toLowerCase()
+            backFaceNames.add(backKey)
+            metaCache.set(backKey, meta)
+            if (back.imageUrl) imageUrlCache.set(backKey, back.imageUrl)
+            entriesToPersist.push({ key: backKey, meta, imageUrl: back.imageUrl || imageUrl })
           }
         }
       } finally {
@@ -612,7 +669,14 @@ export function createWebArtResolver(options = {}) {
       .toLowerCase()
     const hasPrint = UUID_RE.test(cleanPrint)
     if (hasPrint) {
-      const cdn = `https://cards.scryfall.io/normal/front/${cleanPrint[0]}/${cleanPrint[1]}/${cleanPrint}.jpg`
+      const side = backFaceNames.has(
+        String(name || '')
+          .trim()
+          .toLowerCase(),
+      )
+        ? 'back'
+        : 'front'
+      const cdn = `https://cards.scryfall.io/normal/${side}/${cleanPrint[0]}/${cleanPrint[1]}/${cleanPrint}.jpg`
       const url = await fetchBlobUrl(cdn, cdnQueue, {
         cacheKey: key,
         kind: 'cdn-uuid',
@@ -1095,6 +1159,168 @@ export function createWebArtResolver(options = {}) {
     return resolved
   }
 
+  async function relatedCards(name = '') {
+    const raw = String(name || '').trim()
+    if (!raw) return []
+    const low = raw.toLowerCase()
+    const frontLow = raw.split(' // ')[0].trim().toLowerCase()
+    if (relatedCache.has(low)) return relatedCache.get(low).slice()
+
+    let meta = metaCache.get(low) || metaCache.get(frontLow)
+    if ((!meta || !meta.relatedChecked) && metaDisk) {
+      const diskHits = await metaDisk.getMany([...new Set([low, frontLow])])
+      const row = diskHits.get(low) || diskHits.get(frontLow)
+      if (row?.meta) {
+        meta = row.meta
+        metaCache.set(low, meta)
+        metaCache.set(frontLow, meta)
+        if (meta.transformFaces?.[1]?.name) {
+          backFaceNames.add(meta.transformFaces[1].name.toLowerCase())
+        }
+      }
+    }
+
+    if (!meta || !meta.relatedChecked) {
+      try {
+        await fetchCollectionChunk([raw], 'api-collection-related')
+      } catch {}
+      meta = metaCache.get(low) || metaCache.get(frontLow)
+    }
+
+    if (!meta) {
+      relatedCache.set(low, [])
+      return []
+    }
+
+    const items = []
+    const parts = Array.isArray(meta.allParts) ? meta.allParts : []
+    if (parts.length) {
+      const missingIds = []
+      const needDiskIds = []
+      for (const p of parts) {
+        if (!partDetailCache.has(p.id)) needDiskIds.push(p.id)
+      }
+      if (needDiskIds.length && metaDisk) {
+        const diskParts = await metaDisk.getMany(needDiskIds.map((id) => 'part:' + id))
+        for (const id of needDiskIds) {
+          const row = diskParts.get('part:' + id)
+          if (row?.part) partDetailCache.set(id, row.part)
+          else missingIds.push(id)
+        }
+      } else {
+        missingIds.push(...needDiskIds)
+      }
+
+      if (missingIds.length) {
+        const toPersist = []
+        for (let i = 0; i < missingIds.length; i += 75) {
+          const slice = missingIds.slice(i, i + 75)
+          try {
+            await apiQueue.run(async (ctx) => {
+              const started = Date.now()
+              let status = 0
+              let ok = false
+              let returned = 0
+              try {
+                const resp = await fetcher('https://api.scryfall.com/cards/collection', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ identifiers: slice.map((id) => ({ id })) }),
+                })
+                status = resp?.status ?? (resp?.ok ? 200 : 0)
+                if (status === 429) apiQueue.backoff(1000)
+                if (!resp || !resp.ok) return
+                const json = await resp.json()
+                ok = true
+                returned = (json.data || []).length
+                for (const c of json.data || []) {
+                  if (!c.id) continue
+                  const face = Array.isArray(c.card_faces) && c.card_faces.length ? c.card_faces[0] : c
+                  const pt =
+                    c.power != null && c.toughness != null
+                      ? `${c.power}/${c.toughness}`
+                      : face.power != null && face.toughness != null
+                        ? `${face.power}/${face.toughness}`
+                        : ''
+                  const colors = Array.isArray(c.colors)
+                    ? c.colors.join('').toLowerCase()
+                    : Array.isArray(face.colors)
+                      ? face.colors.join('').toLowerCase()
+                      : ''
+                  const part = {
+                    name: c.name || '',
+                    pt,
+                    colors,
+                    type: c.type_line || face.type_line || 'Token',
+                    providerId: c.id,
+                  }
+                  partDetailCache.set(c.id, part)
+                  toPersist.push({ key: 'part:' + c.id, part })
+                }
+              } finally {
+                record({
+                  op: 'relatedCards',
+                  kind: 'api-collection-parts',
+                  host: 'api.scryfall.com',
+                  count: slice.length,
+                  returned,
+                  status,
+                  ok,
+                  queueWaitMs: ctx.queueWaitMs,
+                  fetchMs: Math.max(0, Date.now() - started),
+                  active: ctx.concurrency,
+                })
+              }
+            })
+          } catch {}
+        }
+        if (toPersist.length && metaDisk) metaDisk.putMany(toPersist).catch(() => {})
+      }
+
+      for (const p of parts) {
+        const detail = partDetailCache.get(p.id)
+        const type = detail?.type || p.type || 'Token'
+        items.push({
+          name: detail?.name || p.name,
+          pt: detail?.pt || '',
+          colors: detail?.colors || '',
+          type,
+          providerId: p.id,
+          isToken: String(p.component || '').toLowerCase() === 'token' || /^token\b|emblem/i.test(type),
+          attach: '',
+          exclude: false,
+          persistent: /emblem/i.test(type),
+          count: 1,
+          variableCount: false,
+        })
+      }
+    }
+
+    if (Array.isArray(meta.transformFaces) && meta.transformFaces.length >= 2) {
+      const backName = String(meta.transformFaces[1]?.name || '').toLowerCase()
+      const target = backName && backName === low ? meta.transformFaces[0] : meta.transformFaces[1]
+      if (target?.name) {
+        if (target.side === 'back') backFaceNames.add(target.name.toLowerCase())
+        items.push({
+          name: target.name,
+          pt: target.pt || '',
+          colors: target.colors || '',
+          type: target.type || '',
+          providerId: target.providerId || '',
+          isToken: false,
+          attach: 'transform',
+          exclude: false,
+          persistent: true,
+          count: 1,
+          variableCount: false,
+        })
+      }
+    }
+
+    relatedCache.set(low, items)
+    return items.slice()
+  }
+
   function stats() {
     const byKind = {}
     let network = 0
@@ -1115,5 +1341,15 @@ export function createWebArtResolver(options = {}) {
     return { total: profileEvents.length, network, apiCalls, cdnCalls, bytes, byKind, events: profileEvents }
   }
 
-  return { picture, cardMeta, searchTokens, searchCards, cardPrints, resolvePrints, stats, record }
+  return {
+    picture,
+    cardMeta,
+    relatedCards,
+    searchTokens,
+    searchCards,
+    cardPrints,
+    resolvePrints,
+    stats,
+    record,
+  }
 }

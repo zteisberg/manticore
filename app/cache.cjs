@@ -81,6 +81,31 @@ function safeFileKey(key) {
   return crypto.createHash('sha1').update(String(key)).digest('hex')
 }
 
+function parseRelationAttrs(attrs = '') {
+  const attach =
+    attrs
+      .match(/\battach="([^"]+)"/i)?.[1]
+      ?.trim()
+      .toLowerCase() || ''
+  const exclude = /\bexclude=/i.test(attrs)
+  const persistent = /\bpersistent=/i.test(attrs)
+  const rawCount =
+    attrs
+      .match(/\bcount="([^"]+)"/i)?.[1]
+      ?.trim()
+      .toLowerCase() || ''
+  let count = 1
+  let variableCount = false
+  if (rawCount.startsWith('x')) {
+    variableCount = true
+    const m = /^x=(\d+)$/.exec(rawCount)
+    count = m ? Math.max(1, Number(m[1])) : 1
+  } else if (/^\d+$/.test(rawCount)) {
+    count = Math.max(1, Number(rawCount))
+  }
+  return { attach, exclude, persistent, count, variableCount }
+}
+
 class Cache {
   constructor(root, cacheRoot = path.join(root, 'cache'), indexFile = null, options = {}) {
     this.root = root
@@ -94,6 +119,8 @@ class Cache {
     this.meta = new Map() // normalizedName -> { name, side, ids: [], idSet: Set, picUrls: Map<id,url>, urls: [], urlSet: Set, type, pt }
     this.aliases = new Map() // strippedTokenName -> normalizedName
     this.tokens = []
+    this.related = new Map() // normalizedCardName -> Array<RelatedCard>
+    this.relatedCache = new Map() // normalizedCardName -> Array<RelatedCard> (Scryfall fallback cache)
     this.files = new Map() // `${uuid}/${side}` -> { file, size }
     this.urlFiles = new Map() // normalizedUrl -> file
     this.customPics = new Map() // normalizedName -> file
@@ -132,6 +159,10 @@ class Cache {
     }
 
     const tokenSeen = new Set()
+    const exactBlocks = new Map() // rawLowerName (preserving trailing spaces) -> cardInfo
+    const pendingForward = [] // { sourceKey, targetRawLower, targetTrimmed, attrs }
+    const pendingReverse = [] // { sourceKey, cardInfo, attrs }
+
     for (const { file, isTokenFile } of xmlFiles) {
       let data
       try {
@@ -142,7 +173,8 @@ class Cache {
       for (const [block] of data.matchAll(/<card>[\s\S]*?<\/card>/g)) {
         const raw = block.match(/<name>([^\n<]+)<\/name>/)?.[1]
         if (!raw) continue
-        const name = unescapeXml(raw).trim()
+        const unescapedRaw = unescapeXml(raw)
+        const name = unescapedRaw.trim()
         if (!name) continue
         const key = normalizeName(name)
         const side = block.includes('<side>back</side>') ? 'back' : 'front'
@@ -206,6 +238,39 @@ class Cache {
           }
         }
 
+        const cardInfo = {
+          name,
+          pt,
+          colors,
+          type: type || maintype || (isToken ? 'Token' : ''),
+          providerId: blockIds[0] || entry.ids[0] || '',
+          isToken,
+        }
+        const rawLower = unescapedRaw.toLowerCase()
+        if (!exactBlocks.has(rawLower)) exactBlocks.set(rawLower, cardInfo)
+
+        for (const m of block.matchAll(/<related\b([^>]*)>([^<]+)<\/related>/gi)) {
+          const targetRaw = unescapeXml(m[2])
+          const targetTrimmed = targetRaw.trim()
+          if (!targetTrimmed) continue
+          pendingForward.push({
+            sourceKey: key,
+            targetRawLower: targetRaw.toLowerCase(),
+            targetTrimmed,
+            attrs: parseRelationAttrs(m[1]),
+          })
+        }
+
+        for (const m of block.matchAll(/<reverse-related\b([^>]*)>([^<]+)<\/reverse-related>/gi)) {
+          const sourceKey = normalizeName(unescapeXml(m[2]))
+          if (!sourceKey) continue
+          pendingReverse.push({
+            sourceKey,
+            cardInfo,
+            attrs: parseRelationAttrs(m[1]),
+          })
+        }
+
         if (isToken) {
           const alias = stripTokenSuffix(key)
           if (alias && alias !== key && !this.aliases.has(alias)) this.aliases.set(alias, key)
@@ -222,6 +287,64 @@ class Cache {
           }
         }
       }
+    }
+
+    const addRelation = (sourceKey, info, attrs) => {
+      if (!sourceKey || !info?.name) return
+      let list = this.related.get(sourceKey)
+      if (!list) {
+        list = []
+        this.related.set(sourceKey, list)
+      }
+      const sig = `${normalizeName(info.name)}|${info.pt}|${info.colors}|${attrs.attach}|${info.providerId}`
+      if (list.some((x) => x._sig === sig)) return
+      list.push({
+        name: info.name,
+        pt: info.pt || '',
+        colors: info.colors || '',
+        type: info.type || '',
+        providerId: info.providerId || '',
+        isToken: Boolean(info.isToken),
+        attach: attrs.attach,
+        exclude: attrs.exclude,
+        persistent: attrs.persistent || /emblem/i.test(info.type || '') || attrs.attach === 'transform',
+        count: attrs.count,
+        variableCount: attrs.variableCount,
+        _sig: sig,
+      })
+    }
+
+    for (const rel of pendingReverse) {
+      addRelation(rel.sourceKey, rel.cardInfo, rel.attrs)
+    }
+    for (const rel of pendingForward) {
+      const target =
+        exactBlocks.get(rel.targetRawLower) ||
+        exactBlocks.get(normalizeName(rel.targetTrimmed)) ||
+        (() => {
+          const m = this.lookupMeta(rel.targetTrimmed)
+          return m
+            ? {
+                name: m.name,
+                pt: m.pt || '',
+                colors: m.colors || '',
+                type: m.fullType || m.type || '',
+                providerId: m.ids[0] || '',
+                isToken: /^token\b/i.test(m.fullType || m.type || ''),
+              }
+            : {
+                name: rel.targetTrimmed,
+                pt: '',
+                colors: '',
+                type: '',
+                providerId: '',
+                isToken: /\btoken\b/i.test(rel.targetTrimmed),
+              }
+        })()
+      addRelation(rel.sourceKey, target, rel.attrs)
+    }
+    for (const list of this.related.values()) {
+      for (const item of list) delete item._sig
     }
   }
 
@@ -752,6 +875,140 @@ class Cache {
     matches.sort((a, b) => b.score - a.score || a.t.name.localeCompare(b.t.name))
     return matches.slice(0, limit).map((m) => m.t)
   }
+
+  async relatedCards(name = '') {
+    const raw = String(name || '').trim()
+    if (!raw) return []
+    const key = normalizeName(raw)
+    const frontKey = raw.includes(' // ') ? normalizeName(raw.split(' // ')[0]) : key
+
+    const local = this.related.get(key) || (frontKey !== key ? this.related.get(frontKey) : null)
+    if (local?.length) return local.slice()
+    if (this.meta.has(key) || this.meta.has(frontKey)) return []
+
+    if (this.relatedCache.has(key)) return this.relatedCache.get(key).slice()
+    if (!this.allowDownload || !this.fetcher) return []
+
+    try {
+      const lookupName = raw.split(' // ')[0].trim()
+      const resp = await this.scheduleFetch(() =>
+        this.fetcher('https://api.scryfall.com/cards/collection', {
+          method: 'POST',
+          headers: {
+            'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)',
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ identifiers: [{ name: lookupName }] }),
+        }),
+      )
+      if (!resp || !resp.ok) {
+        this.relatedCache.set(key, [])
+        return []
+      }
+      const json = await resp.json()
+      const card = (json.data || [])[0]
+      if (!card) {
+        this.relatedCache.set(key, [])
+        return []
+      }
+
+      const items = []
+      const selfFull = normalizeName(card.name || '')
+      const selfFront = selfFull.split(' // ')[0].trim()
+
+      // Transform / DFC face
+      if (
+        Array.isArray(card.card_faces) &&
+        card.card_faces.length >= 2 &&
+        ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'].includes(card.layout)
+      ) {
+        const idx = normalizeName(card.card_faces[1]?.name || '') === key ? 0 : 1
+        const other = card.card_faces[idx]
+        if (other?.name) {
+          items.push({
+            name: other.name,
+            pt: other.power != null && other.toughness != null ? `${other.power}/${other.toughness}` : '',
+            colors: Array.isArray(other.colors) ? other.colors.join('').toLowerCase() : '',
+            type: other.type_line || '',
+            providerId: card.id || '',
+            isToken: false,
+            attach: 'transform',
+            exclude: false,
+            persistent: true,
+            count: 1,
+            variableCount: false,
+          })
+        }
+      }
+
+      // Related tokens / emblems / meld results from Scryfall all_parts
+      const parts = (Array.isArray(card.all_parts) ? card.all_parts : []).filter((p) => {
+        if (!p || !p.id || p.id === card.id) return false
+        const pn = normalizeName(p.name || '')
+        if (!pn || pn === selfFull || pn === selfFront) return false
+        const comp = String(p.component || '').toLowerCase()
+        const tl = String(p.type_line || '').toLowerCase()
+        return comp === 'token' || comp === 'meld_result' || tl.startsWith('token') || tl.includes('emblem')
+      })
+
+      if (parts.length) {
+        const byId = new Map()
+        try {
+          const partResp = await this.scheduleFetch(() =>
+            this.fetcher('https://api.scryfall.com/cards/collection', {
+              method: 'POST',
+              headers: {
+                'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)',
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+              },
+              body: JSON.stringify({ identifiers: parts.slice(0, 75).map((p) => ({ id: p.id })) }),
+            }),
+          )
+          if (partResp && partResp.ok) {
+            const pjson = await partResp.json()
+            for (const c of pjson.data || []) if (c.id) byId.set(c.id, c)
+          }
+        } catch {}
+
+        for (const p of parts) {
+          const full = byId.get(p.id)
+          const face = Array.isArray(full?.card_faces) && full.card_faces.length ? full.card_faces[0] : full
+          const pt =
+            full?.power != null && full?.toughness != null
+              ? `${full.power}/${full.toughness}`
+              : face?.power != null && face?.toughness != null
+                ? `${face.power}/${face.toughness}`
+                : ''
+          const colors = Array.isArray(full?.colors)
+            ? full.colors.join('').toLowerCase()
+            : Array.isArray(face?.colors)
+              ? face.colors.join('').toLowerCase()
+              : ''
+          const type = full?.type_line || p.type_line || 'Token'
+          items.push({
+            name: full?.name || p.name,
+            pt,
+            colors,
+            type,
+            providerId: p.id,
+            isToken: String(p.component || '').toLowerCase() === 'token' || /^token\b|emblem/i.test(type),
+            attach: '',
+            exclude: false,
+            persistent: /emblem/i.test(type),
+            count: 1,
+            variableCount: false,
+          })
+        }
+      }
+
+      this.relatedCache.set(key, items)
+      return items.slice()
+    } catch {
+      return []
+    }
+  }
 }
 
 if (parentPort) {
@@ -792,6 +1049,11 @@ if (parentPort) {
     }
     if (msg.type === 'meta') {
       parentPort.postMessage({ id: msg.id, meta: cache.getCardMeta(msg.names) })
+      return
+    }
+    if (msg.type === 'relatedCards') {
+      const related = await cache.relatedCards(msg.name)
+      parentPort.postMessage({ id: msg.id, related })
       return
     }
     const url = await cache.pictureAsync(msg.name, msg.print)

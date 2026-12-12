@@ -169,7 +169,7 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
           allowDownload: !qa,
         },
       })
-      worker.on('message', ({ id, url, tokens, cards, prints, resolved, meta, refresh }) => {
+      worker.on('message', ({ id, url, tokens, cards, prints, resolved, meta, related, refresh }) => {
         if (refresh) {
           clearTimeout(refreshTimer)
           refreshTimer = setTimeout(() => send('refresh'), 600)
@@ -185,7 +185,9 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
                     ? resolved
                     : meta !== undefined
                       ? meta
-                      : url,
+                      : related !== undefined
+                        ? related
+                        : url,
           )
           pending.delete(id)
         }
@@ -261,6 +263,18 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
     return new Promise((resolve) => {
       pending.set(id, (res) => resolve(res && typeof res === 'object' ? res : {}))
       w.postMessage({ type: 'meta', id, names: clean })
+    })
+  })
+  ipcMain.handle('relatedCards', (_, name = '') => {
+    const clean = String(name || '')
+      .trim()
+      .slice(0, 256)
+    if (!clean) return []
+    const w = ensureWorker()
+    const id = ++index
+    return new Promise((resolve) => {
+      pending.set(id, (res) => resolve(Array.isArray(res) ? res : []))
+      w.postMessage({ type: 'relatedCards', id, name: clean })
     })
   })
 

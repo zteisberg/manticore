@@ -11,6 +11,16 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Related Card & Token Context Menu Actions (Desktop XML + Web Scryfall)
+
+- **Related card/token resolution (`app/cache.cjs`, `app/bridge.cjs`, `app/preload.cjs`, `src/web/art.js`, `src/web/bridge.js`):**
+  - Parsed `<related>` and `<reverse-related>` tags (`count`, `count="x"`, `attach="attach"`, `attach="transform"`, `exclude`, `persistent`, plus trailing-space token disambiguation) across `cards.xml`, `tokens.xml`, and `customsets/*.xml`, with Scryfall `all_parts` + DFC fallback for cards absent from local XML.
+  - Added browser `relatedCards(name)` in `src/web/art.js` using Scryfall `all_parts` (batched `/cards/collection` part-UUID lookups cached in IndexedDB) and DFC `card_faces` transform support (including `/back/` CDN art resolution).
+  - Extended `createToken` in `app/client.cjs` and `src/web/client.js` with optional `targetZone`, `targetCardId`, and `targetMode` (`0` = `ATTACH_TO`, `1` = `TRANSFORM_INTO`).
+- **Context menus (`src/menus.js`, `src/ui.js`, `src/style.css`):**
+  - Added card-specific related token, emblem, attach-token, variable-count (`X×`), multi-count (`N×`), and DFC transform actions directly to the right-click context menu for both own cards and opponents' visible cards (e.g. `Token: 4/3 Salamander Warrior Token` on `Gor Muldrak, Amphinologist`), plus `Clone as token` (`Ctrl+J`) on visible opponent permanents and local token spawning in Practice mode.
+- **Verified:** `npm test` (36/36 passing, including XML/Scryfall `relatedCards` and `formatRelatedLabel` tests), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`) on the `e7f0538` baseline at `0.5.0`.
+
 ### 2026-12-12 — Intercept `Ctrl+R` arrow clear & web reload guard
 
 - Moved `Ctrl+R` handling in `src/ui.js` to a capture-phase `keydown` listener when an active tabletop session is open (`!inMenu && activeSession`), preventing browser reloads across live, Practice, and Demo tables (as well as pre-game, spectating, and open dialogs) and clearing local arrows in Practice/Demo alongside live server matches.
