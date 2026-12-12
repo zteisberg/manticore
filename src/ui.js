@@ -1105,6 +1105,19 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
   render()
   chime(429)
 }
+function clearArrows() {
+  if (canPlay()) {
+    const mine = (game.arrows || []).filter((x) => x.ownerId === game.meId && x.id != null)
+    for (const a of mine) runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id))
+    if (mine.length) toast('Cleared arrows')
+    return
+  }
+  if (!live && !inMenu && game.arrows?.length && edit()) {
+    game.arrows = []
+    render()
+    toast('Cleared arrows')
+  }
+}
 const zoneLabels = () => ({
   table: 'Battlefield',
   hand: 'Hand',
@@ -1420,6 +1433,30 @@ el('help').onclick = () => {
   el('guide').showModal()
 }
 el('full').onclick = () => window.trice.fullscreen()
+const hasActiveWebMatch = () => {
+  if (!window.trice?.isWeb) return false
+  const s = lobby?.state?.()
+  if (s?.connected && s.joinedGames?.length) return true
+  return live && !!game.interactive && game.gameId != null
+}
+window.addEventListener('beforeunload', (e) => {
+  if (!hasActiveWebMatch()) return
+  e.preventDefault()
+  e.returnValue = ''
+})
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
+    if (e.key?.toLowerCase() !== 'r') return
+    if (inMenu || !activeSession) return
+    e.preventDefault()
+    if (!document.querySelector('dialog[open]') && !e.target?.matches?.('input, textarea')) {
+      clearArrows()
+    }
+  },
+  { capture: true },
+)
 window.onkeydown = (e) => {
   if (document.querySelector('dialog[open]') || e.metaKey) return
   if (e.target.matches?.('input, textarea')) return
@@ -1506,11 +1543,6 @@ window.onkeydown = (e) => {
     } else if (key === 'l') {
       e.preventDefault()
       openLifeDialog()
-    } else if (key === 'r') {
-      e.preventDefault()
-      const mine = (game.arrows || []).filter((x) => x.ownerId === game.meId && x.id != null)
-      for (const a of mine) runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id))
-      if (mine.length) toast('Cleared arrows')
     } else if (key === 'f3') {
       e.preventDefault()
       browse(0, 'sb')

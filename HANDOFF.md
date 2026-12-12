@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Intercept `Ctrl+R` arrow clear & web reload guard
+
+- Moved `Ctrl+R` handling in `src/ui.js` to a capture-phase `keydown` listener when an active tabletop session is open (`!inMenu && activeSession`), preventing browser reloads across live, Practice, and Demo tables (as well as pre-game, spectating, and open dialogs) and clearing local arrows in Practice/Demo alongside live server matches.
+- Added a web-only (`window.trice.isWeb`) `beforeunload` confirmation guard in `src/ui.js` while connected and seated in a server match so accidental reloads or tab closes prompt before dropping a live game.
+- Verified `npm test` (33/33 passing), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`) on the `937e93f` baseline at `0.5.0`.
+
 ### 2026-12-12 — High-resolution menu and tabletop scaling
 
 - Restored the 627 px elf avatar as a dedicated 1254 px menu portrait with built-in imagegen and adjusted the crop. Kept menu typography and player avatars unchanged. The WebGL drawing buffer now follows zoom and display density changes, retaining its existing 2× cap.
