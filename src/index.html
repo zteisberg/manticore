@@ -337,6 +337,58 @@
           <input type="checkbox" id="optPlaymatGrid" class="toggle-switch" />
         </label>
       </section>
+      <section class="settings-section">
+        <small>Audio</small>
+        <div class="setting-stack">
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>Sound effects</strong>
+              <span>Enable tabletop foley and turn alerts (shortcut: M).</span>
+            </span>
+            <input type="checkbox" id="optSoundEnabled" class="toggle-switch" />
+          </label>
+          <div class="setting-row setting-range-row">
+            <span class="setting-copy">
+              <strong>Master volume</strong>
+              <span>Adjust overall loudness across foley and alerts.</span>
+            </span>
+            <div class="range-wrap">
+              <input
+                type="range"
+                id="optSoundVolume"
+                class="setting-range"
+                min="0"
+                max="100"
+                step="1"
+                aria-label="Master volume"
+              />
+              <span id="optSoundVolumeVal" class="range-val">72%</span>
+              <button type="button" id="optSoundTest" class="mini-btn" title="Preview sound">Test</button>
+            </div>
+          </div>
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>Table foley</strong>
+              <span>Card draws, plays, taps, shuffles, dice, counters, life, and arrows.</span>
+            </span>
+            <input type="checkbox" id="optSoundFoley" class="toggle-switch" />
+          </label>
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>Turn &amp; chat alerts</strong>
+              <span>Turn transitions, combat phases, table chat, and player join or leave.</span>
+            </span>
+            <input type="checkbox" id="optSoundAlerts" class="toggle-switch" />
+          </label>
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>Alert on my turn when muted</strong>
+              <span>Play the turn chime when it becomes your turn even while sound is muted.</span>
+            </span>
+            <input type="checkbox" id="optSoundAlwaysMyTurn" class="toggle-switch" />
+          </label>
+        </div>
+      </section>
     </dialog>
     <dialog id="guide" class="panel">
       <button class="close" title="Close (Esc)"></button>

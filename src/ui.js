@@ -54,6 +54,8 @@ import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
 import { showCost } from './mana.js'
 import { createDeckEditor } from './deck.js'
+import { createSfx, zoneCue } from './sfx.js'
+const sfx = createSfx()
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
 const icon = (id, shape) => el(id).replaceChildren(createElement(shape))
@@ -189,10 +191,8 @@ let step = 0,
   lobby,
   menus,
   deckEditor,
-  voice,
   timer,
   autotimer,
-  sound = false,
   uid = 0,
   lastLogId = 0,
   unreadChat = false,
@@ -383,22 +383,22 @@ function refreshGameChat() {
   }
   logEl.scrollTop = logEl.scrollHeight
 }
-function chime(hz = 360) {
-  if (!sound) return
-  voice ??= new AudioContext()
-  const t = voice.currentTime
-  for (const k of [1, 1.5, 2.01]) {
-    const o = voice.createOscillator(),
-      g = voice.createGain()
-    o.frequency.value = hz * k
-    g.gain.setValueAtTime(0.0001, t)
-    g.gain.exponentialRampToValueAtTime(0.032 / k, t + 0.018)
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.72 / k)
-    o.connect(g).connect(voice.destination)
-    o.start()
-    o.stop(t + 0.88)
-  }
+function syncAudioUi() {
+  const cfg = sfx.getSettings()
+  icon('sound', cfg.enabled ? Volume2 : VolumeX)
+  el('sound').setAttribute('aria-pressed', String(cfg.enabled))
+  el('sound').title = cfg.enabled ? 'Mute sound (M)' : 'Unmute sound (M)'
+  const pct = Math.round(cfg.volume * 100)
+  if (el('optSoundEnabled')) el('optSoundEnabled').checked = cfg.enabled
+  if (el('optSoundVolume')) el('optSoundVolume').value = String(pct)
+  if (el('optSoundVolumeVal')) el('optSoundVolumeVal').textContent = `${pct}%`
+  if (el('optSoundFoley')) el('optSoundFoley').checked = cfg.foley
+  if (el('optSoundAlerts')) el('optSoundAlerts').checked = cfg.alerts
+  if (el('optSoundAlwaysMyTurn')) el('optSoundAlwaysMyTurn').checked = cfg.alwaysMyTurn
 }
+syncAudioUi()
+window.addEventListener('pointerdown', () => sfx.unlock(), { passive: true })
+window.addEventListener('keydown', () => sfx.unlock(), { passive: true })
 function toast(message) {
   el('toast').textContent = message
   el('toast').classList.add('visible')
@@ -710,10 +710,11 @@ function schedule() {
 }
 function advance(by) {
   if (live || deck || inMenu) return
+  const prev = game
   step = (step + by + beats.length) % beats.length
   game = showcase(step)
   render()
-  chime(231 + step * 18)
+  sfx.play(game.phase === 5 ? 'combat' : prev.active !== game.active ? 'turn' : 'play')
   toast(beats[step])
 }
 function edit() {
@@ -725,7 +726,7 @@ function tap(card) {
   if (card.zone !== 'table') return
   if (canPlay()) {
     if (card.ownerId !== game.meId) return
-    chime(card.tapped ? 333 : 222)
+    sfx.play(card.tapped ? 'untap' : 'tap', { local: true })
     runGameCmd(
       window.trice.game.setCardAttr(game.gameId, {
         zone: 'table',
@@ -738,7 +739,7 @@ function tap(card) {
   }
   if (!edit()) return
   card.tapped = !card.tapped
-  chime(card.tapped ? 222 : 333)
+  sfx.play(card.tapped ? 'tap' : 'untap')
   render()
 }
 function move(card, p, under = null) {
@@ -747,7 +748,7 @@ function move(card, p, under = null) {
     if (card.ownerId !== game.meId) return
     if (targetZone === 'hand') {
       if (card.zone === 'hand') return
-      chime(282)
+      sfx.play('tuck', { local: true })
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
@@ -763,7 +764,7 @@ function move(card, p, under = null) {
     }
     if (targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck' || targetZone === 'stack') {
       if (card.zone === targetZone) return
-      chime(282)
+      sfx.play(zoneCue(targetZone), { local: true })
       const note =
         targetZone === 'grave'
           ? 'Moved to graveyard'
@@ -789,7 +790,7 @@ function move(card, p, under = null) {
       return
     }
     const { gx, gy } = worldToGrid(game, card.side, p)
-    chime(282)
+    sfx.play('play', { local: true })
     runGameCmd(
       window.trice.game.moveCard(game.gameId, {
         startPlayerId: game.meId,
@@ -828,7 +829,7 @@ function move(card, p, under = null) {
       if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
     }
     render()
-    chime(282)
+    sfx.play(zoneCue(targetZone))
     return
   }
   const other = layout(game).positions.filter((o) => o.card.zone === 'table' && card.uid !== o.card.uid)
@@ -846,7 +847,7 @@ function move(card, p, under = null) {
     ...other.filter((o) => Math.hypot(o.x - card.x, o.z - card.z) < 1.95 * o.scale).map((o) => o.y + 0.095),
   )
   render()
-  chime(282)
+  sfx.play('play')
 }
 function moveMany(cards, p, under = null) {
   const list = (cards || []).filter((c) => c && c.side === 0)
@@ -866,7 +867,6 @@ function moveMany(cards, p, under = null) {
       targetZone === 'deck' ||
       targetZone === 'stack'
     ) {
-      chime(282)
       let moved = 0
       for (const card of owned) {
         if (card.zone === targetZone && targetZone !== 'deck') continue
@@ -884,6 +884,7 @@ function moveMany(cards, p, under = null) {
         )
       }
       if (moved) {
+        sfx.play(zoneCue(targetZone), { local: true, count: moved, echoCount: moved })
         const label =
           targetZone === 'grave'
             ? 'graveyard'
@@ -902,7 +903,7 @@ function moveMany(cards, p, under = null) {
       return
     }
     const { gx, gy } = worldToGrid(game, 0, p)
-    chime(282)
+    sfx.play('play', { local: true, count: owned.length, echoCount: owned.length })
     owned.forEach((card, i) => {
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
@@ -961,7 +962,7 @@ function moveMany(cards, p, under = null) {
   })
   if (targetZone !== 'table') table?.clearSelection?.()
   render()
-  chime(282)
+  sfx.play(zoneCue(targetZone), { count: list.length })
 }
 function dblclickMany(cards) {
   const list = (cards || []).filter((c) => c && c.side === 0)
@@ -974,9 +975,11 @@ function dblclickMany(cards) {
   if (tableCards.length) {
     const shouldTap = tableCards.some((c) => !c.tapped)
     if (canPlay()) {
-      chime(shouldTap ? 222 : 333)
-      for (const c of tableCards) {
-        if (c.ownerId !== game.meId) continue
+      const owned = tableCards.filter((c) => c.ownerId === game.meId)
+      if (owned.length) {
+        sfx.play(shouldTap ? 'tap' : 'untap', { local: true, echoCount: owned.length })
+      }
+      for (const c of owned) {
         runGameCmd(
           window.trice.game.setCardAttr(game.gameId, {
             zone: 'table',
@@ -993,16 +996,18 @@ function dblclickMany(cards) {
       const liveCard = game.cards.find((x) => x.uid === c.uid) || c
       liveCard.tapped = shouldTap
     }
-    chime(shouldTap ? 222 : 333)
+    sfx.play(!shouldTap && tableCards.length >= 3 ? 'untapAll' : shouldTap ? 'tap' : 'untap')
     render()
     return
   }
   const playableCards = list.filter((c) => c.zone === 'hand' || c.zone === 'stack')
   if (!playableCards.length) return
   if (canPlay()) {
-    chime(282)
-    for (const c of playableCards) {
-      if (c.ownerId !== game.meId) continue
+    const owned = playableCards.filter((c) => c.ownerId === game.meId)
+    if (owned.length) {
+      sfx.play('play', { local: true, count: owned.length, echoCount: owned.length })
+    }
+    for (const c of owned) {
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
@@ -1029,7 +1034,7 @@ function dblclick(card) {
   if (card.zone === 'hand' || card.zone === 'stack') {
     if (canPlay()) {
       if (card.ownerId !== game.meId) return
-      chime(282)
+      sfx.play('play', { local: true })
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
@@ -1051,7 +1056,7 @@ function dblclick(card) {
 function draw(side) {
   if (canPlay()) {
     if (side !== 0) return
-    chime(481)
+    sfx.play('draw', { local: true })
     runGameCmd(window.trice.game.drawCards(game.gameId, 1))
     return
   }
@@ -1066,7 +1071,7 @@ function draw(side) {
     p.deck = stock.length
     game.cards.push({ ...drawn, uid: 'practice' + uid++, side: 0, zone: 'hand' })
     render()
-    chime(481)
+    sfx.play('draw')
     return
   }
   p.deck--
@@ -1085,7 +1090,7 @@ function draw(side) {
     hidden: !!side,
   })
   render()
-  chime(481)
+  sfx.play('draw')
 }
 function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
   const targetCard = target?.card || (target?.uid ? target : null)
@@ -1095,8 +1100,10 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
     const targetPlayerId = targetCard ? targetCard.ownerId : game.players[targetSide]?.id
     if (toUid == null || targetPlayerId == null) return
     const existing = game.arrows.find((x) => x.from === a.uid && x.to === toUid && x.ownerId === game.meId)
-    chime(429)
-    if (existing?.id != null && (!color?.hex || existing.color?.toLowerCase() === color.hex.toLowerCase())) {
+    const deleting =
+      existing?.id != null && (!color?.hex || existing.color?.toLowerCase() === color.hex.toLowerCase())
+    sfx.play(deleting ? 'arrowClear' : 'arrow', { local: true })
+    if (deleting) {
       runGameCmd(window.trice.game.deleteArrow(game.gameId, existing.id))
     } else {
       if (existing?.id != null) {
@@ -1123,18 +1130,22 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
   if (i < 0) game.arrows.push({ from: a.uid, to: toUid, color: color?.hex || '#eb4040' })
   else game.arrows.splice(i, 1)
   render()
-  chime(429)
+  sfx.play(i < 0 ? 'arrow' : 'arrowClear')
 }
 function clearArrows() {
   if (canPlay()) {
     const mine = (game.arrows || []).filter((x) => x.ownerId === game.meId && x.id != null)
     for (const a of mine) runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id))
-    if (mine.length) toast('Cleared arrows')
+    if (mine.length) {
+      sfx.play('arrowClear', { local: true, echoCount: mine.length })
+      toast('Cleared arrows')
+    }
     return
   }
   if (!live && !inMenu && game.arrows?.length && edit()) {
     game.arrows = []
     render()
+    sfx.play('arrowClear')
     toast('Cleared arrows')
   }
 }
@@ -1442,9 +1453,8 @@ el('reset').onclick = () => {
   toast('Demo reset')
 }
 el('sound').onclick = () => {
-  sound = !sound
-  icon('sound', sound ? Volume2 : VolumeX)
-  chime(374)
+  sfx.toggleEnabled()
+  syncAudioUi()
 }
 el('camera').onclick = () => table.cycle()
 el('home').onclick = () => table.reset()
@@ -1780,12 +1790,13 @@ function follow(data, reset = false) {
   }
   game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [] }
   if (reset || last.key !== game.key || (last.started && !game.started)) clearPreview()
+  let fresh = []
   if (reset || last.key !== game.key) {
     table.reset()
     lastLogId = game.log?.at(-1)?.id || 0
     unreadChat = false
   } else if (game.log?.length) {
-    const fresh = game.log.filter((entry) => entry.id > lastLogId)
+    fresh = game.log.filter((entry) => entry.id > lastLogId)
     if (fresh.length) {
       lastLogId = fresh.at(-1).id
       for (const item of fresh) {
@@ -1795,7 +1806,7 @@ function follow(data, reset = false) {
       if (el('gameChatDialog').open) refreshGameChat()
     }
   }
-  if (last.phase !== game.phase || last.active !== game.active) chime(316)
+  if (!reset && last.key === game.key) sfx.playMatchDiff(last, game, fresh)
   render(reset || last.key !== game.key)
 }
 function watch(data) {
@@ -1858,6 +1869,7 @@ function practice() {
   render(true)
   updateSources()
   el('connect').close()
+  sfx.play('shuffle')
   toast('Drag cards from your hand to the table')
 }
 el('importDeck').onclick = async () => {
@@ -1948,7 +1960,7 @@ el('nextTurnBtn').onclick = () => {
 }
 el('untapBtn').onclick = () => {
   if (!canPlay()) return
-  chime(333)
+  sfx.play('untapAll', { local: true })
   runGameCmd(
     window.trice.game.setCardAttr(game.gameId, {
       zone: 'table',
@@ -1959,11 +1971,12 @@ el('untapBtn').onclick = () => {
 }
 el('drawBtn').onclick = () => {
   if (!canPlay()) return
-  chime(481)
+  sfx.play('draw', { local: true })
   runGameCmd(window.trice.game.drawCards(game.gameId, 1))
 }
 el('shuffleBtn').onclick = () => {
   if (!canPlay()) return
+  sfx.play('shuffle', { local: true })
   runGameCmd(window.trice.game.shuffle(game.gameId))
 }
 let counterDialogState = { id: 0, label: 'life', base: 20 }
@@ -2144,6 +2157,7 @@ el('menuDisconnect').onclick = () => lobby.disconnect()
 el('menuHelp').onclick = () => el('guide').showModal()
 el('menuSettings').onclick = el('settingsBtn').onclick = () => {
   el('optPlaymatGrid').checked = playmatGrid
+  syncAudioUi()
   el('settingsDialog').showModal()
 }
 el('optPlaymatGrid').onchange = () => {
@@ -2152,6 +2166,36 @@ el('optPlaymatGrid').onchange = () => {
     localStorage.setItem('manticore:playmatGrid', playmatGrid ? '1' : '0')
   } catch {}
   table?.setPlaymatGrid(playmatGrid)
+}
+el('optSoundEnabled').onchange = () => {
+  sfx.setSettings({ enabled: el('optSoundEnabled').checked })
+  syncAudioUi()
+  if (el('optSoundEnabled').checked) sfx.play('join', { force: true })
+}
+el('optSoundVolume').oninput = () => {
+  const pct = Number(el('optSoundVolume').value) || 0
+  sfx.setSettings({ volume: pct / 100 })
+  el('optSoundVolumeVal').textContent = `${pct}%`
+}
+el('optSoundVolume').onchange = () => {
+  if ((Number(el('optSoundVolume').value) || 0) > 0) sfx.play('phase', { force: true })
+}
+let soundTestIdx = 0
+const soundTestCues = ['myTurn', 'play', 'shuffle', 'dice']
+el('optSoundTest').onclick = () => {
+  const cue = soundTestCues[soundTestIdx++ % soundTestCues.length]
+  sfx.play(cue, { force: true })
+}
+el('optSoundFoley').onchange = () => {
+  sfx.setSettings({ foley: el('optSoundFoley').checked })
+  if (el('optSoundFoley').checked && sfx.getSettings().enabled) sfx.play('play')
+}
+el('optSoundAlerts').onchange = () => {
+  sfx.setSettings({ alerts: el('optSoundAlerts').checked })
+  if (el('optSoundAlerts').checked && sfx.getSettings().enabled) sfx.play('chat')
+}
+el('optSoundAlwaysMyTurn').onchange = () => {
+  sfx.setSettings({ alwaysMyTurn: el('optSoundAlwaysMyTurn').checked })
 }
 el('menuFeedback').onclick = el('feedbackBtn').onclick = openFeedback
 el('menuFull').onclick = () => window.trice.fullscreen()
@@ -2217,6 +2261,7 @@ async function start() {
         opts.transformCard.name = opts.name || opts.transformCard.name
         opts.transformCard.pt = opts.pt || ''
         opts.transformCard.print = opts.providerId || opts.transformCard.print || ''
+        sfx.play('flip')
         render()
         return
       }
@@ -2232,6 +2277,7 @@ async function start() {
         print: opts.providerId || '',
         spot: { x: -2.4 + (existing % 5) * 1.25, z: 1.4 + Math.floor(existing / 5) * 1.1 },
       })
+      sfx.play('token')
       render()
     },
   })

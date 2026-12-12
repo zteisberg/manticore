@@ -1972,6 +1972,11 @@ button.action {
   display: block;
   margin-bottom: 0.65rem;
 }
+.setting-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
 .setting-row {
   display: flex;
   align-items: center;
@@ -1982,6 +1987,51 @@ button.action {
   border-radius: 0.5rem;
   background: #0b141eb8;
   cursor: pointer;
+}
+.setting-range-row {
+  cursor: default;
+}
+.range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex: 0 0 auto;
+}
+.setting-range {
+  width: 6.4rem;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.range-val {
+  min-width: 2.4rem;
+  text-align: right;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--cream);
+}
+.mini-btn {
+  padding: 0.28rem 0.62rem;
+  border: 1px solid var(--edge);
+  border-radius: 0.4rem;
+  background: #142230;
+  color: var(--cream);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    background 0.14s ease,
+    color 0.14s ease;
+}
+.mini-btn:hover {
+  border-color: var(--gold);
+  background: #223244;
+  color: var(--gold);
+}
+#settingsDialog {
+  width: min(92vw, 31rem);
+  max-height: min(88vh, 46rem);
+  overflow-y: auto;
 }
 .setting-row:hover {
   border-color: #e8c78977;

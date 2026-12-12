@@ -11,6 +11,15 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Procedural Tabletop Sound Effects & Audio Settings
+
+- **Procedural Web Audio Engine (`src/sfx.js`):**
+  - Replaced the single sine-wave `chime(hz)` placeholder in `src/ui.js` with a zero-dependency Web Audio foley and alert synthesizer (`createSfx`, `deriveMatchCues`, `zoneCue`) backed by cached white/pink noise buffers, pitch/cutoff micro-randomization, a master compressor, per-cue cooldowns, and local-echo deduplication (`recentLocal` with `echoCount`) so direct tabletop gestures feel instant while opponent actions and server-originated events still play without doubling.
+  - Added **Table foley** cues (`draw` with multi-card stagger, `play` card snap + felt thump, `tap`/`untap`/`untapAll` cascade, `shuffle` riffle + pat, `grave`, `exile` shimmer, `tuck`, `flip`, `token`, `counter`, `arrow`/`arrowClear`, `dice` bounce rattle, `coin` metallic ping, `lifeUp`/`lifeDown`) and **Turn & chat alerts** (`myTurn` brass motif, `turn`, `phase` tick, `combat`, `chat`, `gameStart`, `join`, `leave`) across Standalone, Practice, Demo, and Companion modes.
+- **Audio Controls (`src/index.html`, `src/style.css`, `src/ui.js`):**
+  - Persisted audio preferences under `manticore:audio` in `localStorage` (synced with the HUD `#sound` button and `M` shortcut) and added an **Audio** section to `#settingsDialog` with Sound effects toggle, Master volume slider + preview **Test** button, Table foley toggle, Turn & chat alerts toggle, and **Alert on my turn when muted** override.
+- **Verified:** `npm test` (42/42 passing, including new `test/sfx.test.js` covering synthesis, gating, echo deduplication, and `deriveMatchCues`), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`) on the `1a54d68` baseline at `0.5.0`.
+
 ### 2026-12-12 — Match Cockatrice `tokens.xml` Token Naming for Cross-Client Art
 
 - **Root cause:** Cockatrice looks up token artwork in `tokens.xml` by `card_name` first (where subtype-named tokens end in `" Token"`, e.g. `Salamander Warrior Token`, `Treasure Token`, while named tokens like `Boo` and emblems omit it). Scryfall omits `" Token"`, causing Cockatrice desktop players to see blank colored rectangles for tokens spawned from Manticore Web or Scryfall fallback.
