@@ -22,8 +22,17 @@ function frame(msg) {
   return Buffer.concat([head, body])
 }
 
+async function waitFor(predicate, timeoutMs = 1500) {
+  const start = Date.now()
+  while (!predicate()) {
+    if (Date.now() - start > timeoutMs) break
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
 function createMockServatrice(handler) {
   const server = net.createServer((socket) => {
+    socket.setNoDelay(true)
     socket.on('error', () => {})
     let buf = Buffer.alloc(0)
     let firstFrameSeen = false
@@ -378,8 +387,7 @@ test('standalone client completes TCP v14 handshake, scrypt challenge-response a
       password: 'correct-horse',
     })
 
-    // Wait briefly for auto-joined room
-    await new Promise((r) => setTimeout(r, 80))
+    await waitFor(() => client.snapshot().rooms[0]?.joined)
     const snap = client.snapshot()
     assert.equal(snap.connected, true)
     assert.equal(snap.server.name, 'Mock Rooster Ranges')
@@ -389,11 +397,11 @@ test('standalone client completes TCP v14 handshake, scrypt challenge-response a
     assert.equal(snap.rooms[0].games[0].description, 'Casual EDH')
 
     await client.sayRoom(1, 'glhf!')
-    await new Promise((r) => setTimeout(r, 30))
+    await waitFor(() => client.snapshot().rooms[0]?.chat.length > 0)
     assert.equal(client.snapshot().rooms[0].chat.at(-1).message, 'glhf!')
 
     await client.joinGame(1, 55)
-    await new Promise((r) => setTimeout(r, 40))
+    await waitFor(() => feed.state().current?.cards?.length > 0)
 
     const view = feed.state().current
     assert.ok(view)
@@ -693,7 +701,7 @@ test('standalone client sends all basic gameplay commands with valid protobuf pa
     await client.concede(99, false)
     await client.concede(99, true)
     await client.sayGame(99, 'Good game!')
-    await new Promise((r) => setTimeout(r, 30))
+    await waitFor(() => (feed.state().current?.log?.length || 0) >= 4)
 
     assert.equal(gameCmds[0].draw_cards.number, 2)
     assert.ok(gameCmds[1].undo_draw)
