@@ -1081,6 +1081,11 @@ export async function tabletop(canvas, events) {
     { passive: false },
   )
   function frame(time) {
+    // The opaque menu has its own animated portrait. Skip the covered 3D scene.
+    if (events.inMenu()) {
+      frameTime = time
+      return
+    }
     // Moving between displays can change pixel density without changing the CSS box.
     if (renderer.getPixelRatio() !== renderScale()) resize()
     const dt = Math.min(0.067, (time - frameTime) / 1000)

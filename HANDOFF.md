@@ -4,12 +4,17 @@
 
 **Last Updated:** 2026-12-12
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
-**Working Tree:** Clean on `master` (package `manticore@0.5.0`)
+**Working Tree:** Local menu hair animation on `master` (package `manticore@0.5.0`), awaiting review before push
 **Latest Packaged Build:** `D:\3dtrice\builds\3Dtrice-0.5.0\3Dtrice.exe`
 
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-12 — Main menu hair animation for local review
+
+- Added a gentle breeze to six locks and eight fine strands on the existing elf portrait. The overlay pauses behind dialogs and stops when the menu is hidden or reduced motion is enabled. The covered tabletop skips rendering.
+- Verified all 52 tests, both builds and Electron `Table ready` on the `4344e16` baseline. Checked both bundles in Electron from 390 × 844 to 1920 × 800, including still face and jewelry with zoom disabled, pause, reduced motion and demo resume. No new package or push.
 
 ### 2026-12-12 — Remember Last Create-Game Defaults (Electron + Browser)
 
@@ -51,7 +56,7 @@
 ### 2026-12-12 — Real Recorded CC0 Tabletop Sound Effects (`assets/sfx/*.mp3`)
 
 - **Recorded CC0 Audio Assets (`assets/sfx/*.mp3`, `assets/sfx/LICENSE.txt`):**
-  - Replaced procedural Web Audio synthesis in `src/sfx.js` with 38 trimmed, peak-normalized mono 96 kbps MP3 clips (~180 KB total) curated from Kenney's CC0 1.0 Public Domain packs (*Casino Audio*, *RPG Audio*, and *Interface Sounds*): real card slides, placements, shoves, fan sweep (`untapAll`), deck riffle (`shuffle`), ceramic chip tokens & counter clicks, polyhedral dice throws, metal coins, steel draw (`combat`), paper flips, and clean UI/turn chimes.
+  - Replaced procedural Web Audio synthesis in `src/sfx.js` with 38 trimmed, peak-normalized mono 96 kbps MP3 clips (~180 KB total) curated from Kenney's CC0 1.0 Public Domain packs (_Casino Audio_, _RPG Audio_, and _Interface Sounds_): real card slides, placements, shoves, fan sweep (`untapAll`), deck riffle (`shuffle`), ceramic chip tokens & counter clicks, polyhedral dice throws, metal coins, steel draw (`combat`), paper flips, and clean UI/turn chimes.
 - **Pooled Sample Playback & Builds (`src/sfx.js`, `src/index.html`, `scripts/build.mjs`, `scripts/build-web.mjs`, `scripts/serve-web.mjs`):**
   - Switched `createSfx()` to pooled `HTMLAudioElement` playback (`CUE_BANK` with non-repeating variation selection, subtle pitch jitter via `preservesPitch = false`, staggered multi-draw/play hits, and preloading on first interaction) so playback works identically under Electron `file://` and static web builds.
   - Added `media-src 'self'` to both Electron and Web CSPs, copied `assets/sfx/` into `dist/sfx/` and `dist-web/sfx/`, and registered `.mp3` MIME in `scripts/serve-web.mjs`.
@@ -244,7 +249,7 @@
 
 ## 1. Current State Summary
 
-The Electron and web builds use Astrolabe with Vector's labeled phase strip and shortcut hints. Both animate the [menu portrait](assets/menu-portrait.webp) when motion is allowed and adapt board rendering to the current display density. The [original design studies](docs/theme-study/index.html) remain available for reference.
+The Electron and web builds use Astrolabe with Vector's labeled phase strip and shortcut hints. Both animate the [menu portrait](assets/menu-portrait.webp) when motion is allowed and adapt board rendering to the current display density. The [hair animation](src/menu-hair.js) uses a transparent WebGL layer over the original portrait, which stays visible if the layer is unavailable. The [original design studies](docs/theme-study/index.html) remain available for reference.
 
 We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standalone Cockatrice v14 client** capable of full two-way interactions.
 
@@ -300,6 +305,8 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 ---
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
+
+**Local review** — Wait for the user's feedback on the strength and timing of the breeze before pushing to `master`.
 
 **UI playtest** — Check a live multiplayer table with the preview open, including readable seat labels, phase changes, and card selection after moving between displays. Reopen the menu and resume the live game on the second display. Try the editor with a large deck containing several printings of one card.
 

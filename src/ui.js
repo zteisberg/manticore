@@ -52,6 +52,7 @@ import { pod } from './pods.js'
 import { layout, seatAt, accents, worldToGrid, dropZoneAt } from './layout.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
+import { animateMenuHair } from './menu-hair.js'
 import { showCost } from './mana.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
@@ -2240,6 +2241,7 @@ el('redeal').onclick = practice
 async function start() {
   await Promise.all([document.fonts.load('600 42px Cinzel'), document.fonts.load('600 24px DM')])
   table = await tabletop(el('world'), {
+    inMenu: () => inMenu,
     tap,
     dblclick,
     dblclickMany,
@@ -2366,6 +2368,7 @@ async function start() {
   el('source').hidden = false
   syncDrawerVisibility()
   menu()
+  animateMenuHair(el('mainMenu'))
   el('loading').hidden = true
 }
 start().catch((err) => {

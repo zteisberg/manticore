@@ -1635,6 +1635,18 @@ button.action {
   mask-image: linear-gradient(to right, black 73%, transparent 100%);
   pointer-events: none;
 }
+.menu-portrait canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-portrait canvas {
+    display: none;
+  }
+}
 /* Anchor the reflections to the crown and earring in the unmirrored painting. */
 .menu-portrait::before,
 .menu-portrait::after {
