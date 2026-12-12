@@ -4,17 +4,17 @@
 
 **Last Updated:** 2026-12-12
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
-**Working Tree:** Local menu hair animation on `master` (package `manticore@0.5.0`), awaiting review before push
+**Working Tree:** Clean on `master` (package `manticore@0.5.0`)
 **Latest Packaged Build:** `D:\3dtrice\builds\3Dtrice-0.5.0\3Dtrice.exe`
 
 ---
 
 ## Run Log (Newest First)
 
-### 2026-12-12 — Main menu hair animation for local review
+### 2026-12-12 — Main menu hair animation
 
 - Added a gentle breeze to six locks and eight fine strands on the existing elf portrait. The overlay pauses behind dialogs and stops when the menu is hidden or reduced motion is enabled. The covered tabletop skips rendering.
-- Verified all 52 tests, both builds and Electron `Table ready` on the `4344e16` baseline. Checked both bundles in Electron from 390 × 844 to 1920 × 800, including still face and jewelry with zoom disabled, pause, reduced motion and demo resume. No new package or push.
+- Verified all 52 tests, both builds and Electron `Table ready`. Checked both bundles in Electron from 390 × 844 to 1920 × 800, including still face and jewelry with zoom disabled, pause, reduced motion and demo resume. The user approved `513a67e` after local review. No new Windows package.
 
 ### 2026-12-12 — Remember Last Create-Game Defaults (Electron + Browser)
 
@@ -305,8 +305,6 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 ---
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
-
-**Local review** — Wait for the user's feedback on the strength and timing of the breeze before pushing to `master`.
 
 **UI playtest** — Check a live multiplayer table with the preview open, including readable seat labels, phase changes, and card selection after moving between displays. Reopen the menu and resume the live game on the second display. Try the editor with a large deck containing several printings of one card.
 
