@@ -28,6 +28,7 @@ app.whenReady().then(async () => {
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
+      autoplayPolicy: 'no-user-gesture-required',
       preload: path.join(__dirname, 'preload.cjs'),
       backgroundThrottling: !qa,
     },

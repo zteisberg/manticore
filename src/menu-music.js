@@ -16,8 +16,11 @@ export function createMenuMusic(track, onChange) {
     track.play().catch((err) => {
       // A quick mute or game launch can interrupt a pending play().
       if (id !== request) return
-      if (err.name !== 'NotAllowedError') console.warn('Menu music unavailable', err)
-      setState('blocked')
+      if (err.name === 'NotAllowedError') setState('blocked')
+      else {
+        console.warn('Menu music unavailable', err)
+        setState('unavailable')
+      }
     })
   }
 

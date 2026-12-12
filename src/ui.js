@@ -413,17 +413,29 @@ function refreshGameChat() {
   logEl.scrollTop = logEl.scrollHeight
 }
 const musicButton = el('menuMusic')
+const musicOption = el('optMenuMusic')
+const musicGestures = ['pointerdown', 'touchend', 'keydown', 'click']
+function startWaitingMusic(e) {
+  // A first gesture that mutes the music must never start it, even briefly.
+  if (e.key?.toLowerCase() === 'm' || e.composedPath().includes(musicButton)) return
+  if (e.target.closest?.('label')?.control === musicOption) return
+  menuMusic.retry()
+}
 const menuMusic = createMenuMusic(el('menuTrack'), (state) => {
-  const [label, shape] = {
-    on: ['Mute music', Volume2],
-    muted: ['Unmute music', VolumeX],
-    blocked: ['Play music', Play],
-  }[state]
-  const speaker = createElement(shape)
+  const muted = state === 'muted'
+  const label = muted ? 'Unmute music' : 'Mute music'
+  const speaker = createElement(muted ? VolumeX : Volume2)
   speaker.setAttribute('aria-hidden', 'true')
   musicButton.replaceChildren(speaker, label)
   musicButton.title = `${label} (M) · The Hollow Crown`
-  el('optMenuMusic').checked = state !== 'muted'
+  musicOption.checked = !muted
+  if (state === 'blocked') musicButton.title += ' · Music starts on your first menu interaction'
+  if (state === 'unavailable') musicButton.title += ' · Audio unavailable'
+  for (const event of musicGestures) {
+    if (state === 'blocked')
+      window.addEventListener(event, startWaitingMusic, { capture: true, passive: true })
+    else window.removeEventListener(event, startWaitingMusic, true)
+  }
 })
 function syncMenuMusic() {
   menuMusic.sync(inMenu && !document.hidden, sfx.getSettings())
@@ -432,14 +444,11 @@ function setMenuMusic(music) {
   sfx.setSettings({ music })
   syncMenuMusic()
 }
-musicButton.onclick = () => {
-  if (!menuMusic.retry()) setMenuMusic(!sfx.getSettings().music)
-}
-el('optMenuMusic').onchange = (e) => setMenuMusic(e.target.checked)
+musicButton.onclick = () => setMenuMusic(!sfx.getSettings().music)
+musicOption.onchange = (e) => setMenuMusic(e.target.checked)
 document.addEventListener('visibilitychange', syncMenuMusic)
-window.addEventListener('click', (e) => {
-  if (!e.composedPath().includes(musicButton)) menuMusic.retry()
-})
+// Read the saved mute before starting audio, without waiting for the 3D table.
+syncMenuMusic()
 function syncAudioUi() {
   const cfg = sfx.getSettings()
   icon('sound', cfg.enabled ? Volume2 : VolumeX)

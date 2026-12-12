@@ -69,6 +69,26 @@ test('audio settings persist, sanitize out-of-range values, and fall back cleanl
   assert.deepEqual(loadAudioSettings(corrupt), DEFAULT_AUDIO_SETTINGS)
 })
 
+test('menu music starts automatically on fresh loads and for settings from before music was added', () => {
+  for (const initial of [{}, { [AUDIO_STORAGE_KEY]: JSON.stringify({ enabled: false }) }]) {
+    const storage = mockStorage(initial)
+    const calls = []
+    const player = createMenuMusic(
+      {
+        async play() {
+          calls.push('play')
+        },
+      },
+      (state) => calls.push(state),
+    )
+    const settings = createSfx({ storage }).getSettings()
+    player.sync(true, settings)
+    player.sync(true, settings)
+    assert.deepEqual(calls, ['on', 'play'])
+    assert.deepEqual(storage.dump(), initial)
+  }
+})
+
 test('menu mute survives reloads independently of effects and does not start the track muted', () => {
   const storage = mockStorage()
   const audio = createSfx({ storage })
@@ -113,6 +133,29 @@ test('menu music follows master volume and visibility without restarting on menu
   player.sync(true, { ...settings, music: false })
   assert.deepEqual(calls, ['play', 'pause', 'play', 'pause', 'play', 'pause'])
   assert.equal(track.currentTime, 33)
+})
+
+test('muting before the first gesture cancels pending autoplay across reloads', async () => {
+  const storage = mockStorage()
+  const audio = createSfx({ storage })
+  let attempts = 0
+  const player = createMenuMusic(
+    {
+      async play() {
+        attempts++
+        throw new DOMException('Gesture required', 'NotAllowedError')
+      },
+      pause() {},
+    },
+    () => {},
+  )
+  player.sync(true, audio.getSettings())
+  await Promise.resolve()
+  assert.equal(loadAudioSettings(storage).music, true)
+  player.sync(true, audio.setSettings({ music: false }))
+  assert.equal(player.retry(), false)
+  assert.equal(loadAudioSettings(storage).music, false)
+  assert.equal(attempts, 1)
 })
 
 test('blocked autoplay waits for a gesture and stale requests cannot override mute', async () => {
