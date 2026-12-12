@@ -533,6 +533,77 @@ class Cache {
     return out
   }
 
+  async searchCards(query = '', limit = 30) {
+    const raw = String(query || '').trim()
+    const max = Math.min(60, Math.max(1, Number(limit) || 30))
+    if (raw.length < 2) return []
+    const q = normalizeName(raw)
+    if (this.meta.size > 0) {
+      const matches = []
+      for (const entry of this.meta.values()) {
+        if (String(entry.fullType || '').startsWith('Token')) continue
+        const nl = normalizeName(entry.name)
+        let score = 0
+        if (nl === q) score = 5
+        else if (nl.startsWith(q)) score = 4
+        else if (nl.includes(q)) score = 3
+        else if (normalizeName(entry.fullType).includes(q)) score = 2
+        else if (q.length >= 3 && normalizeName(entry.text).includes(q)) score = 1
+        if (score) matches.push({ entry, score })
+      }
+      matches.sort((a, b) => b.score - a.score || a.entry.name.localeCompare(b.entry.name))
+      return matches.slice(0, max).map(({ entry }) => ({
+        name: entry.name,
+        print: entry.ids[0] || '',
+        maintype: entry.maintype || entry.type || '',
+        type: entry.fullType || entry.type || '',
+        manacost: entry.manacost || '',
+        text: entry.text || '',
+        colors: entry.colors || '',
+        cmc: entry.cmc ?? 0,
+        pt: entry.pt || '',
+      }))
+    }
+    if (!this.allowDownload || !this.fetcher) return []
+    try {
+      const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(raw)}&unique=cards`
+      const resp = await this.scheduleFetch(() =>
+        this.fetcher(url, {
+          headers: { 'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)', Accept: 'application/json' },
+        }),
+      )
+      if (!resp || !resp.ok) return []
+      const json = await resp.json()
+      return (json.data || []).slice(0, max).map((c) => {
+        const face = Array.isArray(c.card_faces) && c.card_faces.length ? c.card_faces[0] : c
+        const type = c.type_line || face.type_line || ''
+        const pt =
+          c.power != null && c.toughness != null
+            ? `${c.power}/${c.toughness}`
+            : face.power != null && face.toughness != null
+              ? `${face.power}/${face.toughness}`
+              : ''
+        return {
+          name: c.name || '',
+          print: c.id || '',
+          maintype: type.split('—')[0].trim().split(' ').pop() || 'Other',
+          type,
+          manacost: c.mana_cost || face.mana_cost || '',
+          text: c.oracle_text || face.oracle_text || '',
+          colors: Array.isArray(c.colors)
+            ? c.colors.join('')
+            : Array.isArray(face.colors)
+              ? face.colors.join('')
+              : '',
+          cmc: Number(c.cmc || 0),
+          pt,
+        }
+      })
+    } catch {
+      return []
+    }
+  }
+
   searchTokens(query = '', limit = 40) {
     const q = normalizeName(query)
     if (!q) {
@@ -581,6 +652,11 @@ if (parentPort) {
   parentPort.on('message', async (msg) => {
     if (msg.type === 'tokens') {
       parentPort.postMessage({ id: msg.id, tokens: cache.searchTokens(msg.query, msg.limit) })
+      return
+    }
+    if (msg.type === 'searchCards') {
+      const cards = await cache.searchCards(msg.query, msg.limit)
+      parentPort.postMessage({ id: msg.id, cards })
       return
     }
     if (msg.type === 'meta') {

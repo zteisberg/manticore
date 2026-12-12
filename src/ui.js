@@ -21,6 +21,7 @@ import {
   Globe,
   PanelRight,
   MessageSquarePlus,
+  Settings,
 } from 'lucide'
 import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
@@ -28,6 +29,7 @@ import { pod } from './pods.js'
 import { layout, seatAt, accents, worldToGrid, dropZoneAt } from './layout.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
+import { createDeckEditor } from './deck.js'
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
 const icon = (id, shape) => el(id).replaceChildren(createElement(shape))
@@ -40,6 +42,7 @@ for (const [id, shape] of Object.entries({
   home: Focus,
   full: Maximize,
   help: CircleHelp,
+  settingsBtn: Settings,
   sound: VolumeX,
   cardDrawerBtn: PanelRight,
   closeCardDrawer: X,
@@ -100,6 +103,7 @@ let step = 0,
   table,
   lobby,
   menus,
+  deckEditor,
   voice,
   timer,
   autotimer,
@@ -122,6 +126,13 @@ let step = 0,
       return m === 'art' || m === 'text' ? m : 'both'
     } catch {
       return 'both'
+    }
+  })(),
+  playmatGrid = (() => {
+    try {
+      return localStorage.getItem('manticore:playmatGrid') === '1'
+    } catch {
+      return false
     }
   })()
 const cardMetaCache = new Map()
@@ -1812,8 +1823,20 @@ el('menuCompanion').onclick = async () => {
   await lobby.openConnect('companion')
 }
 el('menuPractice').onclick = () => el('importDeck').click()
+el('menuDeckEditor').onclick = () => deckEditor?.open()
 el('menuDisconnect').onclick = () => lobby.disconnect()
 el('menuHelp').onclick = () => el('guide').showModal()
+el('menuSettings').onclick = el('settingsBtn').onclick = () => {
+  el('optPlaymatGrid').checked = playmatGrid
+  el('settingsDialog').showModal()
+}
+el('optPlaymatGrid').onchange = () => {
+  playmatGrid = el('optPlaymatGrid').checked
+  try {
+    localStorage.setItem('manticore:playmatGrid', playmatGrid ? '1' : '0')
+  } catch {}
+  table?.setPlaymatGrid(playmatGrid)
+}
 el('menuFeedback').onclick = el('feedbackBtn').onclick = openFeedback
 el('menuFull').onclick = () => window.trice.fullscreen()
 el('privacy').onclick = () => {
@@ -1858,6 +1881,7 @@ async function start() {
         el('preview').querySelector('img').src = img.src
     },
     editable: () => !live || canPlay(),
+    playmatGrid,
     camera: (name) => (el('camera').querySelector('span').textContent = name),
   })
   menus = createMenus({
@@ -1871,6 +1895,36 @@ async function start() {
     move,
     browse,
     inspect,
+  })
+  deckEditor = createDeckEditor({
+    el,
+    toast,
+    getGame: () => game,
+    onPracticeDeck: (deckObj) => {
+      const mainList = []
+      for (const c of deckObj.main || []) {
+        for (let i = 0; i < (c.count || 0); i++) mainList.push({ name: c.name, print: c.print || '' })
+      }
+      const sbList = []
+      for (const c of deckObj.side || []) {
+        for (let i = 0; i < (c.count || 0); i++) sbList.push({ name: c.name, print: c.print || '' })
+      }
+      if (!mainList.length) return
+      deck = mainList
+      sideboardDeck = sbList
+      practice()
+    },
+    onSubmitServerDeck: async (xml) => {
+      if (!game.interactive || game.gameId == null) return false
+      const res = await lobby.selectDeck(game.gameId, xml)
+      if (!res.ok) {
+        toast(res.error || 'Could not submit deck')
+        return false
+      }
+      toast('Deck submitted to server')
+      render(true)
+      return true
+    },
   })
   lobby = createLobby({
     el,

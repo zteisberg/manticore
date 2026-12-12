@@ -213,8 +213,33 @@ export function createWebBridge(options = {}) {
       }
       return xml
     },
+    saveDeck: async (xml, suggestedName = 'deck') => {
+      if (typeof xml !== 'string' || xml.length > 4 * 1024 * 1024) {
+        return { ok: false, error: 'Invalid deck data.' }
+      }
+      const clean =
+        String(suggestedName || 'deck')
+          .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+          .trim()
+          .slice(0, 80) || 'deck'
+      const fileName = clean.toLowerCase().endsWith('.cod') ? clean : clean + '.cod'
+      if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+        const blob = new Blob([xml], { type: 'application/xml;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = fileName
+        a.style.display = 'none'
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+      }
+      return { ok: true, fileName }
+    },
     picture: (name, print) => art.picture(name, print),
     tokens: (query = '', limit = 40) => art.searchTokens(query, limit),
+    searchCards: (query = '', limit = 30) => art.searchCards(query, limit),
     cardMeta: (names = []) => art.cardMeta(names),
     artStats: () => art.stats(),
     openExternal(rawUrl) {

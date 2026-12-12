@@ -139,6 +139,26 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
     if (!file || !file.toLowerCase().endsWith('.cod') || fs.statSync(file).size > 4 * 1024 * 1024) return null
     return fs.promises.readFile(file, 'utf8')
   })
+  ipcMain.handle('saveDeck', async (_, xml, suggestedName = 'deck') => {
+    if (typeof xml !== 'string' || xml.length > 4 * 1024 * 1024)
+      return { ok: false, error: 'Invalid deck data.' }
+    const clean =
+      String(suggestedName || 'deck')
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+        .trim()
+        .slice(0, 80) || 'deck'
+    const decksDir = path.join(root, 'decks')
+    const defaultPath = fs.existsSync(decksDir) ? path.join(decksDir, clean + '.cod') : clean + '.cod'
+    const res = await dialog.showSaveDialog(win, {
+      title: 'Save Cockatrice deck',
+      defaultPath,
+      filters: [{ name: 'Cockatrice deck', extensions: ['cod'] }],
+    })
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true }
+    const outPath = res.filePath.toLowerCase().endsWith('.cod') ? res.filePath : res.filePath + '.cod'
+    await fs.promises.writeFile(outPath, xml, 'utf8')
+    return { ok: true, path: outPath }
+  })
   function ensureWorker() {
     if (!worker) {
       worker = new Worker(path.join(__dirname, 'cache.cjs'), {
@@ -149,12 +169,14 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
           allowDownload: !qa,
         },
       })
-      worker.on('message', ({ id, url, tokens, meta, refresh }) => {
+      worker.on('message', ({ id, url, tokens, cards, meta, refresh }) => {
         if (refresh) {
           clearTimeout(refreshTimer)
           refreshTimer = setTimeout(() => send('refresh'), 600)
         } else {
-          pending.get(id)?.(tokens !== undefined ? tokens : meta !== undefined ? meta : url)
+          pending.get(id)?.(
+            tokens !== undefined ? tokens : cards !== undefined ? cards : meta !== undefined ? meta : url,
+          )
           pending.delete(id)
         }
       })
@@ -187,6 +209,19 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
         id,
         query: String(query || '').slice(0, 128),
         limit: Math.min(80, Math.max(1, Number(limit) || 40)),
+      })
+    })
+  })
+  ipcMain.handle('searchCards', (_, query = '', limit = 30) => {
+    const w = ensureWorker()
+    const id = ++index
+    return new Promise((resolve) => {
+      pending.set(id, (res) => resolve(Array.isArray(res) ? res : []))
+      w.postMessage({
+        type: 'searchCards',
+        id,
+        query: String(query || '').slice(0, 160),
+        limit: Math.min(60, Math.max(1, Number(limit) || 30)),
       })
     })
   })

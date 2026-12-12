@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { layout, accents } from './layout.js'
+import { layout, accents, seatAt, seatPileSpots, handDropZ } from './layout.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { cardBack, face, image, label, texture, halo, surface } from './paint.js'
 import { mesh, radiance, sceneSetting, targeting, discard } from './setting.js'
@@ -94,6 +94,9 @@ export async function tabletop(canvas, events) {
     hover,
     drag,
     previewArc = null,
+    playmatEnabled = Boolean(events.playmatGrid),
+    playmatMesh = null,
+    playmatKey = '',
     clickTimer,
     lastClickUid = null,
     lastClickTime = 0,
@@ -273,8 +276,237 @@ export async function tabletop(canvas, events) {
         ),
       )
   }
+  function drawDiamond(ctx, x, y, r) {
+    ctx.beginPath()
+    ctx.moveTo(x, y - r)
+    ctx.lineTo(x + r, y)
+    ctx.lineTo(x, y + r)
+    ctx.lineTo(x - r, y)
+    ctx.closePath()
+    ctx.fill()
+  }
+  function drawCornerBrackets(ctx, x, y, w, h, len, rad) {
+    const corners = [
+      [x, y, 1, 1],
+      [x + w, y, -1, 1],
+      [x + w, y + h, -1, -1],
+      [x, y + h, 1, -1],
+    ]
+    for (const [cx, cy, dx, dy] of corners) {
+      ctx.beginPath()
+      ctx.moveTo(cx + dx * len, cy)
+      ctx.lineTo(cx + dx * rad, cy)
+      ctx.quadraticCurveTo(cx, cy, cx, cy + dy * rad)
+      ctx.lineTo(cx, cy + dy * len)
+      ctx.stroke()
+    }
+  }
+  function updatePlaymatGrid(gameState) {
+    if (!playmatEnabled || !gameState?.players?.length) {
+      if (playmatMesh) playmatMesh.visible = false
+      return
+    }
+    const total = gameState.players.length
+    const isCmd = Boolean(gameState.commander)
+    const key = `${total}:${isCmd ? 1 : 0}`
+    if (playmatMesh && playmatKey === key) {
+      playmatMesh.visible = true
+      return
+    }
+    playmatKey = key
+    const WORLD_W = 24
+    const WORLD_H = 15
+    const S = 100
+    const ctx = surface(WORLD_W * S, WORLD_H * S)
+    const wx = (x) => (x + WORLD_W / 2) * S
+    const wz = (z) => (z + WORLD_H / 2) * S
+    const multi = total > 2
+
+    const gold = (a) => `rgba(232, 199, 137, ${a})`
+    const zoneNames = { deck: 'LIBRARY', grave: 'GRAVEYARD', rfg: 'EXILE', stack: 'COMMAND' }
+
+    for (let side = 0; side < total; side++) {
+      const seat = seatAt(side, total)
+      const { sign, x: cx, z: cz, scale: s } = seat
+      const front = side === 0
+      const halfW = (multi ? 5.18 : 5.55) * s
+      const halfH = 2.78 * s
+      const bx = wx(cx - halfW)
+      const by = wz(cz - halfH)
+      const bw = halfW * 2 * S
+      const bh = halfH * 2 * S
+      const rad = Math.max(10, 22 * s)
+
+      // Outer battlefield frame + subtle translucent wash
+      ctx.fillStyle = front ? 'rgba(232, 199, 137, 0.032)' : 'rgba(232, 199, 137, 0.018)'
+      ctx.strokeStyle = front ? gold(0.28) : gold(0.18)
+      ctx.lineWidth = Math.max(1.5, 2.2 * s)
+      ctx.beginPath()
+      ctx.roundRect(bx, by, bw, bh, rad)
+      ctx.fill()
+      ctx.stroke()
+
+      // Stylized corner filigree brackets
+      ctx.strokeStyle = front ? gold(0.58) : gold(0.36)
+      ctx.lineWidth = Math.max(2, 3.2 * s)
+      drawCornerBrackets(ctx, bx, by, bw, bh, Math.max(18, 42 * s), rad)
+
+      // Horizontal dividers separating the 3 battlefield rows (Front / Mid / Lands)
+      const rowLines = [cz - sign * 0.925 * s, cz + sign * 0.925 * s]
+      for (const rz of rowLines) {
+        const py = wz(rz)
+        const inset = Math.max(10, 18 * s)
+        ctx.save()
+        ctx.strokeStyle = front ? gold(0.25) : gold(0.15)
+        ctx.lineWidth = Math.max(1.2, 1.8 * s)
+        ctx.setLineDash([Math.max(8, 14 * s), Math.max(6, 10 * s)])
+        ctx.beginPath()
+        ctx.moveTo(bx + inset, py)
+        ctx.lineTo(bx + bw - inset, py)
+        ctx.stroke()
+        ctx.restore()
+
+        // Column tick marks & center diamond ornament
+        ctx.strokeStyle = front ? gold(0.3) : gold(0.18)
+        ctx.lineWidth = Math.max(1.2, 1.6 * s)
+        const cols = 5
+        for (let c = 1; c < cols; c++) {
+          const tx = bx + (bw * c) / cols
+          const tick = Math.max(5, 9 * s)
+          ctx.beginPath()
+          ctx.moveTo(tx, py - tick)
+          ctx.lineTo(tx, py + tick)
+          ctx.stroke()
+        }
+        ctx.fillStyle = front ? gold(0.5) : gold(0.28)
+        drawDiamond(ctx, wx(cx), py, Math.max(3.5, 6 * s))
+      }
+
+      // Subtle row captions on seat 0 (and opponent in 2p)
+      if (front || !multi) {
+        const labels = [
+          [cz - sign * 1.85 * s, 'FRONTLINE'],
+          [cz, 'PERMANENTS'],
+          [cz + sign * 1.85 * s, 'LANDS'],
+        ]
+        ctx.fillStyle = front ? gold(0.32) : gold(0.18)
+        ctx.font = `600 ${Math.round(Math.max(11, 16 * s))}px Cinzel, serif`
+        ctx.textAlign = 'right'
+        ctx.textBaseline = 'middle'
+        for (const [lz, text] of labels) {
+          ctx.fillText(text, bx + bw - Math.max(14, 24 * s), wz(lz))
+        }
+      }
+
+      // Stylized zone slots for Library, Graveyard, Exile, and Command Zone
+      for (const spot of seatPileSpots(gameState, side)) {
+        const isDeck = spot.zone === 'deck'
+        const isCommand = spot.zone === 'stack'
+        const zw = W * (isDeck ? 1.02 : 0.9) * s * S
+        const zh = H * (isDeck ? 1.02 : 0.9) * s * S
+        const zx = wx(spot.x) - zw / 2
+        const zy = wz(spot.z) - zh / 2
+        const zRad = Math.max(8, 16 * s)
+
+        ctx.fillStyle = isCommand
+          ? 'rgba(255, 218, 138, 0.065)'
+          : front
+            ? 'rgba(130, 214, 198, 0.032)'
+            : 'rgba(232, 199, 137, 0.018)'
+        ctx.strokeStyle = isCommand ? 'rgba(255, 218, 138, 0.5)' : front ? gold(0.34) : gold(0.2)
+        ctx.lineWidth = Math.max(1.4, (isCommand ? 2.4 : 1.8) * s)
+        ctx.beginPath()
+        ctx.roundRect(zx, zy, zw, zh, zRad)
+        ctx.fill()
+        ctx.stroke()
+
+        if (isCommand) {
+          const pad = Math.max(5, 8 * s)
+          ctx.strokeStyle = 'rgba(255, 218, 138, 0.26)'
+          ctx.lineWidth = Math.max(1, 1.3 * s)
+          ctx.beginPath()
+          ctx.roundRect(zx + pad, zy + pad, zw - pad * 2, zh - pad * 2, Math.max(4, zRad - 4))
+          ctx.stroke()
+        }
+
+        ctx.strokeStyle = isCommand ? 'rgba(255, 224, 152, 0.78)' : front ? gold(0.58) : gold(0.32)
+        ctx.lineWidth = Math.max(1.8, 2.8 * s)
+        drawCornerBrackets(ctx, zx, zy, zw, zh, Math.max(14, 28 * s), zRad)
+
+        ctx.fillStyle = isCommand ? 'rgba(255, 224, 152, 0.64)' : front ? gold(0.46) : gold(0.26)
+        ctx.font = `600 ${Math.round(Math.max(10, 15 * s))}px Cinzel, serif`
+        ctx.textAlign = 'center'
+        ctx.textBaseline = 'middle'
+        ctx.fillText(zoneNames[spot.zone] || spot.zone.toUpperCase(), wx(spot.x), wz(spot.z))
+      }
+    }
+
+    // Centerline divider in 2-player matches
+    if (!multi) {
+      const midY = wz(-0.55)
+      const grad = ctx.createLinearGradient(wx(-7.8), midY, wx(7.8), midY)
+      grad.addColorStop(0, gold(0))
+      grad.addColorStop(0.2, gold(0.28))
+      grad.addColorStop(0.5, gold(0.44))
+      grad.addColorStop(0.8, gold(0.28))
+      grad.addColorStop(1, gold(0))
+      ctx.strokeStyle = grad
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(wx(-7.8), midY)
+      ctx.lineTo(wx(7.8), midY)
+      ctx.stroke()
+      ctx.fillStyle = gold(0.55)
+      drawDiamond(ctx, wx(0), midY, 8)
+    }
+
+    // Seat 0 hand drop boundary line
+    const hz = handDropZ(gameState)
+    const hy = wz(hz)
+    const hGrad = ctx.createLinearGradient(wx(-6.6), hy, wx(6.6), hy)
+    hGrad.addColorStop(0, 'rgba(103, 229, 202, 0)')
+    hGrad.addColorStop(0.18, 'rgba(103, 229, 202, 0.32)')
+    hGrad.addColorStop(0.5, 'rgba(232, 199, 137, 0.45)')
+    hGrad.addColorStop(0.82, 'rgba(103, 229, 202, 0.32)')
+    hGrad.addColorStop(1, 'rgba(103, 229, 202, 0)')
+    ctx.save()
+    ctx.strokeStyle = hGrad
+    ctx.lineWidth = 2
+    ctx.setLineDash([14, 10])
+    ctx.beginPath()
+    ctx.moveTo(wx(-6.6), hy)
+    ctx.lineTo(wx(6.6), hy)
+    ctx.stroke()
+    ctx.restore()
+    ctx.fillStyle = gold(0.55)
+    drawDiamond(ctx, wx(0), hy, 6.5)
+    ctx.fillStyle = 'rgba(232, 199, 137, 0.38)'
+    ctx.font = '600 15px Cinzel, serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'top'
+    ctx.fillText('HAND ZONE', wx(0), hy + 12)
+
+    const tex = texture(ctx)
+    if (!playmatMesh) {
+      playmatMesh = mesh(
+        scene,
+        new T.PlaneGeometry(WORLD_W, WORLD_H),
+        new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+        0,
+        0.01,
+        0,
+      )
+      playmatMesh.rotation.x = -pi / 2
+    } else {
+      playmatMesh.material.map?.dispose()
+      playmatMesh.material.map = tex
+      playmatMesh.material.needsUpdate = true
+      playmatMesh.visible = true
+    }
+  }
   function set(gameState, instant = false) {
     game = gameState
+    updatePlaymatGrid(gameState)
     const active = new Set()
     const targets = new Map()
     const place = (card, x, z, y, yaw = 0, scale = 1, tilt = 0) => {
@@ -610,6 +842,14 @@ export async function tabletop(canvas, events) {
   return {
     set,
     focus,
+    setPlaymatGrid: (enabled) => {
+      playmatEnabled = Boolean(enabled)
+      if (!playmatEnabled) {
+        if (playmatMesh) playmatMesh.visible = false
+      } else if (game) {
+        updatePlaymatGrid(game)
+      }
+    },
     picture: (card) => getMap(card).image,
     cycle: () => reset(mode + 1),
     reset,

@@ -7,6 +7,7 @@ import { Feed as WebFeed } from '../src/web/feed.js'
 import { WebStandaloneClient, resolveWebTransport } from '../src/web/client.js'
 import { createWebArtResolver } from '../src/web/art.js'
 import { createWebBridge } from '../src/web/bridge.js'
+import { parseCod, serializeCod, parseDeckText, serializeDeckText, deckCounts } from '../src/cod.js'
 
 const require = createRequire(import.meta.url)
 const nodeProto = require('../app/proto.cjs')
@@ -533,4 +534,49 @@ test('createWebBridge marks isWeb=true, disables secret storage, and persists pr
   assert.equal(rawStored.includes('should-never-be-stored'), false)
   assert.equal(saved.profiles.saved[0].username, 'Planeswalker')
   assert.equal(saved.profiles.saved[0].hasSecret, false)
+
+  const saveRes = await bridge.saveDeck('<cockatrice_deck version="1"></cockatrice_deck>', 'My Deck')
+  assert.equal(saveRes.ok, true)
+  assert.equal(saveRes.fileName, 'My Deck.cod')
+})
+
+test('cod parser/serializer round-trips .cod XML, entities, tags, sideboard, and text lists', () => {
+  const sampleXml = `<?xml version="1.0" encoding="UTF-8"?>
+<cockatrice_deck version="1">
+  <deckname>Atraxa &amp; Friends</deckname>
+  <bannerCard providerId="11111111-2222-3333-4444-555555555555">Atraxa, Praetors&apos; Voice</bannerCard>
+  <comments>Superfriends &lt;3</comments>
+  <tags><tag>Commander</tag><tag>EDH</tag></tags>
+  <zone name="main">
+    <card number="1" name="Sol Ring" uuid="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"/>
+    <card number="4" name="Forest"/>
+  </zone>
+  <zone name="side">
+    <card number="1" name="Atraxa, Praetors&apos; Voice" providerId="11111111-2222-3333-4444-555555555555"/>
+  </zone>
+</cockatrice_deck>`
+
+  const parsed = parseCod(sampleXml)
+  assert.equal(parsed.name, 'Atraxa & Friends')
+  assert.equal(parsed.comments, 'Superfriends <3')
+  assert.deepEqual(parsed.tags, ['Commander', 'EDH'])
+  assert.equal(parsed.main.length, 2)
+  assert.equal(parsed.side[0].name, "Atraxa, Praetors' Voice")
+  assert.equal(parsed.side[0].print, '11111111-2222-3333-4444-555555555555')
+  assert.deepEqual(deckCounts(parsed), { main: 5, side: 1, total: 6 })
+
+  const reparsed = parseCod(serializeCod(parsed))
+  assert.deepEqual(reparsed, parsed)
+  assert.throws(() => parseCod('<!DOCTYPE foo><cockatrice_deck></cockatrice_deck>'), /Unsupported XML/)
+
+  const fromText = parseDeckText(
+    `1x Sol Ring (C21) 263 *F*\n4 Lightning Bolt [M11]\n\nCommander\n1 Atraxa, Praetors' Voice\nSB: 2 Swords to Plowshares`,
+    'Test List',
+  )
+  assert.equal(fromText.main[0].name, 'Sol Ring')
+  assert.equal(fromText.main[1].count, 4)
+  assert.equal(fromText.side[0].name, "Atraxa, Praetors' Voice")
+  assert.equal(fromText.side[1].name, 'Swords to Plowshares')
+  assert.match(serializeDeckText(fromText), /1 Sol Ring/)
+  assert.match(serializeDeckText(fromText), /Sideboard/)
 })
