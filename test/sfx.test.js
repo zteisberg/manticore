@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createMenuMusic } from '../src/menu-music.js'
 import {
   AUDIO_STORAGE_KEY,
   CUE_BANK,
@@ -58,6 +59,7 @@ test('audio settings persist, sanitize out-of-range values, and fall back cleanl
   })
   assert.deepEqual(loadAudioSettings(storage), {
     enabled: false,
+    music: true,
     volume: 1,
     foley: false,
     alerts: true,
@@ -65,6 +67,75 @@ test('audio settings persist, sanitize out-of-range values, and fall back cleanl
   })
   const corrupt = mockStorage({ [AUDIO_STORAGE_KEY]: '{bad json' })
   assert.deepEqual(loadAudioSettings(corrupt), DEFAULT_AUDIO_SETTINGS)
+})
+
+test('menu mute survives reloads independently of effects and does not start the track muted', () => {
+  const storage = mockStorage()
+  const audio = createSfx({ storage })
+  audio.setSettings({ music: false })
+  audio.setSettings({ volume: 0.5 })
+
+  const reloaded = createSfx({ storage })
+  const states = []
+  const player = createMenuMusic({ play: () => assert.fail('unexpected playback') }, (s) => states.push(s))
+  player.sync(true, reloaded.getSettings())
+  assert.deepEqual(states, ['muted'])
+  assert.equal(player.retry(), false)
+  assert.equal(reloaded.getSettings().enabled, true)
+  reloaded.setSettings({ music: true, enabled: false })
+  assert.equal(loadAudioSettings(storage).music, true)
+  assert.equal(loadAudioSettings(storage).enabled, false)
+})
+
+test('menu music follows master volume and visibility without restarting on menu updates', () => {
+  const calls = []
+  const track = {
+    currentTime: 33,
+    async play() {
+      calls.push('play')
+    },
+    pause() {
+      calls.push('pause')
+    },
+  }
+  const player = createMenuMusic(track, () => {})
+  const settings = { music: true, volume: 1, enabled: false }
+  player.sync(true, settings)
+  const full = track.volume
+  assert.ok(full > 0 && full <= 1)
+  player.sync(true, { ...settings, volume: 0.5 })
+  assert.equal(track.volume, full / 2)
+  player.sync(false, settings)
+  player.sync(false, settings)
+  player.sync(true, settings)
+  player.sync(true, { ...settings, volume: 0 })
+  player.sync(true, settings)
+  player.sync(true, { ...settings, music: false })
+  assert.deepEqual(calls, ['play', 'pause', 'play', 'pause', 'play', 'pause'])
+  assert.equal(track.currentTime, 33)
+})
+
+test('blocked autoplay waits for a gesture and stale requests cannot override mute', async () => {
+  const states = []
+  const pending = []
+  const track = {
+    play: () => new Promise((resolve, reject) => pending.push(reject)),
+    pause() {},
+  }
+  const player = createMenuMusic(track, (state) => states.push(state))
+  player.sync(true, DEFAULT_AUDIO_SETTINGS)
+  pending[0](new DOMException('Gesture required', 'NotAllowedError'))
+  await Promise.resolve()
+  player.sync(true, DEFAULT_AUDIO_SETTINGS)
+  assert.equal(pending.length, 1)
+  assert.equal(states.at(-1), 'blocked')
+  assert.equal(player.retry(), true)
+  assert.equal(player.retry(), false)
+  player.sync(true, { ...DEFAULT_AUDIO_SETTINGS, music: false })
+  pending[1](new DOMException('Interrupted', 'AbortError'))
+  await Promise.resolve()
+  assert.deepEqual(states, ['on', 'blocked', 'on', 'muted'])
+  assert.equal(player.retry(), false)
 })
 
 test('every cue maps to existing MP3 assets on disk and plays cleanly', () => {

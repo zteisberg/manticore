@@ -6,6 +6,7 @@ export const AUDIO_STORAGE_KEY = 'manticore:audio'
 
 export const DEFAULT_AUDIO_SETTINGS = Object.freeze({
   enabled: true,
+  music: true,
   volume: 0.72,
   foley: true,
   alerts: true,
@@ -119,6 +120,7 @@ export function sanitizeAudioSettings(raw) {
   const vol = Number(src.volume)
   return {
     enabled: typeof src.enabled === 'boolean' ? src.enabled : DEFAULT_AUDIO_SETTINGS.enabled,
+    music: typeof src.music === 'boolean' ? src.music : DEFAULT_AUDIO_SETTINGS.music,
     volume: Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : DEFAULT_AUDIO_SETTINGS.volume,
     foley: typeof src.foley === 'boolean' ? src.foley : DEFAULT_AUDIO_SETTINGS.foley,
     alerts: typeof src.alerts === 'boolean' ? src.alerts : DEFAULT_AUDIO_SETTINGS.alerts,

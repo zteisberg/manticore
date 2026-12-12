@@ -53,6 +53,7 @@ import { layout, seatAt, accents, worldToGrid, dropZoneAt } from './layout.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
 import { animateMenuHair } from './menu-hair.js'
+import { createMenuMusic } from './menu-music.js'
 import { showCost } from './mana.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
@@ -411,6 +412,34 @@ function refreshGameChat() {
   }
   logEl.scrollTop = logEl.scrollHeight
 }
+const musicButton = el('menuMusic')
+const menuMusic = createMenuMusic(el('menuTrack'), (state) => {
+  const [label, shape] = {
+    on: ['Mute music', Volume2],
+    muted: ['Unmute music', VolumeX],
+    blocked: ['Play music', Play],
+  }[state]
+  const speaker = createElement(shape)
+  speaker.setAttribute('aria-hidden', 'true')
+  musicButton.replaceChildren(speaker, label)
+  musicButton.title = `${label} (M) · The Hollow Crown`
+  el('optMenuMusic').checked = state !== 'muted'
+})
+function syncMenuMusic() {
+  menuMusic.sync(inMenu && !document.hidden, sfx.getSettings())
+}
+function setMenuMusic(music) {
+  sfx.setSettings({ music })
+  syncMenuMusic()
+}
+musicButton.onclick = () => {
+  if (!menuMusic.retry()) setMenuMusic(!sfx.getSettings().music)
+}
+el('optMenuMusic').onchange = (e) => setMenuMusic(e.target.checked)
+document.addEventListener('visibilitychange', syncMenuMusic)
+window.addEventListener('click', (e) => {
+  if (!e.composedPath().includes(musicButton)) menuMusic.retry()
+})
 function syncAudioUi() {
   const cfg = sfx.getSettings()
   icon('sound', cfg.enabled ? Volume2 : VolumeX)
@@ -437,6 +466,7 @@ function updateMenu() {
   const s = lobby?.state()
   const connected = !!s?.connected
   el('mainMenu').hidden = !inMenu
+  syncMenuMusic()
   el('mainMenu').classList.toggle('dismissible', activeSession)
   el('hud').hidden = inMenu
   el('menuResume').hidden = !activeSession
@@ -1691,7 +1721,8 @@ window.onkeydown = (e) => {
   }
 
   if (inMenu) {
-    if (key === 'escape' && activeSession) {
+    if (key === 'm' && !e.repeat) musicButton.click()
+    else if (key === 'escape' && activeSession) {
       e.preventDefault()
       resumeGame()
     } else if (key === '?') el('help').click()
@@ -2207,6 +2238,7 @@ el('optSoundEnabled').onchange = () => {
 el('optSoundVolume').oninput = () => {
   const pct = Number(el('optSoundVolume').value) || 0
   sfx.setSettings({ volume: pct / 100 })
+  syncMenuMusic()
   el('optSoundVolumeVal').textContent = `${pct}%`
 }
 el('optSoundVolume').onchange = () => {

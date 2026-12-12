@@ -1800,6 +1800,26 @@ button.action {
 #mainMenu.dismissible {
   cursor: pointer;
 }
+#menuMusic {
+  position: absolute;
+  top: max(1.8rem, 4.5vh);
+  right: max(1.8rem, 3.4vw);
+  min-width: 10rem;
+  min-height: max(42px, 2.75rem);
+  padding: 0 1rem;
+  border: 1px solid #ebc581a6;
+  background: #06111be6;
+  box-shadow: 0 3px 14px #02081055;
+  font-size: 0.95rem;
+}
+#menuMusic svg {
+  color: var(--gold);
+}
+#menuMusic:hover,
+#menuMusic:focus-visible {
+  border-color: var(--gold);
+  background: #172d39;
+}
 .menu-card {
   width: 39vw;
   max-width: 47rem;
@@ -1960,6 +1980,11 @@ button.action {
     padding: 5vh 7vw;
     align-items: center;
   }
+  #menuMusic {
+    position: static;
+    align-self: flex-end;
+    flex: none;
+  }
   .menu-portrait {
     right: -18vw;
   }
@@ -1970,7 +1995,7 @@ button.action {
     background: #03101cbd;
   }
   .menu-card {
-    width: min(90vw, 32rem);
+    width: min(100%, 32rem);
     font-size: clamp(15px, 2.1vh, 22px);
   }
   .menu-card h1 {

@@ -21,6 +21,7 @@ for (const file of ['index.html', 'style.css']) fs.copyFileSync('src/' + file, '
 for (const name of ['board', 'portraits', 'atlas', 'seats', 'menu-portrait'])
   fs.copyFileSync('assets/' + name + '.webp', 'dist/' + name + '.webp')
 fs.cpSync('assets/sfx', 'dist/sfx', { recursive: true })
+fs.cpSync('assets/music', 'dist/music', { recursive: true })
 for (const [family, file] of [
   ['@fontsource/cinzel', 'cinzel-latin-600-normal'],
   ['@fontsource-variable/dm-sans', 'dm-sans-latin-wght-normal'],

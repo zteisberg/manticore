@@ -17,6 +17,8 @@
     <main id="mainMenu" aria-label="Main menu">
       <div class="menu-portrait" aria-hidden="true"></div>
       <div class="menu-motes" aria-hidden="true"></div>
+      <audio id="menuTrack" src="music/the-hollow-crown.mp3" preload="none" loop></audio>
+      <button type="button" id="menuMusic" aria-keyshortcuts="M">Mute music</button>
       <div class="menu-card">
         <div class="menu-crest">
           <svg
@@ -343,15 +345,22 @@
         <div class="setting-stack">
           <label class="setting-row">
             <span class="setting-copy">
+              <strong>Menu music</strong>
+              <span>Press M on the main menu to toggle The Hollow Crown.</span>
+            </span>
+            <input type="checkbox" id="optMenuMusic" class="toggle-switch" />
+          </label>
+          <label class="setting-row">
+            <span class="setting-copy">
               <strong>Sound effects</strong>
-              <span>Enable tabletop foley and turn alerts (shortcut: M).</span>
+              <span>Press M at the table to toggle sound effects and alerts.</span>
             </span>
             <input type="checkbox" id="optSoundEnabled" class="toggle-switch" />
           </label>
           <div class="setting-row setting-range-row">
             <span class="setting-copy">
               <strong>Master volume</strong>
-              <span>Adjust overall loudness across foley and alerts.</span>
+              <span>Adjust music, tabletop foley and alerts.</span>
             </span>
             <div class="range-wrap">
               <input

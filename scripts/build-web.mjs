@@ -47,6 +47,7 @@ export async function buildWeb(outDir = 'dist-web') {
     fs.copyFileSync('assets/' + name + '.webp', path.join(outDir, name + '.webp'))
   }
   fs.cpSync('assets/sfx', path.join(outDir, 'sfx'), { recursive: true })
+  fs.cpSync('assets/music', path.join(outDir, 'music'), { recursive: true })
   for (const [family, file] of [
     ['@fontsource/cinzel', 'cinzel-latin-600-normal'],
     ['@fontsource-variable/dm-sans', 'dm-sans-latin-wght-normal'],
