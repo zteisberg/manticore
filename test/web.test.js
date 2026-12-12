@@ -5,7 +5,7 @@ import * as webProto from '../src/web/proto.js'
 import * as webAuth from '../src/web/auth.js'
 import { Feed as WebFeed } from '../src/web/feed.js'
 import { WebStandaloneClient, resolveWebTransport } from '../src/web/client.js'
-import { createWebArtResolver } from '../src/web/art.js'
+import { createWebArtResolver, cockatriceTokenName } from '../src/web/art.js'
 import { createWebBridge } from '../src/web/bridge.js'
 import { parseCod, serializeCod, parseDeckText, serializeDeckText, deckCounts } from '../src/cod.js'
 import { formatRelatedLabel } from '../src/menus.js'
@@ -400,7 +400,7 @@ test('web art resolver fetches blob URLs, batches Scryfall cardMeta, and searche
 
   const tokens = await art.searchTokens('eldrazi', 20)
   assert.equal(
-    tokens.some((t) => t.name === 'Eldrazi Scion'),
+    tokens.some((t) => t.name === 'Eldrazi Scion Token'),
     true,
   )
 })
@@ -768,7 +768,7 @@ test('web art resolver resolves Scryfall all_parts tokens, DFC transforms, and b
 
   const gor = await art.relatedCards('Gor Muldrak, Amphinologist')
   assert.equal(gor.length, 1)
-  assert.equal(gor[0].name, 'Salamander Warrior')
+  assert.equal(gor[0].name, 'Salamander Warrior Token')
   assert.equal(gor[0].pt, '4/3')
   assert.equal(gor[0].colors, 'u')
   assert.equal(gor[0].providerId, '4c0a6832-677f-4226-bd8d-f93eeeffd02d')
@@ -826,5 +826,20 @@ test('formatRelatedLabel formats token, count, attach, emblem, and transform con
   assert.equal(
     formatRelatedLabel({ name: 'Insectile Aberration', attach: 'transform' }),
     'Transform into Insectile Aberration',
+  )
+})
+
+test('cockatriceTokenName matches Cockatrice tokens.xml naming rule for subtype vs named tokens', () => {
+  assert.equal(
+    cockatriceTokenName('Salamander Warrior', 'Token Creature — Salamander Warrior'),
+    'Salamander Warrior Token',
+  )
+  assert.equal(cockatriceTokenName('Treasure', 'Token Artifact — Treasure'), 'Treasure Token')
+  assert.equal(cockatriceTokenName('Boo', 'Token Legendary Creature — Hamster'), 'Boo')
+  assert.equal(cockatriceTokenName('Blue Horror', 'Token Creature — Demon Horror'), 'Blue Horror')
+  assert.equal(cockatriceTokenName('Copy', 'Token'), 'Copy')
+  assert.equal(
+    cockatriceTokenName("Elspeth, Sun's Champion Emblem", 'Emblem — Elspeth'),
+    "Elspeth, Sun's Champion Emblem",
   )
 })

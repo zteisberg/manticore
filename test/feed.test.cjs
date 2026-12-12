@@ -374,20 +374,22 @@ test('Cache.relatedCards parses XML related/reverse-related tokens, counts, atta
     assert.equal(delver[0].name, 'Insectile Aberration')
     assert.equal(delver[0].persistent, true)
 
-    // Trailing-space disambiguation keeps distinct Angel tokens separate
+    // Trailing-space disambiguation keeps distinct Angel tokens separate and preserves wireName
     const haunted = await cache.relatedCards('Haunted Angel')
     const entreat = await cache.relatedCards('Entreat the Angels')
     assert.equal(haunted[0].pt, '3/3')
     assert.equal(haunted[0].colors, 'b')
+    assert.equal(haunted[0].wireName, 'Angel Token ')
     assert.equal(entreat[0].pt, '4/4')
     assert.equal(entreat[0].colors, 'w')
+    assert.equal(entreat[0].wireName, 'Angel Token  ')
     assert.equal(entreat[0].count, 2)
     assert.equal(scryfallCalls, 0)
 
-    // Scryfall fallback for cards not in local XML
+    // Scryfall fallback for cards not in local XML appends " Token" to subtype-named tokens
     const fallback = await cache.relatedCards('Mystery Token Maker')
     assert.equal(fallback.length, 1)
-    assert.equal(fallback[0].name, 'Drake')
+    assert.equal(fallback[0].name, 'Drake Token')
     assert.equal(fallback[0].pt, '2/2')
     assert.equal(fallback[0].colors, 'u')
     assert.equal(scryfallCalls, 2)

@@ -1068,9 +1068,10 @@ export class WebStandaloneClient {
   }
 
   createToken(gameId, opts = {}) {
+    const wire = typeof opts.wireName === 'string' && opts.wireName.trim() ? opts.wireName : ''
     const payload = {
       zone: String(opts.zone || 'table'),
-      card_name: String(opts.name || 'Token').trim() || 'Token',
+      card_name: wire || String(opts.name || 'Token').trim() || 'Token',
       color: String(opts.color || ''),
       pt: String(opts.pt || ''),
       annotation: String(opts.annotation || ''),

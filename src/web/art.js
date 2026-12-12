@@ -28,143 +28,158 @@ const MAIN_TYPES = [
   'Battle',
 ]
 
-// Common MTG tokens with verified Scryfall UUIDs so the Create Token picker works offline/instantly.
+// Cockatrice's tokens.xml appends " Token" whenever a token's name equals its subtype line (after "—").
+// Named tokens (e.g. "Boo", "Blue Horror"), emblems, and "Copy" keep their exact name.
+export function cockatriceTokenName(name, typeLine = '') {
+  const clean = String(name || '').trim()
+  if (!clean) return ''
+  if (/\s+token$/i.test(clean) || /\(token\)$/i.test(clean) || /\bemblem\b/i.test(clean)) return clean
+  const tl = String(typeLine || '').trim()
+  if (!/^token\b/i.test(tl)) return clean
+  const dashIdx = tl.indexOf('—')
+  if (dashIdx < 0) return clean
+  const subtypes = tl.slice(dashIdx + 1).trim()
+  if (subtypes && subtypes.toLowerCase() === clean.toLowerCase()) return `${clean} Token`
+  return clean
+}
+
+// Common MTG tokens with verified Scryfall UUIDs and Cockatrice tokens.xml names.
 export const STAPLE_TOKENS = [
   {
-    name: 'Treasure',
+    name: 'Treasure Token',
     pt: '',
     color: 'C',
     type: 'Token Artifact — Treasure',
     providerId: 'a3a684b7-27e0-4d9e-a064-9e03c6e50c89',
   },
   {
-    name: 'Food',
+    name: 'Food Token',
     pt: '',
     color: 'C',
     type: 'Token Artifact — Food',
     providerId: 'bf36408d-ed85-497f-8e68-d3a922c388a0',
   },
   {
-    name: 'Clue',
+    name: 'Clue Token',
     pt: '',
     color: 'C',
     type: 'Token Artifact — Clue',
     providerId: '637c132d-4c88-4643-9566-1d829f15a9a7',
   },
   {
-    name: 'Blood',
+    name: 'Blood Token',
     pt: '',
     color: 'C',
     type: 'Token Artifact — Blood',
     providerId: '4e6879c3-8f30-4272-b1a3-253297a0d2f0',
   },
   {
-    name: 'Map',
+    name: 'Map Token',
     pt: '',
     color: 'C',
     type: 'Token Artifact — Map',
     providerId: '4b590892-123e-4df8-b55c-86d78a6a1ef9',
   },
   {
-    name: 'Powerstone',
+    name: 'Powerstone Token',
     pt: '',
     color: 'C',
     type: 'Token Artifact — Powerstone',
     providerId: 'd45fe4b6-aeaf-4f84-b660-c7b482ed8512',
   },
   {
-    name: 'Soldier',
+    name: 'Soldier Token',
     pt: '1/1',
     color: 'W',
     type: 'Token Creature — Soldier',
     providerId: 'f49e8a87-2494-4d30-a316-0f45f97e6e68',
   },
   {
-    name: 'Spirit',
+    name: 'Spirit Token',
     pt: '1/1',
     color: 'W',
     type: 'Token Creature — Spirit',
     providerId: 'b74540cb-7e39-4737-a870-e185b0c01552',
   },
   {
-    name: 'Angel',
+    name: 'Angel Token',
     pt: '4/4',
     color: 'W',
     type: 'Token Creature — Angel',
     providerId: 'c3658a47-46c0-4a1a-b2d1-6f3c07d25f34',
   },
   {
-    name: 'Goblin',
+    name: 'Goblin Token',
     pt: '1/1',
     color: 'R',
     type: 'Token Creature — Goblin',
     providerId: 'd5659348-8499-4134-8d1d-8d8a22f30f9e',
   },
   {
-    name: 'Zombie',
+    name: 'Zombie Token',
     pt: '2/2',
     color: 'B',
     type: 'Token Creature — Zombie',
     providerId: '4c878868-971b-4449-9072-7325bc499807',
   },
   {
-    name: 'Vampire',
+    name: 'Vampire Token',
     pt: '1/1',
     color: 'B',
     type: 'Token Creature — Vampire',
     providerId: '078c9684-9b7a-498c-823a-0b29b4158b1f',
   },
   {
-    name: 'Saproling',
+    name: 'Saproling Token',
     pt: '1/1',
     color: 'G',
     type: 'Token Creature — Saproling',
     providerId: 'c8f59326-858e-43e1-93e4-9859e0138632',
   },
   {
-    name: 'Elf Warrior',
+    name: 'Elf Warrior Token',
     pt: '1/1',
     color: 'G',
     type: 'Token Creature — Elf Warrior',
     providerId: 'e81f47c7-a6a4-4f6b-a3b5-b5a25b789c71',
   },
   {
-    name: 'Beast',
+    name: 'Beast Token',
     pt: '3/3',
     color: 'G',
     type: 'Token Creature — Beast',
     providerId: 'f4f32056-1636-46d2-bd3a-09a09f6c39c4',
   },
   {
-    name: 'Squirrel',
+    name: 'Squirrel Token',
     pt: '1/1',
     color: 'G',
     type: 'Token Creature — Squirrel',
     providerId: '2c60448f-378a-4e28-b983-f5760072009e',
   },
   {
-    name: 'Thopter',
+    name: 'Thopter Token',
     pt: '1/1',
     color: 'C',
     type: 'Token Artifact Creature — Thopter',
     providerId: '29a77e16-1d82-47d6-898b-d8b2f81b391a',
   },
   {
-    name: 'Construct',
+    name: 'Construct Token',
     pt: '1/1',
     color: 'C',
     type: 'Token Artifact Creature — Construct',
     providerId: '74f82d88-3f24-403e-bb80-08e447551ef9',
   },
   {
-    name: 'Bird',
+    name: 'Bird Token',
     pt: '1/1',
     color: 'U',
     type: 'Token Creature — Bird',
     providerId: '9524831a-846d-40f6-a72f-10c2155a95d1',
   },
   {
-    name: 'Dragon',
+    name: 'Dragon Token',
     pt: '5/5',
     color: 'R',
     type: 'Token Creature — Dragon',
@@ -478,7 +493,12 @@ export function createWebArtResolver(options = {}) {
   const tokenSearchCache = new Map()
   const cardSearchCache = new Map()
   const printsCache = new Map()
-  const stapleByName = new Map(STAPLE_TOKENS.map((t) => [t.name.toLowerCase(), t]))
+  const stapleByName = new Map()
+  for (const t of STAPLE_TOKENS) {
+    const low = t.name.toLowerCase()
+    stapleByName.set(low, t)
+    if (low.endsWith(' token')) stapleByName.set(low.slice(0, -6).trim(), t)
+  }
 
   const cdnQueue = createQueue(CDN_CONCURRENT, cdnGapMs)
   const apiQueue = createQueue(API_CONCURRENT, apiGapMs)
@@ -898,11 +918,12 @@ export function createWebArtResolver(options = {}) {
                   : Array.isArray(face.colors)
                     ? face.colors.join('')
                     : ''
+                const type = c.type_line || face.type_line || 'Token'
                 return {
-                  name: c.name || 'Token',
+                  name: cockatriceTokenName(c.name || 'Token', type),
                   pt,
                   color: colors || 'C',
-                  type: c.type_line || face.type_line || 'Token',
+                  type,
                   providerId: c.id || '',
                 }
               })
@@ -1280,8 +1301,9 @@ export function createWebArtResolver(options = {}) {
       for (const p of parts) {
         const detail = partDetailCache.get(p.id)
         const type = detail?.type || p.type || 'Token'
+        const rawName = detail?.name || p.name
         items.push({
-          name: detail?.name || p.name,
+          name: cockatriceTokenName(rawName, type),
           pt: detail?.pt || '',
           colors: detail?.colors || '',
           type,

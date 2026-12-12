@@ -70,6 +70,19 @@ function stripTokenSuffix(lower) {
   return lower.endsWith(' token') ? lower.slice(0, -6).trim() : lower
 }
 
+function cockatriceTokenName(name, typeLine = '') {
+  const clean = String(name || '').trim()
+  if (!clean) return ''
+  if (/\s+token$/i.test(clean) || /\(token\)$/i.test(clean) || /\bemblem\b/i.test(clean)) return clean
+  const tl = String(typeLine || '').trim()
+  if (!/^token\b/i.test(tl)) return clean
+  const dashIdx = tl.indexOf('—')
+  if (dashIdx < 0) return clean
+  const subtypes = tl.slice(dashIdx + 1).trim()
+  if (subtypes && subtypes.toLowerCase() === clean.toLowerCase()) return `${clean} Token`
+  return clean
+}
+
 function scryfallImageUrl(uuid, side = 'front') {
   const id = String(uuid || '').toLowerCase()
   if (!UUID_RE.test(id)) return null
@@ -240,6 +253,7 @@ class Cache {
 
         const cardInfo = {
           name,
+          wireName: unescapedRaw,
           pt,
           colors,
           type: type || maintype || (isToken ? 'Token' : ''),
@@ -300,6 +314,7 @@ class Cache {
       if (list.some((x) => x._sig === sig)) return
       list.push({
         name: info.name,
+        ...(info.wireName && info.wireName !== info.name ? { wireName: info.wireName } : {}),
         pt: info.pt || '',
         colors: info.colors || '',
         type: info.type || '',
@@ -987,8 +1002,9 @@ class Cache {
               ? face.colors.join('').toLowerCase()
               : ''
           const type = full?.type_line || p.type_line || 'Token'
+          const rawName = full?.name || p.name
           items.push({
-            name: full?.name || p.name,
+            name: cockatriceTokenName(rawName, type),
             pt,
             colors,
             type,

@@ -456,6 +456,7 @@ export function createMenus({
       for (let i = 0; i < count; i++) {
         const res = await window.trice.game.createToken(game.gameId, {
           name: rel.name,
+          wireName: rel.wireName || '',
           pt: rel.pt || '',
           color: tokenColorCode(rel.colors),
           providerId: rel.providerId || '',

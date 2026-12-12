@@ -11,6 +11,14 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Match Cockatrice `tokens.xml` Token Naming for Cross-Client Art
+
+- **Root cause:** Cockatrice looks up token artwork in `tokens.xml` by `card_name` first (where subtype-named tokens end in `" Token"`, e.g. `Salamander Warrior Token`, `Treasure Token`, while named tokens like `Boo` and emblems omit it). Scryfall omits `" Token"`, causing Cockatrice desktop players to see blank colored rectangles for tokens spawned from Manticore Web or Scryfall fallback.
+- **Fix (`src/web/art.js`, `app/cache.cjs`, `src/menus.js`, `app/client.cjs`, `src/web/client.js`):**
+  - Added `cockatriceTokenName(name, typeLine)` matching the exact `tokens.xml` rule (`" Token"` appended when `typeLine` starts with `Token` and `name` equals the subtype line after `—`), applied to Scryfall `relatedCards`, `searchTokens`, and `STAPLE_TOKENS` (while aliasing stripped names in `stapleByName`).
+  - Preserved exact raw XML `wireName` (including trailing-space disambiguators in `tokens.xml`) when creating related tokens on Electron desktop.
+- **Verified:** `npm test` (42/42 passing), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`) on the `8a19bd5` baseline at `0.5.0`.
+
 ### 2026-12-12 — Main menu background motion
 
 - Added a slow zoom, shifting forest light, drifting gold specks, and reflections on the crown and earring. The menu controls and frame stay still. CSS pauses the effects behind dialogs and honors reduced motion.
