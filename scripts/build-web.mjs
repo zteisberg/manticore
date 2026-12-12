@@ -10,6 +10,7 @@ const WEB_CSP = [
   "script-src 'self'",
   "img-src 'self' data: blob: https://cards.scryfall.io",
   "font-src 'self'",
+  "media-src 'self'",
   "connect-src 'self' wss: ws: https://cards.scryfall.io https://api.scryfall.com",
 ].join('; ')
 
@@ -45,6 +46,7 @@ export async function buildWeb(outDir = 'dist-web') {
   for (const name of ['board', 'portraits', 'atlas', 'seats', 'menu-portrait']) {
     fs.copyFileSync('assets/' + name + '.webp', path.join(outDir, name + '.webp'))
   }
+  fs.cpSync('assets/sfx', path.join(outDir, 'sfx'), { recursive: true })
   for (const [family, file] of [
     ['@fontsource/cinzel', 'cinzel-latin-600-normal'],
     ['@fontsource-variable/dm-sans', 'dm-sans-latin-wght-normal'],

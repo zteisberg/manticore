@@ -1,7 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import {
   AUDIO_STORAGE_KEY,
+  CUE_BANK,
   DEFAULT_AUDIO_SETTINGS,
   SOUND_CATEGORY,
   createSfx,
@@ -19,59 +22,28 @@ function mockStorage(initial = {}) {
   }
 }
 
-function mockAudioContext() {
-  const events = []
-  const param = (name) => ({
-    value: 0,
-    setValueAtTime(v, t) {
-      assert.ok(Number.isFinite(v) && Number.isFinite(t), `${name}.setValueAtTime finite`)
-    },
-    linearRampToValueAtTime(v, t) {
-      assert.ok(Number.isFinite(v) && Number.isFinite(t), `${name}.linearRamp finite`)
-    },
-    exponentialRampToValueAtTime(v, t) {
-      assert.ok(Number.isFinite(v) && v > 0 && Number.isFinite(t), `${name}.expRamp positive`)
-    },
-  })
-  const node = (kind) => ({
-    kind,
-    connect() {
-      return this
-    },
-    start(...args) {
-      events.push({ kind, op: 'start', args })
-    },
-    stop(...args) {
-      events.push({ kind, op: 'stop', args })
-    },
-    frequency: param('freq'),
-    Q: param('Q'),
-    gain: param('gain'),
-    threshold: param('threshold'),
-    knee: param('knee'),
-    ratio: param('ratio'),
-    attack: param('attack'),
-    release: param('release'),
-    type: 'sine',
-    buffer: null,
-  })
-  return {
-    state: 'running',
-    sampleRate: 44100,
-    currentTime: 1.0,
-    destination: { kind: 'destination' },
-    events,
-    createGain: () => node('gain'),
-    createOscillator: () => node('osc'),
-    createBiquadFilter: () => node('filter'),
-    createDynamicsCompressor: () => node('comp'),
-    createBufferSource: () => node('bufsrc'),
-    createBuffer: (_ch, len, sr) => {
-      const arr = new Float32Array(len)
-      return { duration: len / sr, getChannelData: () => arr }
-    },
-    resume: async () => {},
+function mockAudioPool() {
+  const played = []
+  const created = []
+  const createAudio = (src) => {
+    const inst = {
+      src,
+      paused: true,
+      ended: false,
+      volume: 1,
+      playbackRate: 1,
+      preservesPitch: true,
+      currentTime: 0,
+      load() {},
+      play() {
+        played.push({ src, volume: this.volume, playbackRate: this.playbackRate })
+        return Promise.resolve()
+      },
+    }
+    created.push(inst)
+    return inst
   }
+  return { played, created, createAudio }
 }
 
 test('audio settings persist, sanitize out-of-range values, and fall back cleanly', () => {
@@ -95,20 +67,38 @@ test('audio settings persist, sanitize out-of-range values, and fall back cleanl
   assert.deepEqual(loadAudioSettings(corrupt), DEFAULT_AUDIO_SETTINGS)
 })
 
-test('every cue synthesizes cleanly without invalid Web Audio parameters', () => {
-  const ctx = mockAudioContext()
+test('every cue maps to existing MP3 assets on disk and plays cleanly', () => {
+  const pool = mockAudioPool()
+  const scheduled = []
   let clock = 1000
   const sfx = createSfx({
     storage: mockStorage(),
-    createContext: () => ctx,
+    createAudio: pool.createAudio,
+    schedule: (fn, ms) => scheduled.push({ fn, ms }),
     now: () => (clock += 1000),
   })
+
   for (const cue of Object.keys(SOUND_CATEGORY)) {
-    const before = ctx.events.length
+    const spec = CUE_BANK[cue]
+    assert.ok(spec && spec.files.length > 0, `CUE_BANK missing files for ${cue}`)
+    for (const rel of spec.files) {
+      const full = path.resolve('assets', rel)
+      assert.ok(fs.existsSync(full), `missing audio file: ${full}`)
+      assert.ok(fs.statSync(full).size > 200, `audio file too small: ${full}`)
+    }
+    const before = pool.played.length
     const ok = sfx.play(cue, { count: 3, delta: -1 })
     assert.equal(ok, true, `expected ${cue} to play`)
-    assert.ok(ctx.events.length > before, `expected ${cue} to schedule audio nodes`)
+    assert.ok(pool.played.length > before, `expected ${cue} to trigger audio playback`)
   }
+  // Multi-card draw/play staggered follow-up hits
+  assert.ok(scheduled.length >= 4, 'expected staggered follow-up hits for draw/play count=3')
+  for (const item of scheduled) item.fn()
+  for (const hit of pool.played) {
+    assert.ok(hit.volume > 0 && hit.volume <= 1, `volume in bounds: ${hit.volume}`)
+    assert.ok(hit.playbackRate >= 0.7 && hit.playbackRate <= 1.35, `rate in bounds: ${hit.playbackRate}`)
+  }
+
   assert.equal(zoneCue('table'), 'play')
   assert.equal(zoneCue('grave'), 'grave')
   assert.equal(zoneCue('rfg'), 'exile')
@@ -116,12 +106,12 @@ test('every cue synthesizes cleanly without invalid Web Audio parameters', () =>
 })
 
 test('gating respects mute, categories, volume=0, and alwaysMyTurn override', () => {
-  const ctx = mockAudioContext()
+  const pool = mockAudioPool()
   const storage = mockStorage()
   let clock = 1000
   const sfx = createSfx({
     storage,
-    createContext: () => ctx,
+    createAudio: pool.createAudio,
     now: () => (clock += 1000),
   })
 
@@ -146,11 +136,12 @@ test('gating respects mute, categories, volume=0, and alwaysMyTurn override', ()
 })
 
 test('local echo suppression deduplicates own server echoes while allowing opponent cues', () => {
-  const ctx = mockAudioContext()
+  const pool = mockAudioPool()
   let clock = 1000
   const sfx = createSfx({
     storage: mockStorage(),
-    createContext: () => ctx,
+    createAudio: pool.createAudio,
+    schedule: () => {},
     now: () => clock,
   })
 

@@ -1,5 +1,6 @@
-// Procedural Web Audio tabletop foley & match alert engine for Manticore.
-// Zero external dependencies and zero network/media-src requirements.
+// Sample-based tabletop foley & match alert engine for Manticore.
+// Plays curated CC0 recorded clips from `sfx/*.mp3` via pooled HTMLAudioElement
+// instances so it works identically on Electron `file://` and static web builds.
 
 export const AUDIO_STORAGE_KEY = 'manticore:audio'
 
@@ -42,6 +43,38 @@ export const SOUND_CATEGORY = Object.freeze({
   leave: 'alerts',
 })
 
+// Each cue maps to one or more recorded MP3 variations + balanced relative gain
+export const CUE_BANK = Object.freeze({
+  draw: { files: ['sfx/draw-1.mp3', 'sfx/draw-2.mp3', 'sfx/draw-3.mp3'], gain: 0.85, pitch: 0.04 },
+  play: { files: ['sfx/play-1.mp3', 'sfx/play-2.mp3', 'sfx/play-3.mp3'], gain: 0.92, pitch: 0.04 },
+  tap: { files: ['sfx/tap-1.mp3', 'sfx/tap-2.mp3'], gain: 0.72, pitch: 0.04 },
+  untap: { files: ['sfx/untap-1.mp3', 'sfx/untap-2.mp3'], gain: 0.72, pitch: 0.04 },
+  untapAll: { files: ['sfx/untap-all.mp3'], gain: 0.85, pitch: 0.03 },
+  shuffle: { files: ['sfx/shuffle.mp3'], gain: 0.9, pitch: 0.03 },
+  grave: { files: ['sfx/grave.mp3'], gain: 0.82, pitch: 0.04 },
+  exile: { files: ['sfx/exile.mp3'], gain: 0.72, pitch: 0.02 },
+  tuck: { files: ['sfx/tuck-1.mp3', 'sfx/tuck-2.mp3'], gain: 0.75, pitch: 0.04 },
+  flip: { files: ['sfx/flip-1.mp3', 'sfx/flip-2.mp3'], gain: 0.82, pitch: 0.04 },
+  token: { files: ['sfx/token-1.mp3', 'sfx/token-2.mp3'], gain: 0.82, pitch: 0.04 },
+  counter: { files: ['sfx/counter-1.mp3', 'sfx/counter-2.mp3'], gain: 0.75, pitch: 0.05 },
+  arrow: { files: ['sfx/arrow.mp3'], gain: 0.65, pitch: 0.04 },
+  arrowClear: { files: ['sfx/arrow-clear.mp3'], gain: 0.6, pitch: 0.04 },
+  dice: { files: ['sfx/dice-1.mp3', 'sfx/dice-2.mp3', 'sfx/dice-3.mp3'], gain: 0.95, pitch: 0.04 },
+  coin: { files: ['sfx/coin.mp3'], gain: 0.82, pitch: 0.03 },
+  lifeDown: { files: ['sfx/life-down.mp3'], gain: 0.78, pitch: 0.03 },
+  lifeUp: { files: ['sfx/life-up.mp3'], gain: 0.74, pitch: 0.03 },
+  myTurn: { files: ['sfx/my-turn.mp3'], gain: 0.88, pitch: 0 },
+  turn: { files: ['sfx/turn.mp3'], gain: 0.65, pitch: 0 },
+  phase: { files: ['sfx/phase.mp3'], gain: 0.55, pitch: 0.02 },
+  combat: { files: ['sfx/combat.mp3'], gain: 0.8, pitch: 0.03 },
+  chat: { files: ['sfx/chat.mp3'], gain: 0.72, pitch: 0 },
+  gameStart: { files: ['sfx/game-start.mp3'], gain: 0.86, pitch: 0 },
+  join: { files: ['sfx/join.mp3'], gain: 0.68, pitch: 0 },
+  leave: { files: ['sfx/leave.mp3'], gain: 0.68, pitch: 0 },
+})
+
+const PRELOAD_CUES = ['play', 'draw', 'tap', 'untap', 'phase', 'myTurn', 'shuffle', 'dice']
+
 const COOLDOWN_MS = {
   draw: 45,
   play: 45,
@@ -72,6 +105,7 @@ const COOLDOWN_MS = {
 }
 
 const LOCAL_ECHO_WINDOW_MS = 650
+const MAX_VOICES_PER_FILE = 3
 
 export function zoneCue(targetZone) {
   if (targetZone === 'table') return 'play'
@@ -304,541 +338,93 @@ export function deriveMatchCues(prev, next, freshLog = []) {
   return cues
 }
 
-function jitter(base, amount = 0.06) {
+function jitter(base, amount = 0.04) {
+  if (!amount) return base
   return base * (1 + (Math.random() * 2 - 1) * amount)
-}
-
-function makeNoiseBuffer(ctx, pink = false, seconds = 1.2) {
-  const length = Math.max(1, Math.floor(ctx.sampleRate * seconds))
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate)
-  const data = buffer.getChannelData(0)
-  if (!pink) {
-    for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1
-    return buffer
-  }
-  // Voss-McCartney / Paul Kellet pink noise approximation for warmer felt/wood textures
-  let b0 = 0,
-    b1 = 0,
-    b2 = 0,
-    b3 = 0,
-    b4 = 0,
-    b5 = 0,
-    b6 = 0
-  for (let i = 0; i < length; i++) {
-    const white = Math.random() * 2 - 1
-    b0 = 0.99886 * b0 + white * 0.0555179
-    b1 = 0.99332 * b1 + white * 0.0750759
-    b2 = 0.969 * b2 + white * 0.153852
-    b3 = 0.8665 * b3 + white * 0.3104856
-    b4 = 0.55 * b4 + white * 0.5329522
-    b5 = -0.7616 * b5 - white * 0.016898
-    data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11
-    b6 = white * 0.115926
-  }
-  return buffer
 }
 
 export function createSfx({
   storage = typeof localStorage !== 'undefined' ? localStorage : null,
-  createContext = () => {
-    const Ctor = typeof AudioContext !== 'undefined' ? AudioContext : globalThis.webkitAudioContext
-    return Ctor ? new Ctor() : null
+  createAudio = (src) => {
+    if (typeof Audio === 'undefined') return null
+    const el = new Audio(src)
+    el.preload = 'auto'
+    return el
   },
+  schedule = (fn, ms) => setTimeout(fn, ms),
   now = () => Date.now(),
 } = {}) {
   let settings = loadAudioSettings(storage)
-  let ctx = null
-  let master = null
-  let whiteBuf = null
-  let pinkBuf = null
+  let preloaded = false
+  const pools = new Map()
+  const lastFileIndex = new Map()
   const lastPlayed = new Map()
   const recentLocal = new Map()
 
-  function ensureContext() {
-    if (!ctx) {
-      ctx = createContext()
-      if (!ctx) return null
-      master = ctx.createGain()
-      master.gain.value = settings.volume
-      if (typeof ctx.createDynamicsCompressor === 'function') {
-        const comp = ctx.createDynamicsCompressor()
-        comp.threshold.value = -16
-        comp.knee.value = 18
-        comp.ratio.value = 4
-        comp.attack.value = 0.004
-        comp.release.value = 0.12
-        master.connect(comp)
-        comp.connect(ctx.destination)
+  function getVoice(src) {
+    let pool = pools.get(src)
+    if (!pool) {
+      pool = []
+      pools.set(src, pool)
+    }
+    let voice = pool.find((a) => a.paused || a.ended)
+    if (!voice) {
+      if (pool.length < MAX_VOICES_PER_FILE) {
+        voice = createAudio(src)
+        if (!voice) return null
+        pool.push(voice)
       } else {
-        master.connect(ctx.destination)
-      }
-      if (typeof ctx.createBuffer === 'function') {
-        whiteBuf = makeNoiseBuffer(ctx, false, 1.2)
-        pinkBuf = makeNoiseBuffer(ctx, true, 1.2)
+        voice = pool.shift()
+        pool.push(voice)
       }
     }
-    if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-      ctx.resume().catch(() => {})
-    }
-    return ctx
+    return voice
   }
 
-  function noiseBurst(
-    t,
-    {
-      pink = false,
-      dur = 0.06,
-      gain = 0.14,
-      freq = 1800,
-      endFreq,
-      q = 1.6,
-      type = 'bandpass',
-      attack = 0.004,
-    },
-  ) {
-    if (!ctx || !master) return
-    const buf = pink ? pinkBuf : whiteBuf
-    if (!buf) return
-    const src = ctx.createBufferSource()
-    src.buffer = buf
-    const offset = Math.random() * Math.max(0.05, buf.duration - dur - 0.05)
-    const filter = ctx.createBiquadFilter()
-    filter.type = type
-    filter.Q.value = q
-    filter.frequency.setValueAtTime(Math.max(40, freq), t)
-    if (endFreq != null) {
-      filter.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t + dur)
-    }
-    const env = ctx.createGain()
-    env.gain.setValueAtTime(0.0001, t)
-    env.gain.linearRampToValueAtTime(gain, t + attack)
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-    src.connect(filter)
-    filter.connect(env)
-    env.connect(master)
-    src.start(t, offset, dur + 0.02)
+  function pickFile(name, files) {
+    if (files.length <= 1) return files[0]
+    const prev = lastFileIndex.get(name) ?? -1
+    let idx = Math.floor(Math.random() * files.length)
+    if (idx === prev) idx = (idx + 1) % files.length
+    lastFileIndex.set(name, idx)
+    return files[idx]
   }
 
-  function tone(
-    t,
-    { type = 'sine', freq = 330, endFreq, dur = 0.14, gain = 0.08, attack = 0.006, filterFreq },
-  ) {
-    if (!ctx || !master) return
-    const osc = ctx.createOscillator()
-    osc.type = type
-    osc.frequency.setValueAtTime(Math.max(24, freq), t)
-    if (endFreq != null) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), t + dur)
-    }
-    const env = ctx.createGain()
-    env.gain.setValueAtTime(0.0001, t)
-    env.gain.linearRampToValueAtTime(gain, t + attack)
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur)
-    if (filterFreq) {
-      const filt = ctx.createBiquadFilter()
-      filt.type = 'lowpass'
-      filt.frequency.setValueAtTime(filterFreq, t)
-      osc.connect(filt)
-      filt.connect(env)
-    } else {
-      osc.connect(env)
-    }
-    env.connect(master)
-    osc.start(t)
-    osc.stop(t + dur + 0.03)
-  }
-
-  function brassBell(t, hz, { dur = 0.42, gain = 0.065 } = {}) {
-    // Warm Astrolabe bronze/brass partial stack
-    tone(t, { type: 'sine', freq: hz, dur, gain, attack: 0.012 })
-    tone(t, {
-      type: 'triangle',
-      freq: hz * 1.5,
-      dur: dur * 0.68,
-      gain: gain * 0.34,
-      attack: 0.01,
-      filterFreq: hz * 3.2,
-    })
-    tone(t, { type: 'sine', freq: hz * 2.005, dur: dur * 0.46, gain: gain * 0.22, attack: 0.008 })
+  function fireOne(name, spec, gainScale = 1, pitchBias = 1) {
+    const src = pickFile(name, spec.files)
+    const voice = getVoice(src)
+    if (!voice) return
+    const vol = Math.min(1, Math.max(0, settings.volume * (spec.gain ?? 0.85) * gainScale))
+    voice.volume = vol
+    const rate = Math.min(1.35, Math.max(0.7, jitter(pitchBias, spec.pitch ?? 0)))
+    try {
+      if ('preservesPitch' in voice) voice.preservesPitch = false
+      voice.playbackRate = rate
+      voice.currentTime = 0
+    } catch {}
+    try {
+      const p = voice.play()
+      if (p && typeof p.catch === 'function') p.catch(() => {})
+    } catch {}
   }
 
   function renderCue(name, opts = {}) {
-    if (!ensureContext()) return
-    const t = ctx.currentTime + 0.004
-    const count = Math.max(1, Math.min(5, Number(opts.count) || 1))
+    const spec = CUE_BANK[name]
+    if (!spec?.files?.length) return
+    const multi = name === 'draw' || name === 'play'
+    const count = multi ? Math.max(1, Math.min(name === 'draw' ? 5 : 4, Number(opts.count) || 1)) : 1
+    const pitchBias = name === 'counter' && (opts.delta ?? 1) < 0 ? 0.91 : 1
 
-    switch (name) {
-      case 'draw':
-        for (let i = 0; i < count; i++) {
-          const at = t + i * 0.052
-          const lift = 1 + i * 0.05
-          noiseBurst(at, {
-            dur: 0.068,
-            gain: 0.145 * (count > 1 ? 0.85 : 1),
-            freq: jitter(1650 * lift, 0.07),
-            endFreq: jitter(3400 * lift, 0.07),
-            q: 2.1,
-            attack: 0.008,
-          })
-          noiseBurst(at + 0.014, {
-            dur: 0.022,
-            gain: 0.075,
-            freq: jitter(4200, 0.08),
-            q: 1.4,
-            attack: 0.002,
-          })
-        }
-        break
-
-      case 'play':
-        for (let i = 0; i < Math.min(count, 4); i++) {
-          const at = t + i * 0.058
-          // Crisp sleeved-card snap + warm felt mat thump
-          noiseBurst(at, {
-            dur: 0.046,
-            gain: 0.15,
-            freq: jitter(1250, 0.08),
-            endFreq: jitter(620, 0.08),
-            q: 1.5,
-            attack: 0.002,
-          })
-          noiseBurst(at, {
-            pink: true,
-            dur: 0.065,
-            gain: 0.16,
-            freq: jitter(520, 0.07),
-            type: 'lowpass',
-            q: 0.8,
-            attack: 0.002,
-          })
-          tone(at, {
-            type: 'sine',
-            freq: jitter(158, 0.07),
-            endFreq: jitter(60, 0.06),
-            dur: 0.062,
-            gain: 0.13,
-            attack: 0.002,
-          })
-        }
-        break
-
-      case 'tap':
-        noiseBurst(t, {
-          dur: 0.054,
-          gain: 0.105,
-          freq: jitter(1950, 0.07),
-          endFreq: jitter(920, 0.07),
-          q: 2.0,
-          attack: 0.005,
-        })
-        tone(t + 0.006, {
-          type: 'triangle',
-          freq: jitter(285, 0.06),
-          endFreq: jitter(165, 0.06),
-          dur: 0.038,
-          gain: 0.055,
-          attack: 0.002,
-          filterFreq: 750,
-        })
-        break
-
-      case 'untap':
-        noiseBurst(t, {
-          dur: 0.048,
-          gain: 0.1,
-          freq: jitter(1150, 0.07),
-          endFreq: jitter(2550, 0.07),
-          q: 2.0,
-          attack: 0.004,
-        })
-        tone(t + 0.005, {
-          type: 'triangle',
-          freq: jitter(235, 0.06),
-          endFreq: jitter(375, 0.06),
-          dur: 0.034,
-          gain: 0.05,
-          attack: 0.002,
-          filterFreq: 950,
-        })
-        break
-
-      case 'untapAll':
-        for (let i = 0; i < 5; i++) {
-          const at = t + i * 0.034
-          const f = 1100 + i * 240
-          noiseBurst(at, {
-            dur: 0.044,
-            gain: 0.085 - i * 0.006,
-            freq: jitter(f, 0.05),
-            endFreq: jitter(f * 1.9, 0.05),
-            q: 2.1,
-            attack: 0.003,
-          })
-          tone(at + 0.004, {
-            type: 'triangle',
-            freq: 220 + i * 32,
-            endFreq: 330 + i * 44,
-            dur: 0.032,
-            gain: 0.032,
-            attack: 0.002,
-            filterFreq: 900,
-          })
-        }
-        break
-
-      case 'shuffle': {
-        // Riffle cascade + square-up deck pat
-        const flaps = 10
-        let cursor = t
-        for (let i = 0; i < flaps; i++) {
-          const progress = i / (flaps - 1)
-          const step = 0.029 - Math.sin(progress * Math.PI) * 0.013
-          noiseBurst(cursor, {
-            dur: 0.026,
-            gain: 0.085 + Math.sin(progress * Math.PI) * 0.055,
-            freq: jitter(2200 + progress * 900, 0.1),
-            endFreq: jitter(1450 + progress * 400, 0.1),
-            q: 2.4,
-            attack: 0.002,
-          })
-          cursor += step
-        }
-        // Soft square-up tap on table
-        const pat = cursor + 0.035
-        noiseBurst(pat, {
-          pink: true,
-          dur: 0.055,
-          gain: 0.14,
-          freq: 620,
-          type: 'lowpass',
-          q: 0.7,
-          attack: 0.002,
-        })
-        tone(pat, { type: 'sine', freq: 128, endFreq: 56, dur: 0.058, gain: 0.11, attack: 0.002 })
-        break
-      }
-
-      case 'grave':
-        noiseBurst(t, {
-          pink: true,
-          dur: 0.085,
-          gain: 0.16,
-          freq: jitter(740, 0.08),
-          endFreq: 260,
-          type: 'lowpass',
-          q: 0.9,
-          attack: 0.003,
-        })
-        tone(t, {
-          type: 'sine',
-          freq: jitter(116, 0.06),
-          endFreq: 48,
-          dur: 0.085,
-          gain: 0.12,
-          attack: 0.003,
-        })
-        break
-
-      case 'exile':
-        noiseBurst(t, {
-          dur: 0.19,
-          gain: 0.075,
-          freq: jitter(2800, 0.05),
-          endFreq: jitter(5400, 0.05),
-          q: 3.2,
-          attack: 0.02,
-        })
-        tone(t + 0.01, { type: 'sine', freq: jitter(880, 0.02), dur: 0.25, gain: 0.032, attack: 0.015 })
-        tone(t + 0.035, { type: 'sine', freq: jitter(1318.5, 0.02), dur: 0.24, gain: 0.024, attack: 0.018 })
-        break
-
-      case 'tuck':
-        noiseBurst(t, {
-          dur: 0.056,
-          gain: 0.105,
-          freq: jitter(2350, 0.08),
-          endFreq: jitter(1250, 0.08),
-          q: 2.0,
-          attack: 0.005,
-        })
-        break
-
-      case 'flip':
-        noiseBurst(t, {
-          dur: 0.032,
-          gain: 0.11,
-          freq: jitter(1750, 0.08),
-          endFreq: jitter(2750, 0.08),
-          q: 2.2,
-          attack: 0.003,
-        })
-        noiseBurst(t + 0.036, {
-          dur: 0.036,
-          gain: 0.12,
-          freq: jitter(2600, 0.08),
-          endFreq: jitter(1300, 0.08),
-          q: 1.8,
-          attack: 0.002,
-        })
-        break
-
-      case 'token':
-        // Warm wooden/ceramic token drop + subtle gold glint
-        tone(t, {
-          type: 'triangle',
-          freq: jitter(410, 0.06),
-          endFreq: jitter(195, 0.06),
-          dur: 0.048,
-          gain: 0.085,
-          attack: 0.002,
-          filterFreq: 1100,
-        })
-        noiseBurst(t, { pink: true, dur: 0.038, gain: 0.09, freq: 950, type: 'lowpass', attack: 0.002 })
-        tone(t + 0.012, { type: 'sine', freq: jitter(784, 0.03), dur: 0.13, gain: 0.03, attack: 0.005 })
-        break
-
-      case 'counter': {
-        const up = (opts.delta ?? 1) >= 0
-        const root = jitter(up ? 587 : 466, 0.04)
-        tone(t, { type: 'sine', freq: root, dur: 0.065, gain: 0.055, attack: 0.002 })
-        tone(t, { type: 'triangle', freq: root * 2, dur: 0.045, gain: 0.025, attack: 0.002 })
-        noiseBurst(t, { dur: 0.016, gain: 0.045, freq: up ? 3600 : 2600, q: 2.5, attack: 0.001 })
-        break
-      }
-
-      case 'arrow':
-        noiseBurst(t, {
-          dur: 0.068,
-          gain: 0.075,
-          freq: jitter(920, 0.06),
-          endFreq: jitter(3100, 0.06),
-          q: 2.8,
-          attack: 0.004,
-        })
-        tone(t, {
-          type: 'sine',
-          freq: jitter(330, 0.04),
-          endFreq: jitter(520, 0.04),
-          dur: 0.065,
-          gain: 0.042,
-          attack: 0.003,
-        })
-        break
-
-      case 'arrowClear':
-        tone(t, {
-          type: 'sine',
-          freq: 410,
-          endFreq: 245,
-          dur: 0.055,
-          gain: 0.032,
-          attack: 0.003,
-        })
-        break
-
-      case 'dice': {
-        // Polyhedral die bouncing to rest on a wooden table
-        const hits = [0, 0.042, 0.094, 0.158, 0.232, 0.312]
-        hits.forEach((off, i) => {
-          const decay = Math.pow(0.76, i)
-          const at = t + off + (i ? (Math.random() - 0.5) * 0.008 : 0)
-          noiseBurst(at, {
-            dur: 0.024,
-            gain: 0.13 * decay,
-            freq: jitter(1850 + i * 110, 0.12),
-            q: 2.4,
-            attack: 0.001,
-          })
-          tone(at, {
-            type: 'triangle',
-            freq: jitter(740 + (i % 2) * 140, 0.1),
-            endFreq: jitter(360, 0.1),
-            dur: 0.028,
-            gain: 0.075 * decay,
-            attack: 0.001,
-            filterFreq: 1800,
-          })
-        })
-        break
-      }
-
-      case 'coin':
-        // Metallic coin ping
-        tone(t, { type: 'sine', freq: jitter(2340, 0.02), dur: 0.3, gain: 0.048, attack: 0.002 })
-        tone(t, { type: 'sine', freq: jitter(3615, 0.02), dur: 0.22, gain: 0.03, attack: 0.002 })
-        tone(t, { type: 'sine', freq: jitter(5120, 0.02), dur: 0.14, gain: 0.018, attack: 0.002 })
-        noiseBurst(t, { dur: 0.018, gain: 0.06, freq: 4400, q: 3.0, attack: 0.001 })
-        break
-
-      case 'lifeDown':
-        tone(t, { type: 'sine', freq: 138, endFreq: 62, dur: 0.135, gain: 0.12, attack: 0.004 })
-        tone(t + 0.006, {
-          type: 'triangle',
-          freq: 204,
-          endFreq: 98,
-          dur: 0.11,
-          gain: 0.04,
-          attack: 0.004,
-          filterFreq: 420,
-        })
-        break
-
-      case 'lifeUp':
-        tone(t, { type: 'sine', freq: 392, dur: 0.16, gain: 0.055, attack: 0.006 })
-        tone(t + 0.052, { type: 'sine', freq: 493.88, dur: 0.2, gain: 0.055, attack: 0.006 })
-        break
-
-      case 'myTurn':
-        // Warm Astrolabe two-note brass motif (D4 -> A4)
-        brassBell(t, 293.66, { dur: 0.34, gain: 0.065 })
-        brassBell(t + 0.115, 440, { dur: 0.48, gain: 0.075 })
-        break
-
-      case 'turn':
-        brassBell(t, 220, { dur: 0.22, gain: 0.045 })
-        break
-
-      case 'phase':
-        // Subtle watchmaker escapement tick
-        noiseBurst(t, { dur: 0.018, gain: 0.055, freq: jitter(2500, 0.06), q: 3.0, attack: 0.001 })
-        tone(t, { type: 'sine', freq: jitter(520, 0.03), dur: 0.032, gain: 0.026, attack: 0.002 })
-        break
-
-      case 'combat':
-        // Restrained brass combat cue (A3 + E4 fifth)
-        tone(t, { type: 'triangle', freq: 220, dur: 0.22, gain: 0.06, attack: 0.008, filterFreq: 680 })
-        tone(t + 0.015, {
-          type: 'triangle',
-          freq: 329.63,
-          dur: 0.24,
-          gain: 0.048,
-          attack: 0.01,
-          filterFreq: 960,
-        })
-        break
-
-      case 'chat':
-        tone(t, { type: 'sine', freq: 659.25, dur: 0.11, gain: 0.048, attack: 0.005 })
-        tone(t + 0.055, { type: 'sine', freq: 880, dur: 0.15, gain: 0.046, attack: 0.005 })
-        break
-
-      case 'gameStart':
-        brassBell(t, 293.66, { dur: 0.32, gain: 0.055 })
-        brassBell(t + 0.075, 369.99, { dur: 0.36, gain: 0.055 })
-        brassBell(t + 0.15, 440, { dur: 0.52, gain: 0.068 })
-        break
-
-      case 'join':
-        brassBell(t, 440, { dur: 0.2, gain: 0.042 })
-        break
-
-      case 'leave':
-        brassBell(t, 329.63, { dur: 0.19, gain: 0.042 })
-        brassBell(t + 0.095, 246.94, { dur: 0.26, gain: 0.042 })
-        break
-
-      default:
-        break
+    if (count === 1) {
+      fireOne(name, spec, 1, pitchBias)
+      return
+    }
+    const stepMs = name === 'draw' ? 62 : 70
+    for (let i = 0; i < count; i++) {
+      const hitGain = i === 0 ? 0.92 : 0.82
+      const hitPitch = pitchBias * (1 + i * 0.018)
+      if (i === 0) fireOne(name, spec, hitGain, hitPitch)
+      else schedule(() => fireOne(name, spec, hitGain, hitPitch), i * stepMs)
     }
   }
 
@@ -893,7 +479,6 @@ export function createSfx({
 
   function setSettings(patch) {
     settings = sanitizeAudioSettings({ ...settings, ...patch })
-    if (master) master.gain.value = settings.volume
     saveAudioSettings(storage, settings)
     return { ...settings }
   }
@@ -909,9 +494,19 @@ export function createSfx({
   }
 
   function unlock() {
+    if (preloaded) return
     if (!settings.enabled && !settings.alwaysMyTurn) return
-    if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
-      ctx.resume().catch(() => {})
+    preloaded = true
+    for (const cue of PRELOAD_CUES) {
+      const files = CUE_BANK[cue]?.files || []
+      for (const src of files) {
+        const v = getVoice(src)
+        if (v && typeof v.load === 'function') {
+          try {
+            v.load()
+          } catch {}
+        }
+      }
     }
   }
 

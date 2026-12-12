@@ -11,6 +11,15 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Real Recorded CC0 Tabletop Sound Effects (`assets/sfx/*.mp3`)
+
+- **Recorded CC0 Audio Assets (`assets/sfx/*.mp3`, `assets/sfx/LICENSE.txt`):**
+  - Replaced procedural Web Audio synthesis in `src/sfx.js` with 38 trimmed, peak-normalized mono 96 kbps MP3 clips (~180 KB total) curated from Kenney's CC0 1.0 Public Domain packs (*Casino Audio*, *RPG Audio*, and *Interface Sounds*): real card slides, placements, shoves, fan sweep (`untapAll`), deck riffle (`shuffle`), ceramic chip tokens & counter clicks, polyhedral dice throws, metal coins, steel draw (`combat`), paper flips, and clean UI/turn chimes.
+- **Pooled Sample Playback & Builds (`src/sfx.js`, `src/index.html`, `scripts/build.mjs`, `scripts/build-web.mjs`, `scripts/serve-web.mjs`):**
+  - Switched `createSfx()` to pooled `HTMLAudioElement` playback (`CUE_BANK` with non-repeating variation selection, subtle pitch jitter via `preservesPitch = false`, staggered multi-draw/play hits, and preloading on first interaction) so playback works identically under Electron `file://` and static web builds.
+  - Added `media-src 'self'` to both Electron and Web CSPs, copied `assets/sfx/` into `dist/sfx/` and `dist-web/sfx/`, and registered `.mp3` MIME in `scripts/serve-web.mjs`.
+- **Verified:** `npm test` (45/45 passing, including `test/sfx.test.js` asserting all 38 MP3 assets exist on disk and play cleanly), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`) on the `2d73e90` baseline at `0.5.0`.
+
 ### 2026-12-12 — Procedural Tabletop Sound Effects & Audio Settings
 
 - **Procedural Web Audio Engine (`src/sfx.js`):**
