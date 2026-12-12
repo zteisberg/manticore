@@ -92,6 +92,11 @@ class Match {
     this.serial = 0
     this.started = false
     this.players = new Map()
+    this.log = []
+  }
+  record(entry) {
+    this.log.push({ id: ++this.serial, ...entry })
+    if (this.log.length > 100) this.log.splice(0, this.log.length - 100)
   }
   player(id, props = {}) {
     if (!this.players.has(id)) {
@@ -108,6 +113,8 @@ class Match {
     if (props.user_info?.name) p.name = props.user_info.name
     if (props.spectator != null) p.spectator = props.spectator
     if (props.conceded != null) p.conceded = props.conceded
+    if (props.ready_start != null) p.ready = Boolean(props.ready_start)
+    if (props.deck_hash != null) p.deckLoaded = Boolean(props.deck_hash)
     return p
   }
   card(info = {}) {
@@ -229,7 +236,13 @@ class Match {
           pid = props.player_id ?? id
         if (pid == null) return false
         this.player(pid, props)
-        return type === 'Join' || props.conceded != null || props.user_info != null
+        return (
+          type === 'Join' ||
+          props.conceded != null ||
+          props.user_info != null ||
+          props.ready_start != null ||
+          props.deck_hash != null
+        )
       }
       case 'Leave':
         if (id === this.me && e.reason !== 'USER_DISCONNECTED') this.closed = true
@@ -246,6 +259,11 @@ class Match {
       case 'SetActivePhase':
         this.phase = e.phase
         return true
+      case 'GameSay': {
+        const who = this.players.get(id)?.name || 'Table'
+        this.record({ kind: 'chat', who, text: e.message || '' })
+        return true
+      }
       case 'MoveCard':
         this.move(e)
         return true
@@ -329,6 +347,15 @@ class Match {
       case 'DeleteArrow':
         p.arrows.delete(e.arrow_id)
         break
+      case 'RollDie': {
+        const vals = many(e.values)
+        const rolled = vals.length ? vals.join(', ') : e.value != null ? String(e.value) : '?'
+        this.record({ kind: 'event', who: p.name, text: `rolled ${rolled} (d${e.sides || 20})` })
+        break
+      }
+      case 'Shuffle':
+        this.record({ kind: 'event', who: p.name, text: 'shuffled their library' })
+        break
       default:
         return false
     }
@@ -342,28 +369,36 @@ class Match {
       cards = [],
       arrows = []
     const ref = (pid, z, id) => this.players.get(pid)?.zones[z]?.find?.((c) => c.id === id)?.uid
+    const interactive = this.client === 'standalone'
     for (const [side, p] of seats.entries()) {
       const life = [...p.counters.values()].find((c) => c.name === 'life') || p.counters.get(0)
       players.push({
         id: p.id,
         name: p.name,
         life: life?.count ?? '–',
+        lifeId: life?.id ?? 0,
         deck: p.deck,
         grave: p.zones.grave.length,
         rfg: p.zones.rfg.length,
         conceded: p.conceded,
+        ready: !!p.ready,
+        deckLoaded: !!p.deckLoaded,
       })
       for (const zone of zones) {
         for (const c of p.zones[zone]) {
           const hidden = c.down || !c.name || (zone === 'hand' && p.id !== this.me)
           const base = {
             uid: c.uid,
+            cardId: c.id,
+            ownerId: p.id,
             zone,
             side,
             gx: c.gx,
             gy: c.gy,
             tapped: c.tapped,
             attacking: c.attacking,
+            locked: !!c.locked,
+            faceDown: !!c.down,
             hidden,
             parent: c.attach ? ref(c.attach[0], 'table', c.attach[1]) : null,
           }
@@ -387,18 +422,28 @@ class Match {
         const to = a.target_zone
           ? ref(a.target_player_id, a.target_zone, a.target_card_id)
           : 'player' + seats.findIndex((s) => s.id === a.target_player_id)
-        if (from && to) arrows.push({ from, to, color: color(a.arrow_color) })
+        if (from && to) {
+          arrows.push(
+            interactive
+              ? { id: a.id, ownerId: p.id, from, to, color: color(a.arrow_color) }
+              : { from, to, color: color(a.arrow_color) },
+          )
+        }
       }
     }
     return {
       players,
       cards,
       arrows,
+      log: interactive ? this.log.slice(-80) : [],
       phase: this.phase,
       turn: this.turn,
       active: seats.findIndex((p) => p.id === this.active),
       started: this.started,
       key: this.key,
+      gameId: this.id,
+      meId: this.me,
+      interactive,
       spectating: me === -1,
     }
   }
@@ -409,27 +454,47 @@ class Feed {
     this.errors = 0
     this.selected = null
   }
+  packet(packet) {
+    if (!packet) return false
+    const { client, key, join, event } = packet
+    let match = this.matches.get(key)
+    // Local multiplayer emits one perspective per seat. Only follow the first.
+    if (match && match.client !== client) return false
+    if (join) {
+      this.matches.set(key, new Match(packet))
+      this.selected = key
+      return true
+    }
+    if (!match) return false
+    let changed = false
+    for (const ev of many(event?.event_list)) changed = match.apply(ev) || changed
+    if (match.closed) {
+      this.matches.delete(key)
+      if (this.selected === key) this.selected = this.matches.keys().next().value
+    }
+    return changed
+  }
+  remove(key) {
+    if (!this.matches.delete(key)) return false
+    if (this.selected === key) this.selected = this.matches.keys().next().value || null
+    return true
+  }
+  clearClient(clientName) {
+    let changed = false
+    for (const [key, match] of [...this.matches.entries()]) {
+      if (match.client === clientName) {
+        this.matches.delete(key)
+        changed = true
+      }
+    }
+    if (changed && (!this.selected || !this.matches.has(this.selected))) {
+      this.selected = this.matches.keys().next().value || null
+    }
+    return changed
+  }
   line(text) {
     try {
-      const packet = decode(text)
-      if (!packet) return false
-      const { client, key, join, event } = packet
-      let match = this.matches.get(key)
-      // Local multiplayer emits one perspective per seat. Only follow the first.
-      if (match && match.client !== client) return false
-      if (join) {
-        this.matches.set(key, new Match(packet))
-        this.selected = key
-        return true
-      }
-      if (!match) return false
-      let changed = false
-      for (const ev of many(event.event_list)) changed = match.apply(ev) || changed
-      if (match.closed) {
-        this.matches.delete(key)
-        if (this.selected === key) this.selected = this.matches.keys().next().value
-      }
-      return changed
+      return this.packet(decode(text))
     } catch {
       this.errors++
       return true

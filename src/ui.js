@@ -18,11 +18,15 @@ import {
   Plug,
   Eye,
   EyeOff,
+  Globe,
+  PanelRight,
 } from 'lucide'
 import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
 import { pod } from './pods.js'
-import { layout, seatAt, accents } from './layout.js'
+import { layout, seatAt, accents, worldToGrid, dropZoneAt } from './layout.js'
+import { createLobby } from './lobby.js'
+import { createMenus } from './menus.js'
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
 const icon = (id, shape) => el(id).replaceChildren(createElement(shape))
@@ -36,16 +40,23 @@ for (const [id, shape] of Object.entries({
   full: Maximize,
   help: CircleHelp,
   sound: VolumeX,
+  cardDrawerBtn: PanelRight,
+  closeCardDrawer: X,
 }))
   icon(id, shape)
 el('camera').prepend(createElement(Video))
 el('source').prepend(createElement(Plug))
+el('lobbyBtn').prepend(createElement(Globe))
 function setupDialogs() {
   for (const d of document.querySelectorAll('dialog')) {
     d.onclick = (e) => {
       if (
-        (e.target === d && e.clientX < d.getBoundingClientRect().left) ||
-        (e.target === d && e.clientX > d.getBoundingClientRect().right)
+        e.target === d &&
+        (e.clientX || e.clientY) &&
+        (e.clientX < d.getBoundingClientRect().left ||
+          e.clientX > d.getBoundingClientRect().right ||
+          e.clientY < d.getBoundingClientRect().top ||
+          e.clientY > d.getBoundingClientRect().bottom)
       )
         d.close()
     }
@@ -62,16 +73,159 @@ let previousLife = [],
   deck = null,
   stock = [],
   inspecting = null
+const emptyTable = () => ({ phase: -1, active: -1, turn: 0, players: [], cards: [], arrows: [] })
 let step = 0,
   playing = false,
-  game = showcase(0),
+  inMenu = true,
+  game = emptyTable(),
   live = false,
   table,
+  lobby,
+  menus,
   voice,
   timer,
   autotimer,
   sound = false,
-  uid = 0
+  uid = 0,
+  lastLogId = 0,
+  unreadChat = false,
+  hoveredCard = null,
+  previewCard = null,
+  drawerOpen = (() => {
+    try {
+      return localStorage.getItem('3dtrice:drawerOpen') === '1'
+    } catch {
+      return false
+    }
+  })(),
+  drawerMode = (() => {
+    try {
+      const m = localStorage.getItem('3dtrice:drawerMode')
+      return m === 'art' || m === 'text' ? m : 'both'
+    } catch {
+      return 'both'
+    }
+  })()
+const cardMetaCache = new Map()
+async function getCardMetaOne(name) {
+  if (!name) return null
+  if (cardMetaCache.has(name)) return cardMetaCache.get(name)
+  if (!window.trice?.cardMeta) return null
+  try {
+    const res = await window.trice.cardMeta([name])
+    const info = res?.[name] || null
+    cardMetaCache.set(name, info)
+    return info
+  } catch {
+    return null
+  }
+}
+function syncDrawerVisibility() {
+  el('cardDrawer').hidden = !drawerOpen
+  el('cardDrawerBtn').setAttribute('aria-pressed', String(drawerOpen))
+  el('drawerArtWrap').hidden = drawerMode === 'text'
+  el('drawerTextWrap').hidden = drawerMode === 'art'
+  for (const btn of el('drawerModes').querySelectorAll('button[data-mode]')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.mode === drawerMode))
+  }
+}
+async function renderDrawer(card = previewCard) {
+  syncDrawerVisibility()
+  if (!drawerOpen) return
+  if (!card || card.hidden || (card.zone === 'hand' && privateHand)) {
+    if (!previewCard || previewCard.hidden || (previewCard.zone === 'hand' && privateHand)) {
+      el('drawerEmpty').hidden = false
+      el('drawerContent').hidden = true
+    }
+    return
+  }
+  previewCard = card
+  el('drawerEmpty').hidden = true
+  el('drawerContent').hidden = false
+  if (table) {
+    const img = table.picture(card)
+    el('drawerArt').src = img.src || img.toDataURL()
+    el('drawerArt').alt = card.name || 'Card'
+  }
+  el('drawerName').textContent = card.name || 'Unknown card'
+  el('drawerCost').textContent = ''
+  el('drawerType').textContent = card.type || card.zone || ''
+  el('drawerPt').textContent = card.pt || ''
+  const counts = Object.values(card.counters || {}).filter(Boolean)
+  const badges = [
+    card.tapped ? 'Tapped' : '',
+    card.attacking ? 'Attacking' : '',
+    card.locked ? 'Doesn’t untap' : '',
+    counts.length ? 'Counters: ' + counts.join(' / ') : '',
+    card.note ? `Note: ${card.note}` : '',
+  ].filter(Boolean)
+  el('drawerStatus').hidden = !badges.length
+  el('drawerStatus').textContent = badges.join(' · ')
+  el('drawerText').textContent = card.note && !window.trice?.cardMeta ? card.note : ''
+
+  const meta = await getCardMetaOne(card.name)
+  if (previewCard !== card) return
+  if (meta) {
+    el('drawerCost').textContent = meta.manacost || ''
+    el('drawerType').textContent = meta.type || meta.maintype || card.type || ''
+    el('drawerPt').textContent = card.pt || meta.pt || ''
+    el('drawerText').textContent = meta.text || ''
+  } else {
+    el('drawerText').textContent = card.note || ''
+  }
+}
+function toggleDrawer(force) {
+  drawerOpen = force == null ? !drawerOpen : Boolean(force)
+  try {
+    localStorage.setItem('3dtrice:drawerOpen', drawerOpen ? '1' : '0')
+  } catch {}
+  renderDrawer(previewCard)
+}
+el('cardDrawerBtn').onclick = () => toggleDrawer()
+el('closeCardDrawer').onclick = () => toggleDrawer(false)
+el('drawerModes').onclick = (e) => {
+  const btn = e.target.closest('button[data-mode]')
+  if (!btn) return
+  drawerMode = btn.dataset.mode
+  try {
+    localStorage.setItem('3dtrice:drawerMode', drawerMode)
+  } catch {}
+  syncDrawerVisibility()
+}
+const canPlay = () => !inMenu && live && !!game.interactive && !!game.started && !game.spectating
+async function runGameCmd(promise, okToast = '') {
+  try {
+    const res = await promise
+    if (!res?.ok) toast(res?.error || 'Action failed')
+    else if (okToast) toast(okToast)
+    return res
+  } catch (err) {
+    toast(err?.message || 'Action failed')
+    return null
+  }
+}
+function refreshGameChat() {
+  const logEl = el('gameChatLog')
+  if (!logEl) return
+  const entries = game.log || []
+  logEl.replaceChildren()
+  if (!entries.length) {
+    const empty = document.createElement('div')
+    empty.className = 'empty-state'
+    empty.textContent = 'No messages or rolls yet.'
+    logEl.append(empty)
+    return
+  }
+  for (const item of entries) {
+    const line = document.createElement('div')
+    line.className = 'chat-line' + (item.kind === 'event' ? ' welcome' : '')
+    const who = document.createElement('strong')
+    who.textContent = item.who
+    line.append(who, document.createTextNode(item.text))
+    logEl.append(line)
+  }
+  logEl.scrollTop = logEl.scrollHeight
+}
 function chime(hz = 360) {
   if (!sound) return
   voice ??= new AudioContext()
@@ -94,17 +248,93 @@ function toast(message) {
   clearTimeout(timer)
   timer = setTimeout(() => el('toast').classList.remove('visible'), 1900)
 }
+function updateMenu() {
+  const s = lobby?.state()
+  const connected = !!s?.connected
+  el('mainMenu').hidden = !inMenu
+  el('hud').hidden = inMenu
+  el('menuConnect').textContent = connected ? 'Open server lobby' : 'Connect to server'
+  el('menuDisconnect').hidden = !connected
+  el('menuSubtitle').textContent = connected
+    ? `Connected to ${s.server?.name || s.server?.host} as ${s.user?.name || 'Player'}`
+    : '3D tabletop client for Cockatrice'
+}
+function menu() {
+  pause()
+  deck = null
+  live = false
+  inMenu = true
+  stock = []
+  privateHand = false
+  previewCard = null
+  game = emptyTable()
+  el('connect').close()
+  updateMenu()
+  updateSources()
+  table?.reset()
+  table?.set(game, true)
+}
 function render(instant = false) {
-  el('phase').textContent = phases[game.phase] || 'Waiting for play'
-  el('turn').textContent = game.turn ? 'Turn ' + String(game.turn).padStart(2, '0') : 'Cockatrice'
+  if (inMenu) {
+    updateMenu()
+    return
+  }
+  if (live && !game.started) {
+    const joinedMeta = game.interactive
+      ? lobby?.state()?.joinedGames?.find((g) => g.id === game.gameId)
+      : null
+    const readyCount = game.players.filter((p) => p.ready).length
+    el('phase').textContent = game.players.length
+      ? game.interactive && joinedMeta
+        ? `${game.players.length}/${joinedMeta.maxPlayers} seats · ${readyCount} ready`
+        : 'Preparing decks'
+      : 'Waiting for game'
+    el('turn').textContent = game.interactive ? lobby?.state()?.server?.name || 'Server' : 'Cockatrice'
+  } else {
+    el('phase').textContent = phases[game.phase] || 'Waiting for play'
+    el('turn').textContent = game.turn ? 'Turn ' + String(game.turn).padStart(2, '0') : 'Cockatrice'
+  }
+  const shortPhases = [
+    'Untap',
+    'Upkeep',
+    'Draw',
+    'Main 1',
+    'Combat',
+    'Attack',
+    'Block',
+    'Damage',
+    'End Cbt',
+    'Main 2',
+    'End',
+  ]
+  const phaseKeys = { 0: 'F5', 2: 'F6', 3: 'F7', 4: 'F8', 9: 'F9', 10: 'F10' }
+  const playable = canPlay()
+  el('hud').classList.toggle('has-phase-rail', playable)
+  el('phaseRail').hidden = !playable
+  el('progress').classList.toggle('interactive', playable)
   el('progress').replaceChildren(
     ...phases.map((title, i) => {
       const b = document.createElement('b')
-      b.title = title
+      b.title = playable ? `Set phase: ${title}` : title
       b.className = i === game.phase ? 'current' : i < game.phase ? 'past' : ''
+      if (playable) b.onclick = () => runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
       return b
     }),
   )
+  if (playable) {
+    el('phaseButtons').replaceChildren(
+      ...shortPhases.map((label, i) => {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.textContent = label
+        b.title = phases[i] + (phaseKeys[i] ? ` (${phaseKeys[i]})` : '')
+        if (i === game.phase) b.setAttribute('aria-current', 'step')
+        else if (i < game.phase) b.className = 'past'
+        b.onclick = () => runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
+        return b
+      }),
+    )
+  }
   const total = game.players.length
   el('players').replaceChildren()
   el('players').className = total > 4 ? 'many' : total > 2 ? 'pod' : ''
@@ -139,8 +369,35 @@ function render(instant = false) {
       pop.style.color = delta > 0 ? '#92ffd0' : '#ff9974'
       portrait.append(pop)
     }
-    box.querySelector('.name').textContent = p.name + (p.conceded ? ' · Out' : '')
+    const pregameTag =
+      live && !game.started && game.interactive
+        ? p.ready
+          ? ' · Ready'
+          : p.deckLoaded
+            ? ' · Deck'
+            : ' · No deck'
+        : ''
+    box.querySelector('.name').textContent = p.name + (p.conceded ? ' · Out' : pregameTag)
     box.querySelector('.life').textContent = p.life
+    if (playable && idx === 0) {
+      for (const [cls, label, stepDelta] of [
+        ['minus', '−', -1],
+        ['plus', '+', 1],
+      ]) {
+        const btn = document.createElement('button')
+        btn.type = 'button'
+        btn.className = 'life-step ' + cls
+        btn.textContent = label
+        btn.title = `${stepDelta > 0 ? '+' : '−'}1 life (Shift for ±5)`
+        btn.onclick = (e) => {
+          e.stopPropagation()
+          runGameCmd(
+            window.trice.game.incCounter(game.gameId, p.lifeId ?? 0, stepDelta * (e.shiftKey ? 5 : 1)),
+          )
+        }
+        portrait.append(btn)
+      }
+    }
     const numbers = box.querySelector('.numbers')
     numbers.title = 'Browse zones'
     numbers.onclick = () => browse(idx, 'table')
@@ -154,16 +411,40 @@ function render(instant = false) {
     }
   }
   previousLife = game.players.map((p) => p.life)
+  const interactive = live && !!game.interactive
+  const joinedMeta = interactive ? lobby?.state()?.joinedGames?.find((g) => g.id === game.gameId) : null
+  const isHost = Boolean(joinedMeta && joinedMeta.hostId === joinedMeta.playerId)
   el('demo').hidden = live || !!deck
   el('liveInfo').hidden = !live && !deck
   el('redeal').hidden = !deck
+  el('loadGameDeck').hidden = !(interactive && !game.started && !game.spectating)
+  el('readyBtn').hidden = !(interactive && !game.started && !game.spectating)
+  el('forceStartBtn').hidden = !(interactive && !game.started && !game.spectating && isHost)
+  el('untapBtn').hidden = !playable
+  el('drawBtn').hidden = !playable
+  el('shuffleBtn').hidden = !playable
+  el('tokenBtn').hidden = !playable
+  el('rollBtn').hidden = !playable
+  el('gameChatBtn').hidden = !interactive
+  el('gameChatBtn').classList.toggle('unread', unreadChat)
+  el('moreActionsBtn').hidden = !playable
+  el('leaveGameBtn').hidden = !interactive
+  if (joinedMeta) {
+    el('readyBtn').textContent = joinedMeta.ready ? 'Ready ✓' : 'Ready'
+    el('readyBtn').setAttribute('aria-pressed', String(!!joinedMeta.ready))
+    el('loadGameDeck').textContent = joinedMeta.deckLoaded ? 'Change deck' : 'Load deck'
+  }
   el('status').textContent = deck
     ? 'Practice'
-    : !status.running
+    : !status.running && !status.standalone
       ? 'Offline'
-      : game.started
-        ? 'Live · ' + total + ' seats'
-        : 'Waiting'
+      : interactive
+        ? game.started
+          ? 'Server · ' + total + ' seats'
+          : 'Lobby · ' + total + ' seats'
+        : game.started
+          ? 'Live · ' + total + ' seats'
+          : 'Waiting'
   icon('privacy', privateHand ? EyeOff : Eye)
   el('steps').textContent = String(step + 1).padStart(2, '0') + ' / ' + beats.length
   el('caption').textContent = 'Demo match'
@@ -194,7 +475,7 @@ function schedule() {
   }, 3100)
 }
 function advance(by) {
-  if (live || deck) return
+  if (live || deck || inMenu) return
   step = (step + by + beats.length) % beats.length
   game = showcase(step)
   render()
@@ -202,21 +483,115 @@ function advance(by) {
   toast(beats[step])
 }
 function edit() {
-  if (live) return false
+  if (live || inMenu) return false
   pause()
   return true
 }
 function tap(card) {
-  if (card.zone !== 'table' || !edit()) return
+  if (card.zone !== 'table') return
+  if (canPlay()) {
+    if (card.ownerId !== game.meId) return
+    chime(card.tapped ? 333 : 222)
+    runGameCmd(
+      window.trice.game.setCardAttr(game.gameId, {
+        zone: 'table',
+        cardId: card.cardId,
+        attribute: 'AttrTapped',
+        value: card.tapped ? '0' : '1',
+      }),
+    )
+    return
+  }
+  if (!edit()) return
   card.tapped = !card.tapped
   chime(card.tapped ? 222 : 333)
   render()
 }
-function move(card, p) {
+function move(card, p, under = null) {
+  const targetZone = dropZoneAt(game, p, under)
+  if (canPlay()) {
+    if (card.ownerId !== game.meId) return
+    if (targetZone === 'hand') {
+      if (card.zone === 'hand') return
+      chime(282)
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: card.zone,
+          cardId: card.cardId,
+          targetPlayerId: game.meId,
+          targetZone: 'hand',
+          x: 0,
+          y: 0,
+        }),
+      )
+      return
+    }
+    if (targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck') {
+      if (card.zone === targetZone) return
+      chime(282)
+      const note =
+        targetZone === 'grave'
+          ? 'Moved to graveyard'
+          : targetZone === 'rfg'
+            ? 'Moved to exile'
+            : 'Put on top of library'
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: card.zone,
+          cardId: card.cardId,
+          targetPlayerId: game.meId,
+          targetZone,
+          x: 0,
+          y: 0,
+        }),
+        note,
+      )
+      return
+    }
+    const { gx, gy } = worldToGrid(game, card.side, p)
+    chime(282)
+    runGameCmd(
+      window.trice.game.moveCard(game.gameId, {
+        startPlayerId: game.meId,
+        startZone: card.zone,
+        cardId: card.cardId,
+        targetPlayerId: game.meId,
+        targetZone: 'table',
+        x: gx,
+        y: gy,
+      }),
+    )
+    return
+  }
   if (!edit() || card.hidden) return
   card = game.cards.find((c) => c.uid === card.uid) || card
+  if (
+    card.side === 0 &&
+    (targetZone === 'hand' || targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck')
+  ) {
+    if (card.zone === targetZone) return
+    if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
+    if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+    if (targetZone === 'deck') {
+      const idx = game.cards.indexOf(card)
+      if (idx >= 0) game.cards.splice(idx, 1)
+      if (deck) stock.push({ name: card.name, print: card.print })
+      game.players[0].deck = (game.players[0].deck || 0) + 1
+    } else {
+      Object.assign(card, { zone: targetZone, tapped: false })
+      delete card.world
+      if (targetZone === 'grave') game.players[0].grave = (game.players[0].grave || 0) + 1
+      if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
+    }
+    render()
+    chime(282)
+    return
+  }
   const other = layout(game).positions.filter((o) => o.card.zone === 'table' && card.uid !== o.card.uid)
   if (card.zone === 'grave') game.players[card.side].grave = Math.max(0, game.players[card.side].grave - 1)
+  if (card.zone === 'rfg') game.players[card.side].rfg = Math.max(0, game.players[card.side].rfg - 1)
   Object.assign(card, {
     zone: 'table',
     world: true,
@@ -231,7 +606,40 @@ function move(card, p) {
   render()
   chime(282)
 }
+function dblclick(card) {
+  if (card.zone === 'table') {
+    tap(card)
+    return
+  }
+  if (card.zone === 'hand') {
+    if (canPlay()) {
+      if (card.ownerId !== game.meId) return
+      chime(282)
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: 'hand',
+          cardId: card.cardId,
+          targetPlayerId: game.meId,
+          targetZone: 'table',
+          x: -1,
+          y: 0,
+        }),
+      )
+      return
+    }
+    if (!edit()) return
+    const s = seatAt(card.side, game.players.length)
+    move(card, { x: s.x, z: s.z })
+  }
+}
 function draw(side) {
+  if (canPlay()) {
+    if (side !== 0) return
+    chime(481)
+    runGameCmd(window.trice.game.drawCards(game.gameId, 1))
+    return
+  }
   if (!edit()) return
   const p = game.players[side]
   if (!p.deck) return
@@ -265,6 +673,26 @@ function draw(side) {
   chime(481)
 }
 function arrow(a, b) {
+  if (canPlay()) {
+    if (a.ownerId !== game.meId) return
+    const existing = game.arrows.find((x) => x.from === a.uid && x.to === b.uid && x.ownerId === game.meId)
+    chime(429)
+    if (existing?.id != null) {
+      runGameCmd(window.trice.game.deleteArrow(game.gameId, existing.id))
+    } else {
+      runGameCmd(
+        window.trice.game.createArrow(game.gameId, {
+          startPlayerId: a.ownerId,
+          startZone: a.zone,
+          startCardId: a.cardId,
+          targetPlayerId: b.ownerId,
+          targetZone: b.zone,
+          targetCardId: b.cardId,
+        }),
+      )
+    }
+    return
+  }
   if (!edit()) return
   const i = game.arrows.findIndex((x) => x.from === a.uid && x.to === b.uid)
   if (i < 0) game.arrows.push({ from: a.uid, to: b.uid, color: a.side ? '#ff7045' : '#56eaff' })
@@ -316,13 +744,18 @@ function refreshZones() {
       pic = new Image(),
       name = document.createElement('span')
     const hidden = c.hidden || (c.zone === 'hand' && privateHand)
+    const ownFaceDown = c.faceDown && canPlay() && c.ownerId === game.meId && c.zone === 'table'
     name.textContent = hidden ? 'Face down' : c.name
-    b.disabled = !!hidden
+    b.disabled = Boolean(hidden && !ownFaceDown)
     pic.alt = name.textContent
     pic.dataset.uid = c.uid
     loadArt(pic, table.picture(hidden ? { hidden: true } : c))
     b.append(pic, name)
     b.onclick = () => table.inspect(c)
+    b.oncontextmenu = (e) => {
+      e.preventDefault()
+      if (!b.disabled) menus?.openCardMenu(c, e.clientX, e.clientY)
+    }
     list.append(b)
   }
   if (selected.length > 240) {
@@ -372,7 +805,125 @@ function inspect(card, img) {
     }
     el('actions').append(b)
   }
-  if (!live && card.zone === 'table') {
+  if (canPlay() && card.ownerId === game.meId) {
+    const moveTo = (targetZone, extra = {}) =>
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: card.zone,
+          cardId: card.cardId,
+          targetPlayerId: game.meId,
+          targetZone,
+          x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+          y: extra.y ?? 0,
+          faceDown: extra.faceDown,
+          tapped: extra.tapped,
+        }),
+      )
+    if (card.zone === 'table') {
+      action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
+      action(card.attacking ? 'Stop attacking' : 'Attack', () =>
+        runGameCmd(
+          window.trice.game.setCardAttr(game.gameId, {
+            zone: 'table',
+            cardId: card.cardId,
+            attribute: 'AttrAttacking',
+            value: card.attacking ? '0' : '1',
+          }),
+        ),
+      )
+      action(card.faceDown ? 'Flip face up' : 'Flip face down', () =>
+        runGameCmd(
+          window.trice.game.flipCard(game.gameId, {
+            zone: 'table',
+            cardId: card.cardId,
+            faceDown: !card.faceDown,
+          }),
+        ),
+      )
+      action(card.locked ? 'Allow untap' : 'Doesn’t untap', () =>
+        runGameCmd(
+          window.trice.game.setCardAttr(game.gameId, {
+            zone: 'table',
+            cardId: card.cardId,
+            attribute: 'AttrDoesntUntap',
+            value: card.locked ? '0' : '1',
+          }),
+        ),
+      )
+      action('+ Counter', () =>
+        runGameCmd(
+          window.trice.game.incCardCounter(game.gameId, {
+            zone: 'table',
+            cardId: card.cardId,
+            counterId: 0,
+            delta: 1,
+          }),
+        ),
+      )
+      action('− Counter', () =>
+        runGameCmd(
+          window.trice.game.incCardCounter(game.gameId, {
+            zone: 'table',
+            cardId: card.cardId,
+            counterId: 0,
+            delta: -1,
+          }),
+        ),
+      )
+      action('To Hand', () => moveTo('hand'))
+      action('Graveyard', () => moveTo('grave'))
+      action('Exile', () => moveTo('rfg'))
+      action('Top of Deck', () => moveTo('deck', { x: 0 }))
+      action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
+
+      const form = document.createElement('form')
+      form.className = 'inspect-form'
+      const ptInput = document.createElement('input')
+      ptInput.placeholder = 'P/T (e.g. 4/4)'
+      ptInput.value = card.pt || ''
+      const noteInput = document.createElement('input')
+      noteInput.placeholder = 'Annotation…'
+      noteInput.value = card.note || ''
+      const saveBtn = document.createElement('button')
+      saveBtn.type = 'submit'
+      saveBtn.textContent = 'Set P/T & note'
+      form.onsubmit = async (e) => {
+        e.preventDefault()
+        d.close()
+        if (ptInput.value !== (card.pt || '')) {
+          await runGameCmd(
+            window.trice.game.setCardAttr(game.gameId, {
+              zone: 'table',
+              cardId: card.cardId,
+              attribute: 'AttrPT',
+              value: ptInput.value.trim(),
+            }),
+          )
+        }
+        if (noteInput.value !== (card.note || '')) {
+          await runGameCmd(
+            window.trice.game.setCardAttr(game.gameId, {
+              zone: 'table',
+              cardId: card.cardId,
+              attribute: 'AttrAnnotation',
+              value: noteInput.value.trim(),
+            }),
+          )
+        }
+      }
+      form.append(ptInput, noteInput, saveBtn)
+      el('actions').append(form)
+    } else {
+      action('Play to table', () => moveTo('table'))
+      action('Play face down', () => moveTo('table', { faceDown: true }))
+      if (card.zone !== 'hand') action('To Hand', () => moveTo('hand'))
+      if (card.zone !== 'grave') action('Graveyard', () => moveTo('grave'))
+      if (card.zone !== 'rfg') action('Exile', () => moveTo('rfg'))
+      action('Top of Deck', () => moveTo('deck', { x: 0 }))
+      action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
+    }
+  } else if (!live && card.zone === 'table') {
     action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
     for (const delta of [1, -1])
       action((delta > 0 ? '+' : '−') + ' Counter', () => {
@@ -428,9 +979,187 @@ el('help').onclick = () => {
 }
 el('full').onclick = () => window.trice.fullscreen()
 window.onkeydown = (e) => {
-  if (document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey) return
+  if (document.querySelector('dialog[open]') || e.metaKey) return
+  if (e.target.matches?.('input, textarea')) return
   if (e.target.tagName === 'SELECT' && e.key.startsWith('Arrow')) return
   const key = e.key.toLowerCase()
+  const ownHover = canPlay() && hoveredCard && hoveredCard.ownerId === game.meId ? hoveredCard : null
+
+  if (e.altKey && !e.ctrlKey) {
+    if (key === 'y' && canPlay()) {
+      e.preventDefault()
+      menus?.moveTopOfDeck('grave')
+      return
+    }
+    if (!ownHover) return
+    if (key === '.' && ownHover.zone === 'table') {
+      e.preventDefault()
+      runGameCmd(
+        window.trice.game.incCardCounter(game.gameId, {
+          zone: 'table',
+          cardId: ownHover.cardId,
+          counterId: 0,
+          delta: 1,
+        }),
+      )
+    } else if (key === ',' && ownHover.zone === 'table') {
+      e.preventDefault()
+      runGameCmd(
+        window.trice.game.incCardCounter(game.gameId, {
+          zone: 'table',
+          cardId: ownHover.cardId,
+          counterId: 0,
+          delta: -1,
+        }),
+      )
+    } else if (key === 'n') {
+      e.preventDefault()
+      table.inspect(ownHover)
+    }
+    return
+  }
+
+  if (e.ctrlKey) {
+    if (key === 'f' && !e.shiftKey) {
+      e.preventDefault()
+      el('full').click()
+      return
+    }
+    if (!canPlay()) return
+    if (key === 'u') {
+      e.preventDefault()
+      el('untapBtn').click()
+    } else if (key === 'd' && e.shiftKey) {
+      e.preventDefault()
+      runGameCmd(window.trice.game.undoDraw(game.gameId))
+    } else if (key === 'd') {
+      e.preventDefault()
+      el('drawBtn').click()
+    } else if (key === 'e') {
+      e.preventDefault()
+      el('moreActionsBtn').click()
+      el('actDrawNum').focus()
+      el('actDrawNum').select()
+    } else if (key === 's') {
+      e.preventDefault()
+      el('shuffleBtn').click()
+    } else if (key === 'm') {
+      e.preventDefault()
+      el('moreActionsBtn').click()
+      el('actMullNum').focus()
+      el('actMullNum').select()
+    } else if (key === 't') {
+      e.preventDefault()
+      el('tokenBtn').click()
+    } else if (key === 'i') {
+      e.preventDefault()
+      el('rollBtn').click()
+    } else if (key === 'w') {
+      e.preventDefault()
+      menus?.openDeckView({ numberCards: 3, isReversed: e.shiftKey })
+    } else if (ownHover && key === 'j' && ownHover.zone === 'table') {
+      e.preventDefault()
+      menus?.cloneCardAsToken(ownHover)
+    } else if (key === ' ') {
+      e.preventDefault()
+      el('nextPhaseBtn').click()
+    } else if (key === 'enter') {
+      e.preventDefault()
+      el('nextTurnBtn').click()
+    } else if (ownHover && (key === 'delete' || key === 'backspace')) {
+      e.preventDefault()
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: ownHover.zone,
+          cardId: ownHover.cardId,
+          targetPlayerId: game.meId,
+          targetZone: 'grave',
+          x: 0,
+          y: 0,
+        }),
+      )
+    } else if (ownHover && key === 'b') {
+      e.preventDefault()
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: ownHover.zone,
+          cardId: ownHover.cardId,
+          targetPlayerId: game.meId,
+          targetZone: 'deck',
+          x: -1,
+          y: 0,
+        }),
+      )
+    } else if (ownHover && (key === '.' || key === '>') && ownHover.zone === 'table') {
+      e.preventDefault()
+      runGameCmd(
+        window.trice.game.incCardCounter(game.gameId, {
+          zone: 'table',
+          cardId: ownHover.cardId,
+          counterId: 0,
+          delta: 1,
+        }),
+      )
+    } else if (ownHover && (key === ',' || key === '<') && ownHover.zone === 'table') {
+      e.preventDefault()
+      runGameCmd(
+        window.trice.game.incCardCounter(game.gameId, {
+          zone: 'table',
+          cardId: ownHover.cardId,
+          counterId: 0,
+          delta: -1,
+        }),
+      )
+    } else if (ownHover && key === 'p') {
+      e.preventDefault()
+      table.inspect(ownHover)
+    }
+    return
+  }
+
+  if (inMenu) {
+    if (key === '?') el('help').click()
+    else if (key === 'f' || key === 'f11') el('full').click()
+    return
+  }
+
+  if (canPlay()) {
+    const phaseKey = { f5: 0, f6: 2, f7: 3, f8: 4, f9: 9, f10: 10 }[key]
+    if (phaseKey != null) {
+      e.preventDefault()
+      runGameCmd(window.trice.game.setActivePhase(game.gameId, phaseKey))
+      return
+    }
+    if (key === 'tab') {
+      e.preventDefault()
+      el('nextPhaseBtn').click()
+      return
+    }
+    if (key === 'f11' || key === 'f12') {
+      e.preventDefault()
+      const me = game.players[0]
+      if (me) runGameCmd(window.trice.game.incCounter(game.gameId, me.lifeId ?? 0, key === 'f12' ? 1 : -1))
+      return
+    }
+    if (key === 'f3') {
+      e.preventDefault()
+      menus?.openDeckView({ numberCards: -1 })
+      return
+    }
+    if (key === 'f4') {
+      e.preventDefault()
+      browse(0, 'grave')
+      return
+    }
+    if (key === 'enter' && e.shiftKey) {
+      e.preventDefault()
+      el('gameChatBtn').click()
+      return
+    }
+  }
+
   if (/^[1-9]$/.test(key)) {
     table.focus(Number(key) - 1)
     return
@@ -445,6 +1174,7 @@ window.onkeydown = (e) => {
       f11: 'full',
       home: 'home',
       c: 'camera',
+      i: 'cardDrawerBtn',
       m: 'sound',
       g: 'zones',
       p: 'privacy',
@@ -459,11 +1189,18 @@ window.onkeydown = (e) => {
 }
 function updateSources() {
   const running = status.running
+  const connected = status.standalone
   el('launchOptions').hidden = !!running
   el('attached').hidden = !running
   el('launch').disabled = !status.found
-  el('sourceText').textContent = live ? 'Cockatrice' : running ? 'Sources' : 'Connect'
-  el('source').classList.toggle('ready', !!running)
+  el('sourceText').textContent = connected
+    ? lobby?.state()?.server?.name || 'Server'
+    : live
+      ? 'Cockatrice'
+      : running
+        ? 'Sources'
+        : 'Connect'
+  el('source').classList.toggle('ready', !!(running || connected))
   el('connection').textContent = !status.found
     ? 'Cockatrice was not found in Program Files.'
     : status.notice || ''
@@ -488,28 +1225,45 @@ function follow(data, reset = false) {
   if (!live) return
   if (
     inspecting &&
-    !data.current?.cards.some((c) => c.uid === inspecting.uid && !c.hidden && c.name === inspecting.name)
+    !data.current?.cards.some(
+      (c) =>
+        c.uid === inspecting.uid &&
+        ((!c.hidden && c.name === inspecting.name) ||
+          (c.faceDown && c.ownerId === data.current?.meId && c.zone === 'table')),
+    )
   )
     el('details').close()
-  if (!data.running) {
-    demo()
-    toast('Cockatrice closed · Back to demo')
+  if (!data.running && !data.standalone) {
+    menu()
+    toast('Session ended · Back to menu')
     return
   }
-  game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [] }
-  if (reset || last.key !== game.key) table.reset()
+  game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [] }
+  if (reset || last.key !== game.key) {
+    table.reset()
+    lastLogId = game.log?.at(-1)?.id || 0
+    unreadChat = false
+  } else if (game.log?.length) {
+    const fresh = game.log.filter((entry) => entry.id > lastLogId)
+    if (fresh.length) {
+      lastLogId = fresh.at(-1).id
+      for (const item of fresh) {
+        if (item.kind === 'event') toast(`${item.who} ${item.text}`)
+        else if (item.kind === 'chat' && !el('gameChatDialog').open) unreadChat = true
+      }
+      if (el('gameChatDialog').open) refreshGameChat()
+    }
+  }
   if (last.phase !== game.phase || last.active !== game.active) chime(316)
   render(reset || last.key !== game.key)
-  if (!game.started) {
-    el('phase').textContent = game.players.length ? 'Preparing decks' : 'Waiting for game'
-    el('turn').textContent = 'Cockatrice'
-  }
 }
 function watch(data) {
   pause()
   deck = null
   stock = []
+  inMenu = false
   live = true
+  updateMenu()
   el('connect').close()
   follow(data, true)
 }
@@ -517,8 +1271,10 @@ function demo() {
   pause()
   deck = null
   live = false
+  inMenu = false
   stock = []
   privateHand = false
+  updateMenu()
   el('connect').close()
   updateSources()
   el('reset').click()
@@ -526,7 +1282,9 @@ function demo() {
 function practice() {
   pause()
   live = false
+  inMenu = false
   privateHand = false
+  updateMenu()
   step = 0
   stock = deck.slice()
   for (let i = stock.length - 1; i > 0; i--) {
@@ -568,13 +1326,153 @@ el('importDeck').onclick = async () => {
     practice()
   } catch {
     el('connection').textContent = 'Could not read the main zone of this deck.'
+    toast('Could not read the main zone of this deck')
   }
 }
 el('source').onclick = async () => {
   pause()
   status = await window.trice.status()
   updateSources()
-  el('connect').showModal()
+  await lobby.openConnect(status.running && !status.standalone ? 'companion' : 'standalone')
+}
+el('loadGameDeck').onclick = async () => {
+  if (!game.interactive || game.gameId == null) return
+  const xml = await window.trice.deck()
+  if (!xml) return
+  const res = await lobby.selectDeck(game.gameId, xml)
+  if (!res.ok) toast(res.error || 'Could not submit deck')
+  else {
+    toast('Deck submitted to server')
+    render(true)
+  }
+}
+el('readyBtn').onclick = async () => {
+  if (!game.interactive || game.gameId == null) return
+  const joinedMeta = lobby?.state()?.joinedGames?.find((g) => g.id === game.gameId)
+  if (!joinedMeta?.deckLoaded) return toast('Load a deck first')
+  const nextReady = !joinedMeta?.ready
+  const res = await lobby.readyStart(game.gameId, nextReady)
+  if (!res.ok) toast(res.error || 'Could not update ready state')
+  else {
+    toast(nextReady ? 'Marked ready to start' : 'Unmarked ready')
+    render(true)
+  }
+}
+el('forceStartBtn').onclick = async () => {
+  if (!game.interactive || game.gameId == null) return
+  const joinedMeta = lobby?.state()?.joinedGames?.find((g) => g.id === game.gameId)
+  if (!joinedMeta?.deckLoaded) return toast('Load a deck first')
+  const res = await lobby.readyStart(game.gameId, true, true)
+  if (!res.ok) toast(res.error || 'Could not start game')
+  else {
+    toast('Starting game…')
+    render(true)
+  }
+}
+el('leaveGameBtn').onclick = async () => {
+  if (!game.interactive || game.gameId == null) return
+  await lobby.leaveGame(game.gameId)
+}
+el('nextPhaseBtn').onclick = () => {
+  if (!canPlay()) return
+  const next = game.phase + 1
+  if (next >= phases.length) runGameCmd(window.trice.game.nextTurn(game.gameId))
+  else runGameCmd(window.trice.game.setActivePhase(game.gameId, next))
+}
+el('nextTurnBtn').onclick = () => {
+  if (!canPlay()) return
+  runGameCmd(window.trice.game.nextTurn(game.gameId))
+}
+el('untapBtn').onclick = () => {
+  if (!canPlay()) return
+  chime(333)
+  runGameCmd(
+    window.trice.game.setCardAttr(game.gameId, {
+      zone: 'table',
+      attribute: 'AttrTapped',
+      value: '0',
+    }),
+  )
+}
+el('drawBtn').onclick = () => {
+  if (!canPlay()) return
+  chime(481)
+  runGameCmd(window.trice.game.drawCards(game.gameId, 1))
+}
+el('shuffleBtn').onclick = () => {
+  if (!canPlay()) return
+  runGameCmd(window.trice.game.shuffle(game.gameId))
+}
+function syncDicePresets() {
+  const cur = String(el('rollSides').value)
+  for (const btn of el('dicePresets').querySelectorAll('button')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.sides === cur))
+  }
+}
+el('dicePresets').onclick = (e) => {
+  const btn = e.target.closest('button[data-sides]')
+  if (!btn) return
+  el('rollSides').value = btn.dataset.sides
+  syncDicePresets()
+}
+el('rollSides').oninput = syncDicePresets
+el('rollBtn').onclick = () => {
+  if (!canPlay()) return
+  syncDicePresets()
+  el('rollDialog').showModal()
+  el('rollSides').focus()
+  el('rollSides').select()
+}
+el('rollForm').onsubmit = (e) => {
+  e.preventDefault()
+  if (!canPlay()) return
+  const sides = Math.max(2, Math.min(1000, Number(el('rollSides').value) || 20))
+  const count = Math.max(1, Math.min(20, Number(el('rollCount').value) || 1))
+  el('rollDialog').close()
+  runGameCmd(window.trice.game.rollDie(game.gameId, sides, count))
+}
+el('tokenBtn').onclick = () => menus?.openTokenDialog()
+el('gameChatBtn').onclick = () => {
+  unreadChat = false
+  el('gameChatBtn').classList.remove('unread')
+  refreshGameChat()
+  el('gameChatDialog').showModal()
+  el('gameChatInput').focus()
+}
+el('gameChatForm').onsubmit = async (e) => {
+  e.preventDefault()
+  if (!game.interactive || game.gameId == null) return
+  const msg = el('gameChatInput').value.trim()
+  if (!msg) return
+  el('gameChatInput').value = ''
+  await runGameCmd(window.trice.game.say(game.gameId, msg))
+}
+el('moreActionsBtn').onclick = () => {
+  if (!canPlay()) return
+  const conceded = !!game.players[0]?.conceded
+  el('actConcede').textContent = conceded ? 'Unconcede' : 'Concede game'
+  el('tableActionsDialog').showModal()
+}
+el('actDrawBtn').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  runGameCmd(window.trice.game.drawCards(game.gameId, Number(el('actDrawNum').value) || 1))
+}
+el('actMullBtn').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  runGameCmd(window.trice.game.mulligan(game.gameId, Number(el('actMullNum').value)))
+}
+el('actUndoDraw').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  runGameCmd(window.trice.game.undoDraw(game.gameId))
+}
+el('actConcede').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  const conceded = !!game.players[0]?.conceded
+  runGameCmd(window.trice.game.concede(game.gameId, conceded))
 }
 el('launch').onclick = async () => {
   el('launch').disabled = true
@@ -593,9 +1491,27 @@ el('launch').onclick = async () => {
 }
 el('games').onchange = async () => follow(await window.trice.choose(el('games').value), true)
 el('watch').onclick = () => watch(status)
-el('demoMode').onclick = el('back').onclick = demo
+el('demoMode').onclick = el('menuDemo').onclick = demo
+el('back').onclick = el('demoMenu').onclick = menu
+el('menuConnect').onclick = async () => {
+  if (lobby?.state()?.connected) lobby.openLobby()
+  else await lobby.openConnect('standalone')
+}
+el('menuCompanion').onclick = async () => {
+  status = await window.trice.status()
+  updateSources()
+  await lobby.openConnect('companion')
+}
+el('menuPractice').onclick = () => el('importDeck').click()
+el('menuDisconnect').onclick = () => lobby.disconnect()
+el('menuHelp').onclick = () => el('guide').showModal()
+el('menuFull').onclick = () => window.trice.fullscreen()
 el('privacy').onclick = () => {
   privateHand = !privateHand
+  if (privateHand && previewCard?.zone === 'hand') {
+    previewCard = null
+    renderDrawer(null)
+  }
   render(true)
   toast(privateHand ? 'Hand hidden' : 'Hand visible')
 }
@@ -604,11 +1520,18 @@ async function start() {
   await Promise.all([document.fonts.load('600 42px Cinzel'), document.fonts.load('600 24px DM')])
   table = await tabletop(el('world'), {
     tap,
+    dblclick,
     draw,
     move,
     arrow,
     inspect,
     browse,
+    context: (card, x, y) => menus?.handleTableContext(card, x, y),
+    pickTarget: (card) => menus?.tryCompleteAttach(card) || false,
+    hover: (card) => {
+      hoveredCard = card
+      if (card && !card.hidden && !(card.zone === 'hand' && privateHand)) renderDrawer(card)
+    },
     live: () => live,
     art: (card, img) => {
       if (el('library').open) {
@@ -617,17 +1540,50 @@ async function start() {
           if (current?.name === card.name && current.print === card.print) loadArt(pic, img)
         }
       }
+      menus?.refreshDeckArt(card, img)
+      if (previewCard?.name === card.name && previewCard?.print === card.print && drawerOpen) {
+        el('drawerArt').src = img.src || img.toDataURL()
+      }
       if (inspecting?.name === card.name && inspecting?.print === card.print)
         el('preview').querySelector('img').src = img.src
     },
-    editable: () => !live,
+    editable: () => !live || canPlay(),
     camera: (name) => (el('camera').querySelector('span').textContent = name),
   })
+  menus = createMenus({
+    el,
+    toast,
+    getGame: () => game,
+    canPlay,
+    runGameCmd,
+    getTable: () => table,
+    tap,
+    move,
+    browse,
+    inspect,
+  })
+  lobby = createLobby({
+    el,
+    toast,
+    onEnterGame: async (key) => {
+      const data = await window.trice.choose(key)
+      watch(data)
+    },
+    onLeaveLive: () => {
+      if (live && game.interactive) menu()
+    },
+    onStateChange: () => {
+      updateMenu()
+      if (!inMenu && live && game.interactive && !game.started) render(false)
+    },
+  })
+  await lobby.init()
   window.trice.onFeed((data) => follow(data))
   status = await window.trice.status()
   updateSources()
   el('source').hidden = false
-  render(true)
+  syncDrawerVisibility()
+  menu()
   el('loading').hidden = true
 }
 start().catch((err) => {

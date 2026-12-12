@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, nativeTheme, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, nativeTheme, dialog, safeStorage, shell } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const qa = !app.isPackaged && process.env.TRICE_QA
@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false))
-  require('./bridge.cjs').install(win, ipcMain, dialog, qa, app.getPath('userData'))
+  require('./bridge.cjs').install(win, ipcMain, dialog, qa, app.getPath('userData'), safeStorage, shell)
   ipcMain.on('fullscreen', () => win.setFullScreen(!win.isFullScreen()))
   if (qa) {
     win.webContents.on('console-message', (details) => console.log(details.message))
@@ -49,7 +49,7 @@ app.whenReady().then(async () => {
     const timer=setInterval(()=>{
       if(document.getElementById('loading').hidden||tries++>60){
         clearInterval(timer)
-        resolve(document.querySelectorAll('.portrait').length===4 && document.querySelector('#world').width>0)
+        resolve(!document.getElementById('mainMenu').hidden && document.querySelector('#world').width>0)
       }
     },150)
    })`)

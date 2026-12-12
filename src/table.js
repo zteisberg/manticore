@@ -93,10 +93,18 @@ export async function tabletop(canvas, events) {
   let mode = 0,
     hover,
     drag,
+    clickTimer,
+    lastClickUid = null,
+    lastClickTime = 0,
     hasScene = false,
     game,
     frameTime = performance.now(),
     now = 0
+  const setHover = (node) => {
+    if (hover === node) return
+    hover = node
+    events.hover?.(node?.card || null)
+  }
   const mouse = new T.Vector2()
   const resize = () => {
     camera.aspect = innerWidth / innerHeight
@@ -257,7 +265,8 @@ export async function tabletop(canvas, events) {
       if (!n) n = create(card)
       const dest = new T.Vector3(x, y, z)
       const change = !fresh && n.dest.distanceTo(dest) > 0.4
-      if (!hasScene || instant || card.zone === 'deck') {
+      const keepPose = (hover === n || drag?.node === n) && !fresh && !change
+      if (!hasScene || (instant && !keepPose) || card.zone === 'deck') {
         n.group.position.copy(dest)
         n.group.rotation.order = 'YXZ'
         n.group.rotation.set(tilt, yaw, 0)
@@ -324,7 +333,7 @@ export async function tabletop(canvas, events) {
     for (const p of result.positions) place(p.card, p.x, p.z, p.y, p.yaw, p.scale, p.tilt)
     for (const [key, n] of cards) {
       if (!active.has(key)) {
-        if (hover === n) hover = null
+        if (hover === n) setHover(null)
         n.group.removeFromParent()
         n.shadow.removeFromParent()
         for (const m of n.badges) m.material.map.dispose()
@@ -366,14 +375,15 @@ export async function tabletop(canvas, events) {
     }
     hasScene = true
   }
-  function pointer(e) {
+  function pointer(e, exclude = null) {
     mouse.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
     ray.setFromCamera(mouse, camera)
-    return ray.intersectObjects(
-      [...cards.values()].map((n) => n.front),
-      false,
-    )[0]?.object.userData.node
+    const list = []
+    for (const n of cards.values()) if (n !== exclude) list.push(n.front)
+    return ray.intersectObjects(list, false)[0]?.object.userData.node
   }
+  const interactive = (card) =>
+    !card.hidden || (events.editable() && card.side === 0 && card.zone === 'table')
   canvas.addEventListener('pointerdown', (e) => {
     const node = pointer(e)
     canvas.setPointerCapture(e.pointerId)
@@ -386,21 +396,21 @@ export async function tabletop(canvas, events) {
       moved: false,
       shift: e.shiftKey,
     }
-    if (node && e.button === 0 && !node.card.hidden) hover = node
+    if (node && e.button === 0 && interactive(node.card)) setHover(node)
   })
   canvas.addEventListener('pointermove', (e) => {
     const hit = pointer(e)
     if (!drag) {
-      hover = hit
+      setHover(hit)
       canvas.style.cursor = hover ? 'pointer' : 'grab'
       return
     }
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y
-    if (Math.hypot(dx, dy) > 5) drag.moved = true
+    if (Math.hypot(dx, dy) > 10) drag.moved = true
     if (!drag.moved) return
     canvas.style.cursor = 'grabbing'
-    if (drag.node && events.editable() && drag.button === 0 && !drag.node.card.hidden && !drag.shift) {
+    if (drag.node && events.editable() && drag.button === 0 && interactive(drag.node.card) && !drag.shift) {
       const p = ray.ray.intersectPlane(tablePlane, new T.Vector3())
       if (p) drag.point = p
     } else if (!drag.shift) {
@@ -421,22 +431,58 @@ export async function tabletop(canvas, events) {
     const end = pointer(e)
     if (node) {
       if (shift && end && node !== end) events.arrow(node.card, end.card)
-      else if (point) events.move(node.card, point)
-      else if (!moved) {
-        if (button === 2) events.tap(node.card)
-        else if (node.card.zone === 'deck') events.draw(node.card.side)
+      else if (point) {
+        const under = pointer(e, node)?.card || null
+        events.move(node.card, point, under)
+      } else if (!moved) {
+        if (button === 2) {
+          if (events.context) events.context(node.card, e.clientX, e.clientY)
+          else events.tap(node.card)
+        } else if (node.card.zone === 'deck') events.draw(node.card.side)
         else if (['grave', 'rfg'].includes(node.card.zone) && events.live())
           events.browse(node.card.side, node.card.zone)
-        else if (!node.card.hidden) events.inspect(node.card, node.front.material.map.image)
+        else if (interactive(node.card)) {
+          if (events.pickTarget?.(node.card)) {
+            setHover(end)
+            canvas.style.cursor = hover ? 'pointer' : 'grab'
+            return
+          }
+          const canDbl =
+            events.dblclick &&
+            events.editable() &&
+            node.card.side === 0 &&
+            (node.card.zone === 'table' || node.card.zone === 'hand')
+          if (canDbl) {
+            const t = performance.now()
+            if (lastClickUid === node.card.uid && t - lastClickTime < 260) {
+              clearTimeout(clickTimer)
+              lastClickUid = null
+              lastClickTime = 0
+              events.dblclick(node.card)
+            } else {
+              clearTimeout(clickTimer)
+              lastClickUid = node.card.uid
+              lastClickTime = t
+              const snapCard = node.card
+              const snapImg = node.front.material.map.image
+              clickTimer = setTimeout(() => {
+                lastClickUid = null
+                events.inspect(snapCard, snapImg)
+              }, 240)
+            }
+          } else {
+            events.inspect(node.card, node.front.material.map.image)
+          }
+        }
       }
     }
-    hover = end
+    setHover(end)
     canvas.style.cursor = hover ? 'pointer' : 'grab'
   })
-  canvas.onpointerleave = () => (hover = null)
+  canvas.onpointerleave = () => setHover(null)
   canvas.onpointercancel = () => {
     drag = null
-    hover = null
+    setHover(null)
   }
   canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.addEventListener(
@@ -454,8 +500,8 @@ export async function tabletop(canvas, events) {
     const k = 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     const { pitch, yaw, zoom, x, z } = cameraState
-    const distance = (24.5 / zoom) * Math.max(1, 1.56 / camera.aspect)
-    origin.set(x, 0, z)
+    const distance = (26.2 / zoom) * Math.max(1, 1.56 / camera.aspect)
+    origin.set(x, 0, z + 0.32)
     camera.position.setFromSphericalCoords(distance, pitch, yaw).add(origin)
     camera.lookAt(origin)
     for (const n of cards.values()) {
@@ -471,14 +517,13 @@ export async function tabletop(canvas, events) {
         n.spark.material.opacity = card.zone === 'table' ? Math.pow(u, 5) * 0.48 : 0
       } else {
         g.position.lerp(held || dest, k)
-        const offset = held ? 1.22 : raised ? (hand ? 1.07 : 0.23) : 0
+        const offset = held ? 1.22 : raised ? (hand ? 0.42 : 0.22) : 0
         g.position.y += offset * k
-        if (raised && hand) g.position.z -= 0.84 * k
         n.spark.material.opacity *= 1 - k
       }
       g.rotation.y = ease(g.rotation.y, raised && hand ? 0 : n.yaw, k)
       g.rotation.x = ease(g.rotation.x, held ? 0.09 : n.tilt, k)
-      g.scale.setScalar(ease(g.scale.x, n.scale * (raised ? (hand ? 1.32 : 1.065) : 1), k))
+      g.scale.setScalar(ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : 1), k))
       n.aura.visible = !!raised || !!card.attacking
       n.aura.material.color.set(card.attacking ? 0xff7341 : 0xffdda0)
       n.shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)

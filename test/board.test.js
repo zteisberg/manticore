@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pod } from '../src/pods.js'
-import { layout } from '../src/layout.js'
+import { layout, worldToGrid, isHandDrop, dropZoneAt, seatPileSpots } from '../src/layout.js'
 test('each demo beat has distinct seats, unique ids and valid targets across 2–8 players', () => {
   for (let seats = 2; seats <= 8; seats++)
     for (let step = 0; step < 12; step++) {
@@ -31,4 +31,45 @@ test('three subpositions retain their grouped x spacing and independent heights'
   assert.ok(a.x < b.x && b.x < c.x && c.x < d.x)
   assert.ok(c.x - a.x < d.x - c.x)
   assert.ok(a.y < b.y && b.y < c.y)
+})
+test('worldToGrid maps battlefield drop positions back to matching grid columns and rows', () => {
+  const game = {
+    players: [{ deck: 60 }, { deck: 60 }],
+    cards: [
+      { uid: 'a', side: 0, zone: 'table', gx: 0, gy: 0 },
+      { uid: 'b', side: 0, zone: 'table', gx: 6, gy: 1 },
+      { uid: 'c', side: 0, zone: 'table', gx: 12, gy: 2 },
+    ],
+  }
+  const { positions } = layout(game)
+  for (const spot of positions.filter((p) => p.card.zone === 'table')) {
+    const mapped = worldToGrid(game, 0, { x: spot.x, z: spot.z })
+    assert.deepEqual(mapped, { gx: spot.card.gx, gy: spot.card.gy })
+    assert.equal(isHandDrop(game, { x: spot.x, z: spot.z }), false)
+  }
+})
+test('hand drop zone cleanly separates seat 0 hand cards from battlefield rows across 2–8 players', () => {
+  for (let seats = 2; seats <= 8; seats++) {
+    const game = {
+      players: Array.from({ length: seats }, () => ({ deck: 60 })),
+      cards: [
+        { uid: 'r0', side: 0, zone: 'table', gx: 0, gy: 0 },
+        { uid: 'r1', side: 0, zone: 'table', gx: 0, gy: 1 },
+        { uid: 'r2', side: 0, zone: 'table', gx: 0, gy: 2 },
+        { uid: 'h0', side: 0, zone: 'hand' },
+        { uid: 'h1', side: 0, zone: 'hand' },
+      ],
+    }
+    const { positions } = layout(game)
+    for (const spot of positions) {
+      if (spot.card.zone === 'table') assert.equal(isHandDrop(game, spot), false, `table row in ${seats}p`)
+      if (spot.card.zone === 'hand') assert.equal(isHandDrop(game, spot), true, `hand card in ${seats}p`)
+    }
+    for (const pile of seatPileSpots(game, 0)) {
+      assert.equal(dropZoneAt(game, pile), pile.zone, `drop onto ${pile.zone} in ${seats}p`)
+    }
+    assert.equal(dropZoneAt(game, { x: 0, z: 0 }, { side: 0, zone: 'deck' }), 'deck')
+    assert.equal(dropZoneAt(game, { x: 0, z: 0 }, { side: 0, zone: 'grave' }), 'grave')
+    assert.equal(dropZoneAt(game, { x: 0, z: 0 }, { side: 0, zone: 'rfg' }), 'rfg')
+  }
 })

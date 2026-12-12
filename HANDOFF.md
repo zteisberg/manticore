@@ -1,0 +1,169 @@
+# 3Dtrice — Living Handoff & Run Log
+
+> **For agents:** Read this file at the start of a run and update it before finishing whenever code, plans, or builds change. Keep it high-level and scannable: track what changed, why, verification status, and what is planned next.
+
+**Last Updated:** 2026-12-11
+**Last Git Tag:** `v0.2` (standalone Cockatrice v14 client + two-way gameplay, menus, art cache, preview drawer; `v0.1` at `f0e3d9c` is the read-only companion baseline)
+**Working Tree:** Clean on `master` (package version `0.5.0`)
+**Latest Packaged Build:** `D:\3dtrice\builds\3Dtrice-0.5.0\3Dtrice.exe`
+
+---
+
+## Run Log (Newest First)
+
+### 2026-12-11 — Toggleable Hovered Card Preview Drawer + Library Sort/Filter + Drag-to-Pile + Modal Menu Fix
+- **Left-side phase & turn rail (`src/index.html`, `src/style.css`, `src/ui.js`):**
+  - Moved phase switching and pass-turn controls to a basic vertical left-edge rail (`#phaseRail`: all 11 Cockatrice phases `Untap`–`End` + `Next` and `Pass` buttons) and offset left-side seat portraits (`#hud.has-phase-rail`) so they don't overlap. Styled simply for a later visual pass.
+- **Repeating hover animation fix (`src/ui.js`, `src/table.js`):**
+  - Root cause: background room/lobby `server:state` updates triggered `onStateChange` → `render(true)` → `table.set(..., true)`, which snapped every hovered/dragged card back to its rest pose multiple times per second on busy servers, causing the hover lift/scale animation to replay continuously even with a stationary mouse.
+  - Fixed by only refreshing HUD in `onStateChange` during pre-game (`!game.started`, with `instant = false`) and preserving the current animated pose in `table.set()` for any hovered/dragged card whose destination didn't change.
+- **Hovered Card Preview Drawer (`app/cache.cjs`, `src/index.html`, `src/style.css`, `src/ui.js`):**
+  - Extended `cardMeta` IPC with `manacost` and full Oracle `text` from `cards.xml` / `tokens.xml` / `customsets/*.xml`.
+  - Added a toggleable right-side `#cardDrawer` (top-nav icon or `I` shortcut, open state & mode persisted in `localStorage`) with **Both / Art / Text** display modes showing the last hovered visible card's high-res art, mana cost, type line, P/T, live board status (tapped, attacking, counters, annotation), and Oracle rules text without blocking tabletop interactions.
+- **Modal context menu inertness fix (`src/menus.js`):**
+  - Reparented `#contextMenu` (`popover="manual"`) inside the topmost open modal `<dialog>` before calling `showPopover()` (returning it to `document.body` on close) so modal inertness never blocks clicks inside `#deckViewDialog` or `#library`.
+- **Cockatrice-style Library Viewer (`app/cache.cjs`, `app/bridge.cjs`, `app/preload.cjs`, `src/index.html`, `src/style.css`, `src/menus.js`):**
+  - Exposed `cardMeta(names)` IPC returning `maintype`, `type`, `cmc`, and `colors` from `cards.xml` / `tokens.xml` / `customsets/*.xml`.
+  - Added Sort (`Library order`, `Name`, `Type`, `Mana value`, `Color`), Type filter, Color filter pills (`All`, `W`, `U`, `B`, `R`, `G`, `M`, `C`), **Group** section headers, and **Shuffle on close** (auto-checked for full library views, off for top/bottom N).
+- **Drag onto Deck / Graveyard / Exile (`src/layout.js`, `src/table.js`, `src/ui.js`):**
+  - Added `seatPileSpots()` + `dropZoneAt()` combining raycast hit detection (excluding the dragged card) and pile-slot bounds so dragging a card over seat 0's Graveyard, Exile, or Deck moves it to Graveyard, Exile, or **Top of Library** (`x: 0`), even when a pile is currently empty.
+- **Verified:** `npm test` (21/21 passing, with new `dropZoneAt` 2–8p and `getCardMeta` assertions), `npm run build`, and `electron . --check-renderer` (`Table ready`).
+
+### 2026-12-11 — On-Demand Scryfall Art & Token DB + Full Right-Click Context Menus + Library Viewer
+- **Card & Token Art Upgrade (`app/cache.cjs`, `app/bridge.cjs`, `app/preload.cjs`, `app/client.cjs`):**
+  - Merged all printings (`uuid` + `picURL`) across `cards.xml`, `tokens.xml`, `customsets/*.xml`, and local `pics/CUSTOM` + `pics/downloadedPics`.
+  - Added token name aliasing (e.g., `"Treasure"` ↔ `"Treasure Token"`), searchable `tokens` IPC (`window.trice.tokens`), and `card_provider_id` support in `Command_CreateToken`.
+  - Added politely rate-limited on-demand Scryfall image downloading in the main-process cache worker (saving to `<profile>/art-cache`, keeping renderer CSP strict).
+- **Token Picker, Library Viewer & Right-Click Context Menus (`src/menus.js`, `src/index.html`, `src/style.css`, `src/table.js`, `src/ui.js`, `app/proto.cjs`):**
+  - Added `Response_DumpZone` + `dumpZone()` IPC and searchable `#deckViewDialog` (`View library` `F3`, `View top N` `Ctrl+W`, `View bottom N` `Ctrl+Shift+W`, shuffle, and move cards directly out of the library).
+  - Upgraded `#tokenDialog` with live searchable autocomplete from `tokens.xml` + `customsets/*.xml` (auto-filling name, P/T, color, and `providerId`).
+  - Added Top-Layer (`popover="manual"`) right-click context menus (`#contextMenu`) across the **Deck**, **Hand cards**, **Battlefield cards** (including Tap/Untap, Attack, Doesn't untap, Flip, ±/Set counters, Set P/T with ±1 helpers, Set annotation, Attach/Unattach, Clone as token `Ctrl+J`, zone moves), **Graveyard & Exile piles**, **Zone Browser cards** (`#library`), and **Library Viewer cards** (`#deckViewDialog`).
+- **Verified:** `npm test` (21/21 passing), `npm run build`, and `electron . --check-renderer` (`Table ready`).
+
+### 2026-12-11 — Hand Zone Ergonomics, Hover Fix, Roll Dice Modal & Cockatrice Hotkeys
+- **Hand zone & hover fix (`src/layout.js`, `src/table.js`, `src/ui.js`):**
+  - Widened separation between seat 0's battlefield back row (`z ≈ 4.0`) and hand arc (`z = 6.72`), pulled default camera framing back slightly (`26.2`), and removed the `-0.84` z-shift on hovered hand cards that caused a raycast hover/unhover oscillation loop.
+  - Added `isHandDrop()` so dragging a card from the battlefield down to the hand area moves it into `hand` (`Command_MoveCard`), and releasing a dragged hand card inside the hand area cancels cleanly instead of accidentally playing it. Bumped drag threshold to `10px`.
+- **Cockatrice-aligned controls (`src/table.js`, `src/ui.js`, `src/index.html`, `src/style.css`):**
+  - Added double-click to tap/untap permanents on the battlefield and double-click to play cards from hand (while preserving single-click card inspection and right-click tap).
+  - Replaced the hardcoded `d20` button with a **Roll dice** modal (`#rollDialog`) with quick presets (`Coin d2`, `d4`–`d100`) plus custom sides and dice count.
+  - Added Cockatrice default hotkeys: `F5`–`F10` phases, `Tab`/`Ctrl+Space` next phase, `Ctrl+Enter` pass turn, `F11`/`F12` life `−1`/`+1`, `F4` graveyard, `Shift+Enter` table chat, `Ctrl+U/D/E/Shift+D/S/M/T/I`, and hovered-card shortcuts (`Ctrl+Del` graveyard, `Ctrl+B` bottom of library, `Ctrl+.`/`Ctrl+,` counters, `Ctrl+P`/`Alt+N` inspect/edit).
+- **Verified:** `npm test` (20/20 passing, including hand/battlefield drop separation across 2–8 seats), `npm run build`, and `electron . --check-renderer` (`Table ready`).
+
+### 2026-12-11 — Phase 2: Two-Way Basic Gameplay Commands Live
+- **Protocol & Feed (`app/proto.cjs`, `app/feed.cjs`):**
+  - Added full protobuf schemas for basic gameplay commands (`shuffle`, `mulligan`, `roll_die`, `undo_draw`, `flip_card`, `attach_card`, `create_token`, `create_arrow`, `delete_arrow`, `set_card_counter`, `inc_card_counter`, `inc_counter`, `set_counter`, `dump_zone`, `unconcede`) plus `Event_RollDie` and `Event_Shuffle`.
+  - Exposed Cockatrice IDs (`meId`, `cardId`, `ownerId`, `lifeId`, `faceDown`, `locked`, arrow `id`/`ownerId`) and an in-game `log` (`Event_GameSay`, `Event_RollDie`, `Event_Shuffle`) in `Match.view()` for standalone matches.
+- **Client & IPC (`app/client.cjs`, `app/bridge.cjs`, `app/preload.cjs`):**
+  - Added typed command methods on `StandaloneClient` and exposed them under `window.trice.game.*`.
+- **3D Tabletop & HUD (`src/layout.js`, `src/table.js`, `src/ui.js`, `src/index.html`, `src/style.css`):**
+  - Enabled interactive standalone play (`editable: () => !live || canPlay()`) with `worldToGrid()` mapping 3D card drops to Cockatrice `(gx, gy)` slots, plus own face-down permanent interaction.
+  - Wired direct 3D actions (click deck to draw, right-click to tap/untap, drag to play/reposition, Shift+drag to toggle arrows), full Card Inspector actions (tap, attack, flip, lock untap, +/- counters, inline P/T & annotation editor, zone moves to hand/grave/exile/top or bottom of deck), clickable phase diamonds + Next Phase / Pass Turn buttons, +/-1 (±5 with Shift) life controls on seat 0, footer action bar (Untap, Draw, Shuffle, Token, d20, Chat, More → draw N / mulligan / custom die / undo draw / concede), and Cockatrice-style `Ctrl+U/D/S/I/Space/Enter` shortcuts.
+- **Verified:** `npm test` (19/19 passing), `npm run build`, and `electron . --check-renderer` (`Table ready`).
+
+### 2026-12-11 — Host Force-Start (`Start now`) & Pre-Game Seat Ready Indicators
+- **Root cause:** Servatrice (`Server_Game::doStartGameIfReady`) only auto-starts on `ready: true` once `player_count === max_players`. Creating a 4-player game with 2 players required the host to send `Command_ReadyStart { ready: true, force_start: true }`.
+- **Implemented:**
+  - Added `forceStart` support to `readyStart(gameId, ready, forceStart)` across `app/client.cjs`, `app/bridge.cjs`, `app/preload.cjs`, and `src/lobby.js`, plus a host-only **Start now** button (`#forceStartBtn`) in the pre-game bar (`src/index.html`, `src/style.css`, `src/ui.js`).
+  - Tracked per-player `ready_start` and `deck_hash` in `Match` (`app/feed.cjs`) so seat HUD labels show `No deck` / `Deck` / `Ready` and the top banner displays `<seats>/<maxPlayers> seats · <n> ready` before game start.
+- **Verified:** `npm test` (17/17 passing, including `force_start` wire assertion), `npm run build`, and `electron . --check-renderer` (`Table ready`).
+
+### 2026-12-11 — Fix `Command_DeckSelect` `RespNameNotFound` Bug
+- **Root cause:** `app/client.cjs` serialized `deck_id: -1` inside `Command_DeckSelect`. In Servatrice (`Server_Player::cmdDeckSelect`), `cmd.has_deck_id()` is checked before `cmd.deck()`, causing the server to look up remote deck ID `-1` and return `RespNameNotFound` ("User or target not found").
+- **Fix:** Omitted `deck_id` when submitting local `.cod` XML in `selectDeck()` (`app/client.cjs`) and added a regression check in `test/client.test.cjs`.
+- **Verified:** `npm test` (17/17 passing), `npm run build`, `electron . --check-renderer` (`Table ready`).
+
+### 2026-12-11 — Functional Main Menu Default + Safe HTML MOTD + Port 443 Default
+- **Live verification:** Successfully connected to Rooster Ranges (`server.cockatrice.us:443` via WSS, protocol v14, server `3.2.0`), authenticated, auto-joined Magic room (203 players / 70 games), and measured live latency.
+- **UI & Startup Fixes:**
+  - Replaced auto-starting into the Demo match with a functional **Main Menu** landing screen (`#mainMenu` in `src/index.html`, `src/style.css`, `src/ui.js`) offering Connect to Server (or Open Server Lobby / Disconnect once connected), Open Deck (Practice), Watch Cockatrice, Demo Match, Controls, and Fullscreen. Updated `--check-renderer` in `app/main.cjs` accordingly.
+  - Sanitized and rendered Cockatrice HTML MOTD (`Event_ServerMessage`) in the lobby banner (`src/lobby.js`, `src/style.css`) with allowlisted formatting tags and external `http(s)` link opening via `shell.openExternal` (`openExternal` IPC in `app/bridge.cjs` / `app/preload.cjs`).
+  - Changed the Rooster Ranges server preset default port to `443` (`app/auth.cjs`, `src/index.html`) so `auto` transport connects over WSS out of the box.
+- **Verified:** `npm test` (17/17 passing), `npm run build`, and `electron . --check-renderer` (`Table ready`).
+- **Note:** Main Menu styling is intentionally minimal/functional for a later visual redesign pass.
+
+### 2026-12-11 — Standalone Client Phase 1 (Protocol, Auth, Lobby) + `v0.1` Tag + `0.5.0` Build
+- **Baseline:** Committed and tagged existing read-only companion state as `v0.1` (`f0e3d9c`).
+- **Direction:** Pivoted from read-only Qt-stderr log tailing toward a standalone Cockatrice v14 client supporting two-way play, starting with networking, authentication, server menus, and lobby management.
+- **Implemented:** Zero-dep protobuf wire codec (`app/proto.cjs`), Cockatrice 3.1.2 auth/scrypt crypto (`app/auth.cjs`), TCP/WebSocket client (`app/client.cjs`), DPAPI-encrypted server profile store (`app/store.cjs`), IPC bridge + shared `Feed.packet()` integration, Connect/Auth & Server Lobby UI (`src/lobby.js`, `src/index.html`, `src/style.css`, `src/ui.js`), and pre-game controls (`Load deck`, `Ready`, `Leave`).
+- **Verified:** `npm test` (17/17 passing, including mock TCP Servatrice E2E tests), `npm run build`, `electron . --check-renderer`, and packaged `D:\3dtrice\builds\3Dtrice-0.5.0\3Dtrice.exe --check-renderer`.
+- **Docs:** Added `AGENTS.md` and `HANDOFF.md` for cross-run continuity.
+- **Next:** Test `3Dtrice-0.5.0` against a live Cockatrice server, commit/tag `v0.2` once happy, then start Phase 2 (two-way in-game tabletop commands).
+
+---
+
+## 1. Current State Summary
+
+We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standalone Cockatrice v14 client** capable of full two-way interactions.
+
+### Completed (Phase 1 — Protocol, Auth, Menus & Lobby)
+
+1. **Binary Protobuf Codec (`app/proto.cjs`)**
+   - Zero-dependency Protobuf wire encoder/decoder matching Cockatrice 3.1.2 (`libcockatrice_protocol/pb`).
+   - Supports varints, negative 32-bit enums (e.g. `RespNotConnected = -1`), ZigZag `sint32`, proto2 extensions, repeated fields, and graceful skipping of unknown wire tags.
+   - Includes schemas for session/auth, rooms, lobby games, room chat, all mirrored `GameEvent` types, and foundational `GameCommand` types (`deck_select`, `ready_start`, `leave_game`, `game_say`, `concede`, `draw_cards`, `move_card`, `set_card_attr`, `next_turn`, `set_active_phase`).
+
+2. **Cockatrice Auth & Crypto (`app/auth.cjs`)**
+   - Exact match for `passwordhasher.cpp` / `remote_client.cpp` / `featureset.cpp`:
+     - Guest / unregistered login
+     - Legacy 1000-round SHA-512 (`salt + base64(sha512^1000(salt + password))`)
+     - Scrypt (64-byte verifier, `N=32768, r=8, p=1` defaults, parameter sanity bounds) + HMAC-SHA256 challenge-response (`$challenge$<nonce>$<mac>`)
+     - Automatic legacy-to-scrypt migration (`Command_SubmitPasswordVerifier`) with downgrade protection
+     - SHA-1 per-host `clientid` and Cockatrice's 14 default `clientfeatures`
+   - Presets for Rooster Ranges (`server.cockatrice.us`), Tetrarch (`mtg.tetrarch.co`), Chickatrice (`mtg.chickatrice.net`), and Local Servatrice (`127.0.0.1`).
+
+3. **Standalone Network Client (`app/client.cjs`)**
+   - Supports both **TCP** (4-byte big-endian framing, v14 empty handshake frame, 60-byte `<?xm` banner skip) and **WebSocket** (`ws://` / `wss://` to `/servatrice`).
+   - Full connection/auth/register/activate state machine, `cmd_id` request-response tracking with timeouts, 15s keepalive pings with latency measurement, room auto-join, room chat, game list updates, create/join/spectate games, and pre-game `selectDeck` / `readyStart` / `leaveGame`.
+   - Emits `game-packet` events directly into `Feed.packet()` (`app/feed.cjs`), reusing the existing `Match` board-state engine.
+
+4. **Encrypted Saved Profiles (`app/store.cjs`) & IPC Bridge (`app/bridge.cjs`, `app/preload.cjs`, `app/main.cjs`)**
+   - Persists `baseClientId` and server profiles in `<profile>/servers.json`.
+   - Encrypts remembered passwords / scrypt verifiers via Electron `safeStorage` (Windows DPAPI).
+   - Preserves existing Watch-Cockatrice companion, Practice, and Demo modes alongside the new `window.trice.server.*` API.
+
+5. **Auth Menus & Server Lobby UI (`src/index.html`, `src/style.css`, `src/lobby.js`, `src/ui.js`)**
+   - **Connect modal**: tabbed between **Server client** (presets, saved profiles, host/port/transport, sign-in/register/activate, remember login) and **Watch Cockatrice**.
+   - **Server Lobby modal**: server info, MOTD, ping, rooms sidebar, online users list, filterable games list, Create Game dialog (with room game types), Password dialog, live room chat, and active-game jump/leave bar.
+   - **Pre-game footer bar**: when seated in a standalone match before game start, shows `Load deck` (`.cod` picker → `Command_DeckSelect`), `Ready` toggle (`Command_ReadyStart`), and `Leave` (`Command_LeaveGame`).
+
+6. **Verification**
+   - `npm test`: **17/17 passing** (including `test/client.test.cjs` with a real local TCP mock Servatrice server covering v14 banner handshake, scrypt challenge-response auth, auto-join room, chat, game join, deck select, ready, leave, and `Feed` board sync).
+   - `npm run build`: succeeds cleanly.
+   - `electron . --check-renderer` and `D:\3dtrice\builds\3Dtrice-0.5.0\3Dtrice.exe --check-renderer`: both exit `0` (`Table ready`).
+
+---
+
+## 2. Known Gaps & Things to Verify Live
+
+- **Live public server verification**: Rooster Ranges (`server.cockatrice.us:443` WSS) login, auto-join room, and game list verified live. Joining/creating a match and playing a full round live is next to exercise.
+- **WebSocket automated test**: `openWebSocket()` is now verified live against Rooster Ranges over WSS, though `test/client.test.cjs` still tests TCP only.
+- **Git commit**: The Phase 1 standalone client work (`0.5.0`) is currently uncommitted in the working tree so the user can test `3Dtrice-0.5.0` first before committing/tagging `v0.2`.
+- **Electron 45 deprecation log**: `safeStorage.isEncryptionAvailable()` prints a deprecation warning in stderr (Electron 45 recommends `isAsyncEncryptionAvailable` in future versions); harmless right now.
+- **Two-way gameplay live testing**: All Phase 2 basic gameplay commands are implemented and verified against the mock Servatrice server, ready for live playtesting between 3Dtrice and Cockatrice.
+- **Advanced tabletop commands (Phase 3 candidates)**: Library search / scry (`Command_DumpZone` + reveal/top-of-deck view), attaching auras/equipment (`Command_AttachCard` drag/UI), multiple counter colors/types on cards, commander damage / custom player counters, sideboard/game-reset loop, and card right-click context menu.
+
+---
+
+## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
+
+The transport, auth, lobby, and generic `client.sendGameCommand(gameId, cmd)` pipeline are already in place. To make live standalone games fully playable on the 3D table:
+
+1. **Expose Cockatrice IDs in `Match.view()` (`app/feed.cjs`)**
+   - Add `cardId: c.id` and `ownerId: p.id` on each card object returned by `Match.view()`, plus `meId: this.me` on the match view. (Currently only synthetic `uid` and seat index `side` are exposed.)
+   - Track `deck_hash` / `ready_start` per player in `Match` so the pre-game table can display who has loaded a deck and who is ready.
+
+2. **Add remaining outbound GameCommand schemas (`app/proto.cjs`) & IPC (`app/client.cjs`, `app/bridge.cjs`, `app/preload.cjs`)**
+   - Already defined in `proto.cjs`: `draw_cards` (1006), `set_card_attr` (1013), `ready_start` (1016), `concede` (1017), `next_turn` (1022), `set_active_phase` (1023), `move_card` (1027), `deck_select` (1029), `leave_game` (1001), `game_say` (1002).
+   - Add schemas for: `shuffle` (1003), `mulligan` (1004), `roll_die` (1005), `undo_draw` (1007), `flip_card` (1008), `attach_card` (1009), `create_token` (1010), `create_arrow` (1011), `delete_arrow` (1012), `set_card_counter` (1014), `inc_card_counter` (1015), `inc_counter` (1018), `set_counter` (1020), `dump_zone` (1024).
+   - Expose a clean IPC surface under `window.trice.game` (or `window.trice.server.gameCommand(...)`).
+
+3. **Wire 3D tabletop interactions (`src/ui.js`, `src/table.js`, `src/layout.js`)**
+   - Enable `editable: () => !live || Boolean(game.interactive && game.started && !game.spectating)`.
+   - Route interactions when `live && game.interactive` instead of mutating local state directly (let the server broadcast the authoritative `Event_*` back):
+     - Right-click card → `set_card_attr` (`AttrTapped`)
+     - Click own deck → `draw_cards` (`number: 1`)
+     - Drag card (hand → battlefield, battlefield → battlefield, or inspector → grave/exile/hand/deck) → `move_card` (converting 3D drop coordinates to Cockatrice grid `(x, y)` coordinates)
+     - Shift+drag between cards/players → `create_arrow` / `delete_arrow`
+     - Card inspector buttons → tap/untap, `+1/-1` counter (`inc_card_counter`), flip (`flip_card`), move to graveyard / exile / hand / top or bottom of library
+     - Player portrait / HUD controls → life `+1/-1` (`inc_counter` on `counter_id: 0`), phase bar clicks (`set_active_phase`), next turn button (`next_turn`), untap all (`set_card_attr` without `card_id`), shuffle, mulligan, roll die, concede, and an in-game chat/log drawer (`game_say` + `Event_GameSay`).

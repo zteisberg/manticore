@@ -12,14 +12,14 @@ export const accents = [
 ]
 export function seatAt(side, total) {
   if (total <= 2)
-    return { x: 0, z: side ? -3.15 : 2.76, sign: side ? -1 : 1, edge: -1, scale: 1, top: side ? 28 : 71 }
+    return { x: 0, z: side ? -3.2 : 2.15, sign: side ? -1 : 1, edge: -1, scale: 1, top: side ? 28 : 71 }
   const rows = Math.ceil(total / 2)
   const solo = total % 2 === 1 && side === 0
   const left = side < rows
   const row = left ? rows - 1 - side : side - rows
   const sign = row < rows / 2 ? -1 : 1
-  const z = rows === 2 ? (sign > 0 ? 2.68 : -3.2) : -5.95 + ((row + 0.5) * 11.25) / rows
-  const scale = solo && rows === 2 ? 0.88 : Math.min(0.555, 1.53 / rows)
+  const z = rows === 2 ? (sign > 0 ? 2.15 : -3.25) : -5.95 + ((row + 0.5) * 10.6) / rows
+  const scale = solo && rows === 2 ? 0.86 : Math.min(0.555, 1.53 / rows)
   return {
     x: solo ? 0 : left ? -4.46 : 4.46,
     z,
@@ -86,11 +86,11 @@ export function layout(game) {
         add(
           card,
           front ? x : x - 5.55,
-          front ? 6.37 + x * x * 0.044 : -7.38 - x * x * 0.048,
-          (front ? 0.81 : 0.25) + i * Math.min(0.054, 1 / visible.length),
-          -x * (front ? 0.085 : 0.12),
-          front ? 1.13 : 0.75,
-          front ? 0.5 : 0.06,
+          front ? 6.72 + x * x * 0.036 : -7.38 - x * x * 0.048,
+          (front ? 0.84 : 0.25) + i * Math.min(0.054, 1 / visible.length),
+          -x * (front ? 0.075 : 0.12),
+          front ? 1.08 : 0.75,
+          front ? 0.48 : 0.06,
         )
       })
     }
@@ -121,7 +121,7 @@ export function layout(game) {
       const level = occupied.get(k) || 0
       occupied.set(k, level + 1)
       const dx = (col - (width - 1) * 0.5) * step + sub * step * 0.17
-      const z = cz + sign * ((row - 1) * 2.03 + 0.25 * sub) * s
+      const z = cz + sign * ((row - 1) * 1.85 + 0.24 * sub) * s
       add(
         c,
         cx + dx * s,
@@ -146,4 +146,57 @@ export function layout(game) {
     }
   }
   return { positions, seats }
+}
+export function seatPileSpots(game, side = 0) {
+  const total = Math.max(2, game.players.length)
+  const multi = total > 2
+  const seat = seatAt(side, total)
+  const { sign, x: cx, z: cz, scale: s, edge } = seat
+  const front = side === 0
+  const outside = multi && !seat.solo ? edge : 1
+  const deckX = multi ? cx + outside * 6.35 * s : front ? 7.18 : 7.74
+  const deckZ = multi ? cz + sign * 1.62 * s : front ? 3.72 : -4.72
+  const pileZ = multi ? cz - sign * 1.1 * s : sign * 1.25
+  const rfgX = multi ? cx - outside * 6.51 * s : -6.48
+  return [
+    { zone: 'deck', x: deckX, z: deckZ, scale: s },
+    { zone: 'grave', x: deckX, z: pileZ, scale: s },
+    { zone: 'rfg', x: rfgX, z: pileZ, scale: s },
+  ]
+}
+export function handDropZ(game) {
+  const total = game.players.length
+  const seat = seatAt(0, Math.max(2, total))
+  // Sits squarely in the open channel between seat 0's back row and the hand arc.
+  return Math.max(5.15, Math.min(5.95, seat.z + 2.95 * seat.scale))
+}
+export function isHandDrop(game, p) {
+  return p.z >= handDropZ(game)
+}
+export function dropZoneAt(game, p, under = null) {
+  if (
+    under &&
+    under.side === 0 &&
+    (under.zone === 'deck' || under.zone === 'grave' || under.zone === 'rfg')
+  ) {
+    return under.zone
+  }
+  if (isHandDrop(game, p)) return 'hand'
+  for (const spot of seatPileSpots(game, 0)) {
+    if (Math.abs(p.x - spot.x) <= 1.35 * spot.scale && Math.abs(p.z - spot.z) <= 1.65 * spot.scale) {
+      return spot.zone
+    }
+  }
+  return 'table'
+}
+export function worldToGrid(game, side, p) {
+  const total = game.players.length
+  const multi = total > 2
+  const { sign, x: cx, z: cz, scale: s } = seatAt(side, total)
+  const field = game.cards.filter((c) => c.side === side && c.zone === 'table')
+  const width = Math.max(5, ...field.map((c) => Math.floor((c.gx || 0) / 3) + 1))
+  const step = Math.min(2.3, (multi ? 10.55 : 11.15) / width)
+  const gy = Math.max(0, Math.min(2, Math.round((p.z - cz) / (sign * s * 1.85) + 1)))
+  const col = Math.max(0, Math.min(24, Math.round((p.x - cx) / (s * step) + (width - 1) * 0.5)))
+  return { gx: col * 3, gy }
 }

@@ -1,0 +1,1061 @@
+// Context menus, library viewer, prompt helper, and token picker for 3Dtrice.
+
+function adjustPt(current, dp, dt) {
+  const m = /^([+-]?\d+)\s*\/\s*([+-]?\d+)$/.exec(String(current || '').trim())
+  if (!m) {
+    const fmt = (n) => (n >= 0 ? `+${n}` : `${n}`)
+    return `${fmt(dp)}/${fmt(dt)}`
+  }
+  const p = Number(m[1]) + dp
+  const t = Number(m[2]) + dt
+  const signed = m[1].startsWith('+') || m[1].startsWith('-') || m[2].startsWith('+') || m[2].startsWith('-')
+  if (signed) {
+    const fmt = (n) => (n >= 0 ? `+${n}` : `${n}`)
+    return `${fmt(p)}/${fmt(t)}`
+  }
+  return `${p}/${t}`
+}
+
+export function createMenus({
+  el,
+  toast,
+  getGame,
+  canPlay,
+  runGameCmd,
+  getTable,
+  tap,
+  move,
+  browse,
+  inspect,
+}) {
+  const menuEl = el('contextMenu')
+  let menuOpen = false
+  let pendingAttach = null // card being attached to another battlefield card
+  let activeDeckView = null // { numberCards, isReversed, cards, total, meta, colorFilter, shuffled }
+  let selectedTokenProviderId = ''
+  let promptResolve = null
+
+  function closeContextMenu() {
+    if (!menuOpen) return
+    menuOpen = false
+    try {
+      if (menuEl.matches(':popover-open')) menuEl.hidePopover()
+    } catch {
+      menuEl.hidden = true
+    }
+    menuEl.replaceChildren()
+    if (menuEl.parentElement !== document.body) document.body.append(menuEl)
+  }
+
+  function showContextMenu(x, y, items) {
+    closeContextMenu()
+    if (!items.length) return
+    const frag = document.createDocumentFragment()
+    for (const item of items) {
+      if (item === 'sep') {
+        const sep = document.createElement('div')
+        sep.className = 'ctx-sep'
+        frag.append(sep)
+      } else if (item.header) {
+        const h = document.createElement('div')
+        h.className = 'ctx-head'
+        h.textContent = item.header
+        frag.append(h)
+      } else {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.className = 'ctx-item' + (item.danger ? ' danger' : '')
+        b.disabled = Boolean(item.disabled)
+        b.append(document.createTextNode(item.label))
+        if (item.shortcut) {
+          const k = document.createElement('kbd')
+          k.textContent = item.shortcut
+          b.append(k)
+        }
+        b.onclick = () => {
+          closeContextMenu()
+          item.onClick?.()
+        }
+        frag.append(b)
+      }
+    }
+    // Reparent inside the topmost open modal <dialog> so modal inertness never blocks menu clicks.
+    const host = [...document.querySelectorAll('dialog[open]')].at(-1) || document.body
+    if (menuEl.parentElement !== host) host.append(menuEl)
+    menuEl.replaceChildren(frag)
+    menuOpen = true
+    try {
+      menuEl.showPopover()
+    } catch {
+      menuEl.hidden = false
+    }
+    const rect = menuEl.getBoundingClientRect()
+    const pad = 10
+    const left = Math.max(pad, Math.min(x, window.innerWidth - rect.width - pad))
+    const top = Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad))
+    menuEl.style.left = left + 'px'
+    menuEl.style.top = top + 'px'
+  }
+  el('library')?.addEventListener('close', closeContextMenu)
+
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (menuOpen && !menuEl.contains(e.target)) closeContextMenu()
+    },
+    true,
+  )
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      if (menuOpen) {
+        e.preventDefault()
+        closeContextMenu()
+      } else if (pendingAttach) {
+        pendingAttach = null
+        toast('Attachment cancelled')
+      }
+    }
+  })
+
+  // --- Compact Value Prompt Dialog ---
+  function askValue({ meta = 'Action', title, label, value = '', type = 'text', min, max, quick = [] }) {
+    return new Promise((resolve) => {
+      promptResolve = resolve
+      el('promptMeta').textContent = meta
+      el('promptTitle').textContent = title
+      el('promptLabel').textContent = label
+      const input = el('promptInput')
+      input.type = type
+      input.value = String(value)
+      if (min != null) input.min = String(min)
+      else input.removeAttribute('min')
+      if (max != null) input.max = String(max)
+      else input.removeAttribute('max')
+
+      const quickEl = el('promptQuick')
+      quickEl.hidden = !quick.length
+      quickEl.replaceChildren(
+        ...quick.map((q) => {
+          const b = document.createElement('button')
+          b.type = 'button'
+          b.className = 'action'
+          b.textContent = q.label
+          b.onclick = () => {
+            if (typeof q.apply === 'function') input.value = q.apply(input.value)
+            else input.value = String(q.value)
+            input.focus()
+          }
+          return b
+        }),
+      )
+
+      el('promptDialog').showModal()
+      input.focus()
+      input.select()
+    })
+  }
+
+  el('promptForm').onsubmit = (e) => {
+    e.preventDefault()
+    const val = el('promptInput').value
+    const resolve = promptResolve
+    promptResolve = null
+    el('promptDialog').close()
+    resolve?.(val)
+  }
+  el('promptDialog').onclose = () => {
+    if (promptResolve) {
+      const resolve = promptResolve
+      promptResolve = null
+      resolve(null)
+    }
+  }
+
+  // --- Helpers for live game commands ---
+  function moveCardCmd(card, targetZone, extra = {}) {
+    const game = getGame()
+    if (!canPlay()) return
+    return runGameCmd(
+      window.trice.game.moveCard(game.gameId, {
+        startPlayerId: game.meId,
+        startZone: card.zone,
+        cardId: card.cardId,
+        targetPlayerId: game.meId,
+        targetZone,
+        x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+        y: extra.y ?? 0,
+        faceDown: extra.faceDown,
+        tapped: extra.tapped,
+      }),
+    )
+  }
+
+  function moveTopOfDeck(targetZone, extra = {}) {
+    const game = getGame()
+    if (!canPlay()) return
+    return runGameCmd(
+      window.trice.game.moveCard(game.gameId, {
+        startPlayerId: game.meId,
+        startZone: 'deck',
+        cardId: 0,
+        targetPlayerId: game.meId,
+        targetZone,
+        x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+        y: extra.y ?? 0,
+        faceDown: extra.faceDown,
+      }),
+    )
+  }
+
+  async function millCards(count) {
+    const game = getGame()
+    const n = Math.max(1, Math.min(99, Number(count) || 1))
+    for (let i = 0; i < n; i++) {
+      const res = await window.trice.game.moveCard(game.gameId, {
+        startPlayerId: game.meId,
+        startZone: 'deck',
+        cardId: 0,
+        targetPlayerId: game.meId,
+        targetZone: 'grave',
+        x: 0,
+        y: 0,
+      })
+      if (!res?.ok) {
+        toast(res?.error || 'Could not mill card')
+        break
+      }
+    }
+  }
+
+  async function promptEditPt(card) {
+    const game = getGame()
+    const val = await askValue({
+      meta: card.name || 'Card',
+      title: 'Set Power / Toughness',
+      label: 'Power / Toughness',
+      value: card.pt || '',
+      quick: [
+        { label: '+1/+1', apply: (v) => adjustPt(v, 1, 1) },
+        { label: '−1/−1', apply: (v) => adjustPt(v, -1, -1) },
+        { label: '+1/+0', apply: (v) => adjustPt(v, 1, 0) },
+        { label: '+0/+1', apply: (v) => adjustPt(v, 0, 1) },
+        { label: 'Clear', value: '' },
+      ],
+    })
+    if (val === null) return
+    await runGameCmd(
+      window.trice.game.setCardAttr(game.gameId, {
+        zone: 'table',
+        cardId: card.cardId,
+        attribute: 'AttrPT',
+        value: val.trim(),
+      }),
+    )
+  }
+
+  async function promptEditAnnotation(card) {
+    const game = getGame()
+    const val = await askValue({
+      meta: card.name || 'Card',
+      title: 'Set Annotation',
+      label: 'Label text',
+      value: card.note || '',
+      quick: [{ label: 'Clear', value: '' }],
+    })
+    if (val === null) return
+    await runGameCmd(
+      window.trice.game.setCardAttr(game.gameId, {
+        zone: 'table',
+        cardId: card.cardId,
+        attribute: 'AttrAnnotation',
+        value: val.trim(),
+      }),
+    )
+  }
+
+  async function promptSetCounter(card) {
+    const game = getGame()
+    const current = card.counters?.[0] ?? 0
+    const val = await askValue({
+      meta: card.name || 'Card',
+      title: 'Set Card Counters',
+      label: 'Counter value',
+      value: current,
+      type: 'number',
+      min: 0,
+      max: 999,
+      quick: [
+        { label: '0', value: 0 },
+        { label: '1', value: 1 },
+        { label: '3', value: 3 },
+        { label: '5', value: 5 },
+      ],
+    })
+    if (val === null) return
+    await runGameCmd(
+      window.trice.game.setCardCounter(game.gameId, {
+        zone: 'table',
+        cardId: card.cardId,
+        counterId: 0,
+        value: Math.max(0, Number(val) || 0),
+      }),
+    )
+  }
+
+  function cloneCardAsToken(card) {
+    const game = getGame()
+    if (!canPlay() || !card) return
+    runGameCmd(
+      window.trice.game.createToken(game.gameId, {
+        name: card.name || 'Token',
+        pt: card.pt || '',
+        annotation: card.note || 'Copy',
+        providerId: card.print || '',
+      }),
+      `Cloned ${card.name || 'card'}`,
+    )
+  }
+
+  // --- Attach targeting ---
+  function startAttach(card) {
+    pendingAttach = card
+    toast(`Click a card on the battlefield to attach ${card.name || 'card'} (Esc to cancel)`)
+  }
+
+  function tryCompleteAttach(targetCard) {
+    if (!pendingAttach) return false
+    const src = pendingAttach
+    pendingAttach = null
+    const game = getGame()
+    if (!canPlay() || targetCard.zone !== 'table' || targetCard.uid === src.uid) {
+      toast('Attachment cancelled')
+      return true
+    }
+    runGameCmd(
+      window.trice.game.attachCard(game.gameId, {
+        startZone: src.zone,
+        cardId: src.cardId,
+        targetPlayerId: targetCard.ownerId,
+        targetZone: 'table',
+        targetCardId: targetCard.cardId,
+      }),
+      `Attached to ${targetCard.name || 'card'}`,
+    )
+    return true
+  }
+
+  // --- Library Viewer (`Command_DumpZone`) ---
+  const TYPE_ORDER = [
+    'Creature',
+    'Planeswalker',
+    'Instant',
+    'Sorcery',
+    'Artifact',
+    'Enchantment',
+    'Battle',
+    'Land',
+  ]
+  const COLOR_LABELS = {
+    w: 'White',
+    u: 'Blue',
+    b: 'Black',
+    r: 'Red',
+    g: 'Green',
+    m: 'Multicolor',
+    c: 'Colorless',
+  }
+  const COLOR_ORDER = ['w', 'u', 'b', 'r', 'g', 'm', 'c']
+
+  function cardColorBucket(colors) {
+    const clean = String(colors || '')
+      .toLowerCase()
+      .replace(/[^wubrg]/g, '')
+    if (!clean) return 'c'
+    if (clean.length > 1) return 'm'
+    return clean
+  }
+
+  function cardMetaFor(card) {
+    return activeDeckView?.meta?.[card.name] || { maintype: '', type: '', colors: '', cmc: 0 }
+  }
+
+  function cardGroupKey(card, sortBy) {
+    const m = cardMetaFor(card)
+    if (sortBy === 'type') return m.maintype || 'Other'
+    if (sortBy === 'cmc') return `Mana value ${m.cmc ?? 0}`
+    if (sortBy === 'color') return COLOR_LABELS[cardColorBucket(m.colors)] || 'Colorless'
+    return ''
+  }
+
+  function renderDeckView() {
+    const grid = el('deckViewCards')
+    const table = getTable()
+    if (!activeDeckView) return
+    const query = el('deckViewFilter').value.trim().toLowerCase()
+    const typeFilter = el('deckViewType').value
+    const colorFilter = activeDeckView.colorFilter || ''
+    const sortBy = el('deckViewSort').value
+    const grouped = el('deckViewGroup').checked && ['type', 'cmc', 'color'].includes(sortBy)
+
+    const filtered = activeDeckView.cards.filter((c) => {
+      const m = cardMetaFor(c)
+      if (query) {
+        const hay = `${c.name} ${m.type} ${m.maintype}`.toLowerCase()
+        if (!hay.includes(query)) return false
+      }
+      if (typeFilter) {
+        if (m.maintype !== typeFilter && !m.type.toLowerCase().includes(typeFilter.toLowerCase()))
+          return false
+      }
+      if (colorFilter) {
+        const bucket = cardColorBucket(m.colors)
+        if (colorFilter === 'm' || colorFilter === 'c') {
+          if (bucket !== colorFilter) return false
+        } else if (
+          !String(m.colors || '')
+            .toLowerCase()
+            .includes(colorFilter)
+        ) {
+          return false
+        }
+      }
+      return true
+    })
+
+    const sorted = filtered.slice()
+    if (sortBy === 'name') {
+      sorted.sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
+    } else if (sortBy === 'type') {
+      sorted.sort((a, b) => {
+        const ta = cardMetaFor(a).maintype || 'Other'
+        const tb = cardMetaFor(b).maintype || 'Other'
+        const ia = TYPE_ORDER.indexOf(ta)
+        const ib = TYPE_ORDER.indexOf(tb)
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || ta.localeCompare(tb) || a.name.localeCompare(b.name)
+      })
+    } else if (sortBy === 'cmc') {
+      sorted.sort(
+        (a, b) => (cardMetaFor(a).cmc ?? 0) - (cardMetaFor(b).cmc ?? 0) || a.name.localeCompare(b.name),
+      )
+    } else if (sortBy === 'color') {
+      sorted.sort((a, b) => {
+        const ca = COLOR_ORDER.indexOf(cardColorBucket(cardMetaFor(a).colors))
+        const cb = COLOR_ORDER.indexOf(cardColorBucket(cardMetaFor(b).colors))
+        return ca - cb || a.name.localeCompare(b.name)
+      })
+    }
+
+    el('deckViewMeta').textContent =
+      filtered.length === activeDeckView.cards.length
+        ? `Library · ${activeDeckView.total} total`
+        : `Showing ${filtered.length} of ${activeDeckView.cards.length} · ${activeDeckView.total} total`
+
+    grid.replaceChildren()
+    if (!sorted.length) {
+      const p = document.createElement('p')
+      p.textContent = activeDeckView.cards.length ? 'No cards match your filter.' : 'Library is empty.'
+      grid.append(p)
+      return
+    }
+
+    const shown = sorted.slice(0, 240)
+    const groupCounts = new Map()
+    if (grouped) {
+      for (const c of shown) {
+        const g = cardGroupKey(c, sortBy)
+        groupCounts.set(g, (groupCounts.get(g) || 0) + 1)
+      }
+    }
+
+    let lastGroup = null
+    for (const c of shown) {
+      if (grouped) {
+        const g = cardGroupKey(c, sortBy)
+        if (g !== lastGroup) {
+          lastGroup = g
+          const head = document.createElement('div')
+          head.className = 'card-group-head'
+          head.textContent = `${g} · ${groupCounts.get(g)}`
+          grid.append(head)
+        }
+      }
+      const b = document.createElement('button')
+      b.type = 'button'
+      const pic = new Image()
+      const label = document.createElement('span')
+      label.textContent = c.name || 'Unknown card'
+      pic.alt = label.textContent
+      pic.dataset.name = c.name
+      pic.dataset.print = c.print
+      const img = table.picture({ name: c.name, print: c.print, pt: c.pt })
+      pic.src = img.src || img.toDataURL()
+      b.append(pic, label)
+      const openMenu = (e) => {
+        e.preventDefault()
+        openDeckCardMenu(c, e.clientX, e.clientY)
+      }
+      b.onclick = openMenu
+      b.oncontextmenu = openMenu
+      grid.append(b)
+    }
+  }
+
+  async function openDeckView({ numberCards = -1, isReversed = false, preserveControls = false } = {}) {
+    const game = getGame()
+    if (!canPlay()) return
+    const res = await runGameCmd(
+      window.trice.game.dumpZone(game.gameId, {
+        playerId: game.meId,
+        zoneName: 'deck',
+        numberCards,
+        isReversed,
+      }),
+    )
+    if (!res?.ok || !res.zone) return
+    const cards = res.zone.cards || []
+    const meta = window.trice?.cardMeta ? await window.trice.cardMeta(cards.map((c) => c.name)) : {}
+    const prevColor = preserveControls ? activeDeckView?.colorFilter || '' : ''
+    activeDeckView = {
+      numberCards,
+      isReversed,
+      cards,
+      total: res.zone.cardCount ?? cards.length,
+      meta,
+      colorFilter: prevColor,
+      shuffled: false,
+    }
+    el('deckViewTitle').textContent =
+      numberCards < 0
+        ? 'Viewing library'
+        : isReversed
+          ? `Bottom ${cards.length} cards`
+          : `Top ${cards.length} cards`
+    if (!preserveControls) {
+      el('deckViewFilter').value = ''
+      el('deckViewType').value = ''
+      el('deckViewSort').value = numberCards < 0 ? 'name' : 'order'
+      el('deckViewGroup').checked = false
+      el('deckViewShuffleOnClose').checked = numberCards < 0
+      for (const btn of el('deckViewColors').querySelectorAll('button')) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.color === ''))
+      }
+    }
+    renderDeckView()
+    if (!el('deckViewDialog').open) el('deckViewDialog').showModal()
+  }
+
+  async function moveFromDeckView(c, targetZone, extra = {}) {
+    const game = getGame()
+    if (!canPlay()) return
+    const res = await runGameCmd(
+      window.trice.game.moveCard(game.gameId, {
+        startPlayerId: game.meId,
+        startZone: 'deck',
+        cardId: c.id,
+        targetPlayerId: game.meId,
+        targetZone,
+        x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+        y: extra.y ?? 0,
+        faceDown: extra.faceDown,
+      }),
+    )
+    if (res?.ok && el('deckViewDialog').open && activeDeckView) {
+      const nextCount =
+        activeDeckView.numberCards > 0
+          ? Math.max(0, activeDeckView.numberCards - 1)
+          : activeDeckView.numberCards
+      if (nextCount === 0) el('deckViewDialog').close()
+      else
+        await openDeckView({
+          numberCards: nextCount,
+          isReversed: activeDeckView.isReversed,
+          preserveControls: true,
+        })
+    }
+  }
+
+  function openDeckCardMenu(c, x, y) {
+    showContextMenu(x, y, [
+      { header: c.name || 'Library card' },
+      { label: 'Play to Battlefield', onClick: () => moveFromDeckView(c, 'table') },
+      { label: 'Play Face Down', onClick: () => moveFromDeckView(c, 'table', { faceDown: true }) },
+      { label: 'Put into Hand', onClick: () => moveFromDeckView(c, 'hand') },
+      'sep',
+      { label: 'Move to Graveyard', onClick: () => moveFromDeckView(c, 'grave') },
+      { label: 'Move to Exile', onClick: () => moveFromDeckView(c, 'rfg') },
+      { label: 'Move to Top of Library', onClick: () => moveFromDeckView(c, 'deck', { x: 0 }) },
+      { label: 'Move to Bottom of Library', onClick: () => moveFromDeckView(c, 'deck', { x: -1 }) },
+    ])
+  }
+
+  el('deckViewFilter').oninput = () => renderDeckView()
+  el('deckViewSort').onchange = () => renderDeckView()
+  el('deckViewType').onchange = () => renderDeckView()
+  el('deckViewGroup').onchange = () => renderDeckView()
+  el('deckViewColors').onclick = (e) => {
+    const btn = e.target.closest('button[data-color]')
+    if (!btn || !activeDeckView) return
+    activeDeckView.colorFilter = btn.dataset.color
+    for (const other of el('deckViewColors').querySelectorAll('button')) {
+      other.setAttribute('aria-pressed', String(other === btn))
+    }
+    renderDeckView()
+  }
+  el('deckViewShuffle').onclick = async () => {
+    const game = getGame()
+    if (!canPlay()) return
+    if (activeDeckView) activeDeckView.shuffled = true
+    el('deckViewDialog').close()
+    await runGameCmd(window.trice.game.shuffle(game.gameId))
+  }
+  el('deckViewDialog').onclose = () => {
+    closeContextMenu()
+    const shouldShuffle = activeDeckView && !activeDeckView.shuffled && el('deckViewShuffleOnClose').checked
+    activeDeckView = null
+    if (shouldShuffle && canPlay()) {
+      runGameCmd(window.trice.game.shuffle(getGame().gameId))
+    }
+  }
+
+  // --- Right-click Context Menus ---
+  function openDeckMenu(x, y) {
+    const game = getGame()
+    if (!canPlay()) {
+      showContextMenu(x, y, [
+        { header: 'Library' },
+        { label: 'Draw card', onClick: () => el('drawBtn').click() },
+      ])
+      return
+    }
+    showContextMenu(x, y, [
+      { header: `Library (${game.players[0]?.deck ?? 0})` },
+      { label: 'Draw card', shortcut: 'Ctrl+D', onClick: () => el('drawBtn').click() },
+      {
+        label: 'Draw multiple cards…',
+        shortcut: 'Ctrl+E',
+        onClick: async () => {
+          const val = await askValue({
+            meta: 'Library',
+            title: 'Draw cards',
+            label: 'Number of cards',
+            value: 3,
+            type: 'number',
+            min: 1,
+            max: 99,
+          })
+          if (val != null) runGameCmd(window.trice.game.drawCards(game.gameId, Number(val) || 1))
+        },
+      },
+      {
+        label: 'Undo last draw',
+        shortcut: 'Ctrl+Shift+D',
+        onClick: () => runGameCmd(window.trice.game.undoDraw(game.gameId)),
+      },
+      'sep',
+      { label: 'Shuffle library', shortcut: 'Ctrl+S', onClick: () => el('shuffleBtn').click() },
+      {
+        label: 'Mulligan…',
+        shortcut: 'Ctrl+M',
+        onClick: async () => {
+          const val = await askValue({
+            meta: 'Library',
+            title: 'Take a mulligan',
+            label: 'Draw how many cards?',
+            value: 7,
+            type: 'number',
+            min: 0,
+            max: 99,
+            quick: [
+              { label: '7', value: 7 },
+              { label: '6', value: 6 },
+              { label: '5', value: 5 },
+              { label: '4', value: 4 },
+            ],
+          })
+          if (val != null) runGameCmd(window.trice.game.mulligan(game.gameId, Number(val)))
+        },
+      },
+      'sep',
+      { label: 'View library', shortcut: 'F3', onClick: () => openDeckView({ numberCards: -1 }) },
+      {
+        label: 'View top cards…',
+        shortcut: 'Ctrl+W',
+        onClick: async () => {
+          const val = await askValue({
+            meta: 'Scry / Look',
+            title: 'View top cards',
+            label: 'How many cards from top?',
+            value: 3,
+            type: 'number',
+            min: 1,
+            max: 99,
+            quick: [
+              { label: '1', value: 1 },
+              { label: '2', value: 2 },
+              { label: '3', value: 3 },
+              { label: '5', value: 5 },
+              { label: '7', value: 7 },
+            ],
+          })
+          if (val != null) openDeckView({ numberCards: Math.max(1, Number(val) || 1), isReversed: false })
+        },
+      },
+      {
+        label: 'View bottom cards…',
+        shortcut: 'Ctrl+Shift+W',
+        onClick: async () => {
+          const val = await askValue({
+            meta: 'Library',
+            title: 'View bottom cards',
+            label: 'How many cards from bottom?',
+            value: 3,
+            type: 'number',
+            min: 1,
+            max: 99,
+          })
+          if (val != null) openDeckView({ numberCards: Math.max(1, Number(val) || 1), isReversed: true })
+        },
+      },
+      'sep',
+      { label: 'Top card → Battlefield', onClick: () => moveTopOfDeck('table') },
+      {
+        label: 'Top card → Battlefield (Face down)',
+        onClick: () => moveTopOfDeck('table', { faceDown: true }),
+      },
+      { label: 'Top card → Graveyard', shortcut: 'Alt+Y', onClick: () => moveTopOfDeck('grave') },
+      { label: 'Top card → Exile', onClick: () => moveTopOfDeck('rfg') },
+      {
+        label: 'Mill cards to Graveyard…',
+        onClick: async () => {
+          const val = await askValue({
+            meta: 'Library',
+            title: 'Mill to Graveyard',
+            label: 'How many cards?',
+            value: 3,
+            type: 'number',
+            min: 1,
+            max: 99,
+          })
+          if (val != null) millCards(Number(val) || 1)
+        },
+      },
+    ])
+  }
+
+  function openPileMenu(card, x, y) {
+    const game = getGame()
+    const isGrave = card.zone === 'grave'
+    const zoneLabel = isGrave ? 'Graveyard' : 'Exile'
+    const own = canPlay() && card.side === 0
+    const pileCards = game.cards.filter((c) => c.side === card.side && c.zone === card.zone)
+    const top = pileCards[0]
+
+    const items = [
+      { header: `${zoneLabel} (${pileCards.length})` },
+      {
+        label: `Browse ${zoneLabel}`,
+        shortcut: isGrave && card.side === 0 ? 'F4' : undefined,
+        onClick: () => browse(card.side, card.zone),
+      },
+    ]
+    if (own && top) {
+      items.push(
+        'sep',
+        { header: `Top: ${top.name || 'Card'}` },
+        { label: 'Play top card to Battlefield', onClick: () => moveCardCmd(top, 'table') },
+        { label: 'Return top card to Hand', onClick: () => moveCardCmd(top, 'hand') },
+        {
+          label: isGrave ? 'Move top card to Exile' : 'Move top card to Graveyard',
+          onClick: () => moveCardCmd(top, isGrave ? 'rfg' : 'grave'),
+        },
+        { label: 'Move top card to Top of Library', onClick: () => moveCardCmd(top, 'deck', { x: 0 }) },
+        { label: 'Move top card to Bottom of Library', onClick: () => moveCardCmd(top, 'deck', { x: -1 }) },
+      )
+    }
+    showContextMenu(x, y, items)
+  }
+
+  function openCardMenu(card, x, y) {
+    const game = getGame()
+    const table = getTable()
+
+    if (card.zone === 'deck') {
+      if (card.side === 0) openDeckMenu(x, y)
+      return
+    }
+
+    // Offline Demo/Practice fallback context menu
+    if (!game.interactive) {
+      const items = [{ header: card.hidden ? 'Face down card' : card.name || 'Card' }]
+      if (card.zone === 'table') {
+        items.push({ label: card.tapped ? 'Untap' : 'Tap', onClick: () => tap(card) })
+      } else if (!card.hidden) {
+        items.push({
+          label: 'Play to Battlefield',
+          onClick: () => move(card, { x: 0, z: 2 }),
+        })
+      }
+      if (!card.hidden) items.push({ label: 'Inspect card', onClick: () => table.inspect(card) })
+      showContextMenu(x, y, items)
+      return
+    }
+
+    const own = canPlay() && card.ownerId === game.meId
+    if (!own) {
+      const items = [{ header: card.hidden ? 'Face down card' : card.name || 'Card' }]
+      if (!card.hidden) items.push({ label: 'Inspect card', onClick: () => table.inspect(card) })
+      items.push({ label: 'Browse player zones', onClick: () => browse(card.side, card.zone) })
+      showContextMenu(x, y, items)
+      return
+    }
+
+    const title = card.faceDown ? 'Face down permanent' : card.name || 'Card'
+    const items = [{ header: title }]
+
+    if (card.zone === 'table') {
+      items.push(
+        { label: card.tapped ? 'Untap' : 'Tap', shortcut: 'Dbl-click', onClick: () => tap(card) },
+        {
+          label: card.attacking ? 'Stop attacking' : 'Toggle attacking',
+          onClick: () =>
+            runGameCmd(
+              window.trice.game.setCardAttr(game.gameId, {
+                zone: 'table',
+                cardId: card.cardId,
+                attribute: 'AttrAttacking',
+                value: card.attacking ? '0' : '1',
+              }),
+            ),
+        },
+        {
+          label: card.locked ? 'Allow untap' : 'Doesn’t untap',
+          onClick: () =>
+            runGameCmd(
+              window.trice.game.setCardAttr(game.gameId, {
+                zone: 'table',
+                cardId: card.cardId,
+                attribute: 'AttrDoesntUntap',
+                value: card.locked ? '0' : '1',
+              }),
+            ),
+        },
+        {
+          label: card.faceDown ? 'Flip face up' : 'Flip face down',
+          onClick: () =>
+            runGameCmd(
+              window.trice.game.flipCard(game.gameId, {
+                zone: 'table',
+                cardId: card.cardId,
+                faceDown: !card.faceDown,
+              }),
+            ),
+        },
+        'sep',
+        {
+          label: 'Add counter (+1)',
+          shortcut: 'Ctrl+.',
+          onClick: () =>
+            runGameCmd(
+              window.trice.game.incCardCounter(game.gameId, {
+                zone: 'table',
+                cardId: card.cardId,
+                counterId: 0,
+                delta: 1,
+              }),
+            ),
+        },
+        {
+          label: 'Remove counter (−1)',
+          shortcut: 'Ctrl+,',
+          onClick: () =>
+            runGameCmd(
+              window.trice.game.incCardCounter(game.gameId, {
+                zone: 'table',
+                cardId: card.cardId,
+                counterId: 0,
+                delta: -1,
+              }),
+            ),
+        },
+        { label: 'Set counters…', onClick: () => promptSetCounter(card) },
+        { label: 'Set P/T…', shortcut: 'Ctrl+P', onClick: () => promptEditPt(card) },
+        { label: 'Set annotation…', shortcut: 'Alt+N', onClick: () => promptEditAnnotation(card) },
+        'sep',
+        { label: 'Attach to card…', onClick: () => startAttach(card) },
+        ...(card.parent
+          ? [
+              {
+                label: 'Unattach',
+                onClick: () =>
+                  runGameCmd(
+                    window.trice.game.attachCard(game.gameId, {
+                      startZone: 'table',
+                      cardId: card.cardId,
+                    }),
+                  ),
+              },
+            ]
+          : []),
+        { label: 'Clone as token', shortcut: 'Ctrl+J', onClick: () => cloneCardAsToken(card) },
+        'sep',
+        { label: 'Return to Hand', onClick: () => moveCardCmd(card, 'hand') },
+        { label: 'Move to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveCardCmd(card, 'grave') },
+        { label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') },
+        { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
+        {
+          label: 'Move to Bottom of Library',
+          shortcut: 'Ctrl+B',
+          onClick: () => moveCardCmd(card, 'deck', { x: -1 }),
+        },
+        'sep',
+        { label: 'Inspect card', onClick: () => table.inspect(card) },
+      )
+    } else if (card.zone === 'hand') {
+      items.push(
+        { label: 'Play to Battlefield', shortcut: 'Dbl-click', onClick: () => moveCardCmd(card, 'table') },
+        { label: 'Play Face Down', onClick: () => moveCardCmd(card, 'table', { faceDown: true }) },
+        { label: 'Play Tapped', onClick: () => moveCardCmd(card, 'table', { tapped: true }) },
+        'sep',
+        { label: 'Move to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveCardCmd(card, 'grave') },
+        { label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') },
+        { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
+        {
+          label: 'Move to Bottom of Library',
+          shortcut: 'Ctrl+B',
+          onClick: () => moveCardCmd(card, 'deck', { x: -1 }),
+        },
+        'sep',
+        { label: 'Inspect card', onClick: () => table.inspect(card) },
+      )
+    } else {
+      // Graveyard, Exile, or Stack card (typically right-clicked inside Zone Browser)
+      items.push(
+        { label: 'Play to Battlefield', onClick: () => moveCardCmd(card, 'table') },
+        { label: 'Play Face Down', onClick: () => moveCardCmd(card, 'table', { faceDown: true }) },
+        { label: 'Move to Hand', onClick: () => moveCardCmd(card, 'hand') },
+        'sep',
+        ...(card.zone !== 'grave'
+          ? [{ label: 'Move to Graveyard', onClick: () => moveCardCmd(card, 'grave') }]
+          : []),
+        ...(card.zone !== 'rfg' ? [{ label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') }] : []),
+        { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
+        { label: 'Move to Bottom of Library', onClick: () => moveCardCmd(card, 'deck', { x: -1 }) },
+        'sep',
+        { label: 'Inspect card', onClick: () => table.inspect(card) },
+      )
+    }
+
+    showContextMenu(x, y, items)
+  }
+
+  function handleTableContext(card, x, y) {
+    if (card.zone === 'deck') {
+      if (card.side === 0) openDeckMenu(x, y)
+      return
+    }
+    if (card.zone === 'grave' || card.zone === 'rfg') {
+      openPileMenu(card, x, y)
+      return
+    }
+    openCardMenu(card, x, y)
+  }
+
+  // --- Token Autocomplete Dialog ---
+  async function refreshTokenList(query = '') {
+    const listEl = el('tkSuggestions')
+    if (!window.trice?.tokens) {
+      listEl.hidden = true
+      return
+    }
+    const items = await window.trice.tokens(query, 35)
+    listEl.replaceChildren()
+    listEl.hidden = !items.length
+    for (const t of items) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'token-item'
+      b.setAttribute(
+        'aria-selected',
+        String(selectedTokenProviderId && t.providerId === selectedTokenProviderId),
+      )
+      const meta = [t.pt, t.colors ? t.colors.toUpperCase() : '', t.type].filter(Boolean).join(' · ')
+      const title = document.createElement('strong')
+      title.textContent = t.name
+      const sub = document.createElement('span')
+      sub.textContent = meta
+      b.append(title, sub)
+      b.onclick = () => {
+        el('tkName').value = t.name
+        el('tkPt').value = t.pt || ''
+        el('tkColor').value = t.colors.length === 1 ? t.colors : t.colors.length > 1 ? 'm' : ''
+        selectedTokenProviderId = t.providerId || ''
+        for (const other of listEl.querySelectorAll('.token-item'))
+          other.setAttribute('aria-selected', String(other === b))
+      }
+      listEl.append(b)
+    }
+  }
+
+  function openTokenDialog() {
+    if (!canPlay()) return
+    selectedTokenProviderId = ''
+    el('tkName').value = ''
+    el('tkPt').value = ''
+    el('tkColor').value = ''
+    el('tkNote').value = ''
+    refreshTokenList('')
+    el('tokenDialog').showModal()
+    el('tkName').focus()
+  }
+
+  el('tkName').oninput = () => {
+    selectedTokenProviderId = ''
+    refreshTokenList(el('tkName').value)
+  }
+
+  el('tokenForm').onsubmit = async (e) => {
+    e.preventDefault()
+    const game = getGame()
+    if (!canPlay()) return
+    const name = el('tkName').value.trim()
+    let providerId = selectedTokenProviderId
+    if (!providerId && window.trice?.tokens) {
+      const exact = (await window.trice.tokens(name, 5)).find(
+        (t) =>
+          t.name.toLowerCase() === name.toLowerCase() ||
+          t.name.toLowerCase() === (name + ' token').toLowerCase(),
+      )
+      if (exact?.providerId) providerId = exact.providerId
+    }
+    el('tokenDialog').close()
+    await runGameCmd(
+      window.trice.game.createToken(game.gameId, {
+        name,
+        pt: el('tkPt').value.trim(),
+        color: el('tkColor').value,
+        annotation: el('tkNote').value.trim(),
+        providerId,
+      }),
+    )
+    selectedTokenProviderId = ''
+  }
+
+  return {
+    handleTableContext,
+    openCardMenu,
+    openDeckView,
+    openTokenDialog,
+    cloneCardAsToken,
+    moveTopOfDeck,
+    tryCompleteAttach,
+    closeContextMenu,
+    refreshDeckArt: (card, img) => {
+      if (!el('deckViewDialog').open) return
+      for (const pic of el('deckViewCards').querySelectorAll('img')) {
+        if (pic.dataset.name === card.name && pic.dataset.print === card.print) {
+          pic.src = img.src || img.toDataURL()
+        }
+      }
+    },
+  }
+}

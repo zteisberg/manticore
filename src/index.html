@@ -13,7 +13,39 @@
   <body>
     <canvas id="world" aria-label="3D tabletop"></canvas>
     <div class="shade"></div>
-    <div id="hud">
+    <main id="mainMenu" aria-label="Main menu">
+      <div class="menu-card">
+        <div class="brand menu-brand">
+          <svg
+            width="44"
+            height="44"
+            viewBox="0 0 48 48"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          >
+            <path d="M24 2 27 16 43 9 32 22 45 26 30 28 24 45 18 28 3 26 16 22 5 9 21 16Z" />
+            <path d="m24 10 3 11 9 3-9 2-3 11-3-11-9-2 9-3Z" fill="currentColor" />
+            <path d="M11 33q13 15 26 0M12 10q12-8 24 0" /></svg
+          >3Dtrice
+        </div>
+        <p id="menuSubtitle">3D tabletop client for Cockatrice</p>
+        <div class="menu-actions">
+          <button type="button" class="action primary" id="menuConnect">Connect to server</button>
+          <button type="button" class="action" id="menuPractice">Open deck (Practice)</button>
+          <button type="button" class="action" id="menuCompanion">Watch Cockatrice</button>
+          <button type="button" class="action" id="menuDemo">Demo match</button>
+          <button type="button" class="action danger" id="menuDisconnect" hidden>
+            Disconnect from server
+          </button>
+        </div>
+        <div class="menu-foot">
+          <button type="button" class="link-btn" id="menuHelp">Controls</button>
+          <button type="button" class="link-btn" id="menuFull">Fullscreen</button>
+        </div>
+      </div>
+    </main>
+    <div id="hud" hidden>
       <header>
         <div class="brand">
           <svg
@@ -35,13 +67,51 @@
           <div id="progress"></div>
         </div>
         <nav>
-          <button id="source" hidden><span id="sourceText">Connect</span></button
+          <button id="lobbyBtn" hidden><span id="lobbyBtnText">Lobby</span></button
+          ><button id="source" hidden><span id="sourceText">Connect</span></button
+          ><button id="cardDrawerBtn" title="Toggle card preview drawer (I)" aria-pressed="false"></button
           ><button id="zones" title="Browse zones (G)"></button
           ><button id="sound" title="Toggle sound (M)"></button
           ><button id="help" title="Controls (?)"></button>
         </nav>
       </header>
       <div id="players"></div>
+      <aside id="phaseRail" class="phase-rail" aria-label="Phases and turn" hidden>
+        <div id="phaseButtons" class="phase-buttons"></div>
+        <div class="phase-turn-actions">
+          <button type="button" id="nextPhaseBtn" title="Next phase (Tab / Ctrl+Space)">Next</button>
+          <button type="button" id="nextTurnBtn" class="pass-btn" title="Pass turn (Ctrl+Enter)">Pass</button>
+        </div>
+      </aside>
+      <aside id="cardDrawer" class="card-drawer" aria-label="Hovered card preview" hidden>
+        <div class="drawer-head">
+          <small>Card preview</small>
+          <div class="drawer-modes" id="drawerModes" role="group" aria-label="Display mode">
+            <button type="button" data-mode="both" aria-pressed="true">Both</button>
+            <button type="button" data-mode="art" aria-pressed="false">Art</button>
+            <button type="button" data-mode="text" aria-pressed="false">Text</button>
+          </div>
+          <button type="button" id="closeCardDrawer" title="Hide preview (I)"></button>
+        </div>
+        <div id="drawerEmpty" class="drawer-empty">
+          Hover any visible card to preview its art and Oracle text.
+        </div>
+        <div id="drawerContent" class="drawer-content" hidden>
+          <div id="drawerArtWrap" class="drawer-art"><img id="drawerArt" alt="" /></div>
+          <div id="drawerTextWrap" class="drawer-body">
+            <div class="drawer-title-row">
+              <strong id="drawerName"></strong>
+              <span id="drawerCost" class="drawer-cost"></span>
+            </div>
+            <div class="drawer-sub">
+              <span id="drawerType"></span>
+              <span id="drawerPt" class="drawer-pt"></span>
+            </div>
+            <div id="drawerStatus" class="drawer-status" hidden></div>
+            <p id="drawerText" class="drawer-oracle"></p>
+          </div>
+        </div>
+      </aside>
       <footer>
         <div id="demo">
           <div class="overline" id="caption">Demo match</div>
@@ -58,13 +128,30 @@
             <button id="prev" title="Previous moment (Left)"></button
             ><button id="play" title="Play or pause (Space)"></button
             ><button id="next" title="Next moment (Right)"></button><span id="steps"></span
-            ><button id="reset" title="Restart demo (R)"></button>
+            ><button id="reset" title="Restart demo (R)"></button
+            ><button id="demoMenu" title="Back to main menu">Menu</button>
           </div>
         </div>
         <div id="liveInfo" class="rail" hidden>
           <span id="status"></span><button id="privacy" title="Hide or show your hand (P)"></button
+          ><button id="loadGameDeck" title="Submit a .cod deck to this match" hidden>Load deck</button
+          ><button id="readyBtn" title="Mark ready to start" hidden>Ready</button
+          ><button
+            id="forceStartBtn"
+            title="Start game immediately with currently ready players (unready players will be kicked)"
+            hidden
+          >
+            Start now</button
+          ><button id="untapBtn" title="Untap all permanents (Ctrl+U)" hidden>Untap</button
+          ><button id="drawBtn" title="Draw a card (Ctrl+D)" hidden>Draw</button
+          ><button id="shuffleBtn" title="Shuffle library (Ctrl+S)" hidden>Shuffle</button
+          ><button id="tokenBtn" title="Create token (Ctrl+T)" hidden>Token</button
+          ><button id="rollBtn" title="Roll dice (Ctrl+I)" hidden>Roll dice</button
+          ><button id="gameChatBtn" title="In-game chat and log (Shift+Enter)" hidden>Chat</button
+          ><button id="moreActionsBtn" title="Mulligan, draw multiple, undo draw, concede" hidden>More</button
+          ><button id="leaveGameBtn" title="Leave this server game" hidden>Leave</button
           ><button id="redeal" title="Reshuffle practice deck" hidden>Redeal</button
-          ><button id="back" title="Back to demo">Demo</button>
+          ><button id="back" title="Back to main menu">Menu</button>
         </div>
         <div class="rail view">
           <button id="camera" title="Cycle camera (C)"><span>Table</span></button
@@ -72,8 +159,8 @@
           ><button id="full" title="Fullscreen (F)"></button>
         </div>
       </footer>
-      <div id="toast"></div>
     </div>
+    <div id="toast"></div>
     <dialog id="library" class="panel">
       <button class="close" title="Close (Esc)"></button>
       <small>Table zones</small>
@@ -100,8 +187,8 @@
       <dl>
         <dt>Focus a seat</dt>
         <dd>Portrait or 1–9</dd>
-        <dt>Browse zones / hide hand</dt>
-        <dd>G / P</dd>
+        <dt>Browse zones / hide hand / card drawer</dt>
+        <dd>G / P / I</dd>
         <dt>Inspect a card</dt>
         <dd>Click</dd>
         <dt>Orbit / pan</dt>
@@ -113,53 +200,462 @@
         <dt>Sound / hide interface</dt>
         <dd>M / H</dd>
       </dl>
-      <small>Demo and practice</small>
+      <small>Live match &amp; practice (Cockatrice-style)</small>
+      <dl>
+        <dt>Tap / untap permanent</dt>
+        <dd>Double-click</dd>
+        <dt>Card / deck / pile context menu</dt>
+        <dd>Right-click</dd>
+        <dt>Play card from hand</dt>
+        <dd>Double-click or drag to board</dd>
+        <dt>Return card to hand</dt>
+        <dd>Drag to hand area</dd>
+        <dt>Draw / toggle target arrow</dt>
+        <dd>Click deck / Shift + drag</dd>
+        <dt>Untap all / Draw / Draw N / Undo draw</dt>
+        <dd>Ctrl+U / Ctrl+D / Ctrl+E / Ctrl+Shift+D</dd>
+        <dt>Shuffle / Mulligan / Token / Roll dice</dt>
+        <dd>Ctrl+S / Ctrl+M / Ctrl+T / Ctrl+I</dd>
+        <dt>Library / Top N / Graveyard / Chat</dt>
+        <dd>F3 / Ctrl+W / F4 / Shift+Enter</dd>
+        <dt>Phases (Untap…End) / Next / Pass</dt>
+        <dd>F5–F10 / Tab or Ctrl+Space / Ctrl+Enter</dd>
+        <dt>Life −1 / +1</dt>
+        <dd>F11 / F12</dd>
+        <dt>Hovered card: Grave / Bottom / ±Counter / Clone / Edit</dt>
+        <dd>Ctrl+Del / Ctrl+B / Ctrl+. , / Ctrl+J / Ctrl+P</dd>
+      </dl>
+      <small>Demo playback</small>
       <dl>
         <dt>Play demo / pause</dt>
         <dd>Space</dd>
         <dt>Step demo / restart</dt>
         <dd>← &nbsp; → &nbsp; / R</dd>
-        <dt>Draw / move</dt>
-        <dd>Click deck / drag card</dd>
-        <dt>Tap or untap</dt>
-        <dd>Right click</dd>
-        <dt>Toggle a target</dt>
-        <dd>Shift + drag between cards</dd>
       </dl>
-      <p>Each step restores its scene. Your edits stay until you step or restart.</p>
     </dialog>
-    <dialog id="connect" class="panel">
+    <dialog id="connect" class="panel connect-panel">
       <button class="close" title="Close (Esc)"></button><small>Table source</small>
-      <h2>Cockatrice</h2>
-      <div id="connection"></div>
-      <div id="launchOptions">
-        <p>
-          Close Cockatrice first. Launch it here, then start a local game or join a table. 3Dtrice follows
-          your seat and sends no game commands.
-        </p>
-        <label><input type="checkbox" id="online" /> Include online games</label>
-        <p class="warning">
-          This session turns on diagnostics in Cockatrice. Its own local log can include hand contents, deck
-          lists and chat. Keep that log private. Launch Cockatrice normally next time to return to standard
-          logging.
-        </p>
-        <button class="action primary" id="launch">Launch Cockatrice</button>
+      <h2>Connect</h2>
+      <div class="segmented" role="tablist" aria-label="Connection mode">
+        <button type="button" id="tabStandalone" role="tab" aria-selected="true">Server client</button>
+        <button type="button" id="tabCompanion" role="tab" aria-selected="false">Watch Cockatrice</button>
       </div>
-      <div id="attached" hidden>
-        <p id="sessionNote"></p>
-        <select id="games" aria-label="Choose game"></select>
-        <button class="action primary" id="watch">Watch table</button>
-      </div>
+
+      <section id="paneStandalone">
+        <div id="serverConnectedCard" class="connected-card" hidden>
+          <small>Connected</small>
+          <strong id="connectedServerTitle"></strong>
+          <p id="connectedUserNote"></p>
+          <div class="row-actions">
+            <button type="button" class="action primary" id="openLobbyFromConnect">Open server lobby</button>
+            <button type="button" class="action" id="disconnectFromConnect">Disconnect</button>
+          </div>
+        </div>
+
+        <form id="authForm">
+          <div id="serverError" class="form-error"></div>
+          <div class="field-row preset-row">
+            <label class="field grow">
+              <span>Server</span>
+              <select id="serverPreset" aria-label="Server preset"></select>
+            </label>
+            <button
+              type="button"
+              class="action subtle"
+              id="deleteProfile"
+              title="Delete saved profile"
+              hidden
+            >
+              Delete
+            </button>
+          </div>
+
+          <div class="field-grid">
+            <label class="field span-2">
+              <span>Host</span>
+              <input
+                id="serverHost"
+                type="text"
+                placeholder="server.cockatrice.us"
+                autocomplete="off"
+                required
+              />
+            </label>
+            <label class="field">
+              <span>Port</span>
+              <input id="serverPort" type="number" min="1" max="65535" value="443" required />
+            </label>
+            <label class="field">
+              <span>Transport</span>
+              <select id="serverTransport" aria-label="Transport">
+                <option value="auto">Auto</option>
+                <option value="tcp">TCP (4747)</option>
+                <option value="wss">WSS (443)</option>
+                <option value="ws">WS (4748)</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="field-grid two-col">
+            <label class="field">
+              <span>Player name</span>
+              <input id="serverUser" type="text" placeholder="Username" autocomplete="username" required />
+            </label>
+            <label class="field" id="passwordField">
+              <span>Password</span>
+              <input
+                id="serverPass"
+                type="password"
+                placeholder="Blank for guest"
+                autocomplete="current-password"
+              />
+            </label>
+          </div>
+
+          <div id="registerFields" class="field-grid two-col" hidden>
+            <label class="field span-2">
+              <span>Email</span>
+              <input id="serverEmail" type="email" placeholder="Required on most public servers" />
+            </label>
+            <label class="field">
+              <span>Real name (optional)</span>
+              <input id="serverRealName" type="text" placeholder="Optional" />
+            </label>
+            <label class="field">
+              <span>Country code (optional)</span>
+              <input id="serverCountry" type="text" maxlength="4" placeholder="us" />
+            </label>
+          </div>
+
+          <div id="activateFields" class="field-grid" hidden>
+            <label class="field span-4">
+              <span>Activation token</span>
+              <input id="serverToken" type="text" placeholder="Paste token from email" autocomplete="off" />
+            </label>
+          </div>
+
+          <div class="check-row" id="rememberRow">
+            <label class="check">
+              <input type="checkbox" id="saveProfile" checked /> Save server profile
+            </label>
+            <label class="check" id="rememberSecretWrap">
+              <input type="checkbox" id="rememberSecret" /> Remember login
+            </label>
+          </div>
+
+          <button type="submit" class="action primary" id="serverSubmit">Sign in to server</button>
+
+          <div class="auth-links">
+            <button type="button" class="link-btn" id="modeLogin" hidden>Back to sign in</button>
+            <button type="button" class="link-btn" id="modeRegister">Register new account</button>
+            <button type="button" class="link-btn" id="modeActivate">Have an activation token?</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="paneCompanion" hidden>
+        <div id="connection"></div>
+        <div id="launchOptions">
+          <p>
+            Close Cockatrice first. Launch it here, then start a local game or join a table. 3Dtrice follows
+            your seat in read-only mode.
+          </p>
+          <label class="check"><input type="checkbox" id="online" /> Include online games</label>
+          <p class="warning">
+            This session turns on diagnostics in Cockatrice. Its own local log can include hand contents, deck
+            lists and chat. Keep that log private. Launch Cockatrice normally next time to return to standard
+            logging.
+          </p>
+          <button class="action primary" id="launch">Launch Cockatrice</button>
+        </div>
+        <div id="attached" hidden>
+          <p id="sessionNote"></p>
+          <select id="games" aria-label="Choose game"></select>
+          <button class="action primary" id="watch">Watch table</button>
+        </div>
+      </section>
+
       <div class="extras">
-        <small>Practice</small>
-        <p>
-          Load a .cod deck to draw and arrange your cards with the current demo seats. Your deck stays
-          unchanged.
-        </p>
+        <small>Offline table</small>
+        <p>Load a .cod deck for solo practice or return to the demo match.</p>
         <button class="action" id="importDeck">Open deck</button>
         <button class="action" id="demoMode">Demo match</button>
       </div>
     </dialog>
+
+    <dialog id="lobby" class="panel lobby-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <div class="lobby-head">
+        <div>
+          <small id="lobbyMeta">Server lobby</small>
+          <h2 id="lobbyTitle">Cockatrice Server</h2>
+        </div>
+        <div class="lobby-head-actions">
+          <span class="pill" id="lobbyUserPill"></span>
+          <span class="pill muted" id="lobbyPingPill" hidden></span>
+          <button type="button" class="action" id="lobbyRefresh">Refresh</button>
+          <button type="button" class="action danger" id="lobbyDisconnect">Disconnect</button>
+        </div>
+      </div>
+
+      <div id="lobbyMotd" class="motd" hidden></div>
+      <div id="lobbyNotice" class="form-error"></div>
+
+      <div id="joinedGamesBar" class="joined-bar" hidden></div>
+
+      <div class="lobby-body">
+        <aside class="lobby-sidebar">
+          <div class="section-head">
+            <small>Rooms</small>
+          </div>
+          <div id="roomList" class="room-list"></div>
+          <div class="section-head users-head">
+            <small id="roomUsersTitle">Players</small>
+          </div>
+          <div id="roomUsers" class="user-list"></div>
+        </aside>
+
+        <section class="lobby-main">
+          <div class="games-toolbar">
+            <input id="gameFilter" type="search" placeholder="Filter games by title or host..." />
+            <label class="check compact">
+              <input type="checkbox" id="openGamesOnly" /> Open seats only
+            </label>
+            <button type="button" class="action primary small-btn" id="openCreateGame">Create game</button>
+          </div>
+
+          <div id="gameList" class="game-list"></div>
+
+          <div class="chat-panel">
+            <div class="section-head">
+              <small id="chatTitle">Room chat</small>
+            </div>
+            <div id="chatLog" class="chat-log"></div>
+            <form id="chatForm" class="chat-form">
+              <input id="chatInput" type="text" placeholder="Message room..." autocomplete="off" />
+              <button type="submit" class="action">Send</button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </dialog>
+
+    <dialog id="createGameDialog" class="panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small>New table</small>
+      <h2>Create game</h2>
+      <form id="createGameForm">
+        <div id="createGameError" class="form-error"></div>
+        <label class="field">
+          <span>Description</span>
+          <input id="cgDesc" type="text" placeholder="Casual Commander · Bracket 2" maxlength="120" />
+        </label>
+        <div class="field-grid two-col">
+          <label class="field">
+            <span>Max players</span>
+            <input id="cgMaxPlayers" type="number" min="1" max="8" value="4" required />
+          </label>
+          <label class="field">
+            <span>Starting life</span>
+            <input id="cgLife" type="number" min="1" max="999" value="40" required />
+          </label>
+        </div>
+        <label class="field">
+          <span>Password (optional)</span>
+          <input
+            id="cgPassword"
+            type="password"
+            placeholder="Leave blank for open table"
+            autocomplete="off"
+          />
+        </label>
+        <div id="cgTypesWrap" class="game-types" hidden>
+          <small>Game types</small>
+          <div id="cgTypes" class="type-chips"></div>
+        </div>
+        <div class="check-stack">
+          <label class="check"><input type="checkbox" id="cgSpectators" checked /> Allow spectators</label>
+          <label class="check"><input type="checkbox" id="cgSpecChat" checked /> Spectators can chat</label>
+          <label class="check"><input type="checkbox" id="cgSpecSee" /> Spectators see all hands</label>
+          <label class="check"><input type="checkbox" id="cgOnlyReg" /> Registered players only</label>
+        </div>
+        <button type="submit" class="action primary" id="cgSubmit">Create and join</button>
+      </form>
+    </dialog>
+
+    <dialog id="joinPassDialog" class="panel compact-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small>Locked table</small>
+      <h2 id="jpTitle">Enter password</h2>
+      <form id="joinPassForm">
+        <div id="jpError" class="form-error"></div>
+        <label class="field">
+          <span>Game password</span>
+          <input id="jpPassword" type="password" autocomplete="off" required />
+        </label>
+        <button type="submit" class="action primary" id="jpSubmit">Join game</button>
+      </form>
+    </dialog>
+
+    <dialog id="tokenDialog" class="panel token-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small>Battlefield</small>
+      <h2>Create token</h2>
+      <form id="tokenForm">
+        <label class="field">
+          <span>Search or enter token name</span>
+          <input
+            id="tkName"
+            type="text"
+            placeholder="Treasure, Soldier, Spirit, Clue…"
+            autocomplete="off"
+            required
+          />
+        </label>
+        <div id="tkSuggestions" class="token-list" role="listbox" aria-label="Token database matches"></div>
+        <div class="field-grid two-col">
+          <label class="field">
+            <span>Power / Toughness</span>
+            <input id="tkPt" type="text" placeholder="1/1" />
+          </label>
+          <label class="field">
+            <span>Color</span>
+            <select id="tkColor">
+              <option value="">Colorless</option>
+              <option value="w">White</option>
+              <option value="u">Blue</option>
+              <option value="b">Black</option>
+              <option value="r">Red</option>
+              <option value="g">Green</option>
+              <option value="m">Multicolor</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>Annotation (optional)</span>
+          <input id="tkNote" type="text" placeholder="Flying, Lifelink…" />
+        </label>
+        <button type="submit" class="action primary">Create token</button>
+      </form>
+    </dialog>
+
+    <dialog id="deckViewDialog" class="panel deck-view-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small id="deckViewMeta">Library</small>
+      <h2 id="deckViewTitle">View library</h2>
+      <div class="listbar deck-toolbar">
+        <input id="deckViewFilter" type="search" placeholder="Filter by name or type…" />
+        <select id="deckViewSort" aria-label="Sort by">
+          <option value="order">Library order</option>
+          <option value="name">Sort: Name</option>
+          <option value="type">Sort: Type</option>
+          <option value="cmc">Sort: Mana value</option>
+          <option value="color">Sort: Color</option>
+        </select>
+        <select id="deckViewType" aria-label="Filter by type">
+          <option value="">All types</option>
+          <option value="Creature">Creature</option>
+          <option value="Land">Land</option>
+          <option value="Instant">Instant</option>
+          <option value="Sorcery">Sorcery</option>
+          <option value="Artifact">Artifact</option>
+          <option value="Enchantment">Enchantment</option>
+          <option value="Planeswalker">Planeswalker</option>
+          <option value="Battle">Battle</option>
+        </select>
+        <div class="color-filters" id="deckViewColors" role="group" aria-label="Filter by color">
+          <button type="button" data-color="" aria-pressed="true" title="All colors">All</button>
+          <button type="button" data-color="w" aria-pressed="false" title="White">W</button>
+          <button type="button" data-color="u" aria-pressed="false" title="Blue">U</button>
+          <button type="button" data-color="b" aria-pressed="false" title="Black">B</button>
+          <button type="button" data-color="r" aria-pressed="false" title="Red">R</button>
+          <button type="button" data-color="g" aria-pressed="false" title="Green">G</button>
+          <button type="button" data-color="m" aria-pressed="false" title="Multicolor">M</button>
+          <button type="button" data-color="c" aria-pressed="false" title="Colorless">C</button>
+        </div>
+        <label class="check compact"> <input type="checkbox" id="deckViewGroup" /> Group </label>
+        <label class="check compact">
+          <input type="checkbox" id="deckViewShuffleOnClose" /> Shuffle on close
+        </label>
+        <button type="button" class="action" id="deckViewShuffle">Shuffle now</button>
+      </div>
+      <div id="deckViewCards" class="card-grid"></div>
+    </dialog>
+
+    <dialog id="promptDialog" class="panel compact-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small id="promptMeta">Action</small>
+      <h2 id="promptTitle">Enter value</h2>
+      <form id="promptForm">
+        <label class="field">
+          <span id="promptLabel">Value</span>
+          <input id="promptInput" type="text" autocomplete="off" />
+        </label>
+        <div id="promptQuick" class="dice-presets" hidden></div>
+        <button type="submit" class="action primary" id="promptSubmit">Apply</button>
+      </form>
+    </dialog>
+
+    <div id="contextMenu" class="ctx-menu" role="menu" popover="manual"></div>
+
+    <dialog id="gameChatDialog" class="panel chat-dialog">
+      <button class="close" title="Close (Esc)"></button>
+      <small>Match log</small>
+      <h2>Table chat</h2>
+      <div id="gameChatLog" class="chat-log"></div>
+      <form id="gameChatForm" class="chat-form">
+        <input id="gameChatInput" type="text" placeholder="Say something to the table…" autocomplete="off" />
+        <button type="submit" class="action">Send</button>
+      </form>
+    </dialog>
+
+    <dialog id="rollDialog" class="panel compact-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small>Randomizer</small>
+      <h2>Roll dice</h2>
+      <form id="rollForm">
+        <div class="dice-presets" id="dicePresets">
+          <button type="button" class="action" data-sides="2">Coin (d2)</button>
+          <button type="button" class="action" data-sides="4">d4</button>
+          <button type="button" class="action" data-sides="6">d6</button>
+          <button type="button" class="action" data-sides="8">d8</button>
+          <button type="button" class="action" data-sides="10">d10</button>
+          <button type="button" class="action" data-sides="12">d12</button>
+          <button type="button" class="action" data-sides="20">d20</button>
+          <button type="button" class="action" data-sides="100">d100</button>
+        </div>
+        <div class="field-grid two-col">
+          <label class="field">
+            <span>Sides</span>
+            <input id="rollSides" type="number" min="2" max="1000" value="20" required />
+          </label>
+          <label class="field">
+            <span>Number of dice</span>
+            <input id="rollCount" type="number" min="1" max="20" value="1" required />
+          </label>
+        </div>
+        <button type="submit" class="action primary">Roll</button>
+      </form>
+    </dialog>
+
+    <dialog id="tableActionsDialog" class="panel compact-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small>Table actions</small>
+      <h2>More commands</h2>
+      <div class="tool-grid">
+        <div class="tool-row">
+          <input id="actDrawNum" type="number" min="1" max="99" value="3" aria-label="Cards to draw" />
+          <button type="button" class="action" id="actDrawBtn">Draw cards</button>
+        </div>
+        <div class="tool-row">
+          <input id="actMullNum" type="number" min="0" max="99" value="7" aria-label="Mulligan size" />
+          <button type="button" class="action" id="actMullBtn">Mulligan</button>
+        </div>
+        <button type="button" class="action" id="actUndoDraw">Undo last draw</button>
+        <button type="button" class="action danger" id="actConcede">Concede game</button>
+      </div>
+    </dialog>
+
     <div id="loading">Preparing the table</div>
     <script src="scene.js"></script>
   </body>
