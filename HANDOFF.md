@@ -4,12 +4,17 @@
 
 **Last Updated:** 2026-12-12
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
-**Working Tree:** Clean on `master` (package `manticore@0.5.0`)
+**Integration branch:** `master` (package `manticore@0.5.0`). Use a separate [worktree and branch per task](AGENTS.md#start-each-task-in-its-own-worktree).
 **Latest Packaged Build:** `D:\3dtrice\builds\3Dtrice-0.5.0\3Dtrice.exe`
 
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-12 — Parallel agent worktrees
+
+- Set this T3 project's new threads to use worktrees. [AGENTS.md](AGENTS.md) covers manual setup, merging against the latest `origin/master`, verifying, pushing and retrying a competing push. Linked Electron checkouts keep their own development profiles.
+- Verified `a53645f` on `0.5.0` in two worktrees. Both passed 57 tests and both builds. Concurrent Electron checks returned `Table ready` with separate profiles. A local Git race test preserved both merges, both log entries and a staged primary checkout change. No new package.
 
 ### 2026-12-12 — Start menu music by default
 
@@ -259,6 +264,8 @@
 
 ## 1. Current State Summary
 
+Each agent works in its own checkout, installs its own dependencies and adds the handoff entry when merging. A successful push to `master` starts the Pages deployment.
+
 The main menu starts [The Hollow Crown](assets/music/the-hollow-crown.mp3) before the table finishes loading, unless music is muted or master volume is zero. The `music` preference in `manticore:audio` defaults on. M controls music on the menu and sound effects at the table.
 
 The Electron and web builds use Astrolabe with Vector's labeled phase strip and shortcut hints. Both animate the [menu portrait](assets/menu-portrait.webp) when motion is allowed and adapt board rendering to the current display density. The [hair animation](src/menu-hair.js) uses a transparent WebGL layer over the original portrait, which stays visible if the layer is unavailable. The [original design studies](docs/theme-study/index.html) remain available for reference.
@@ -310,7 +317,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 - The deck editor toolbar fits one row at 1440 × 900. UI checks used sample cards and simulated server data. Long names, dense counters, and large decks with uncached art still need a live playtest.
 - **Live public server verification**: Rooster Ranges (`server.cockatrice.us:443` WSS) login, auto-join room, and game list verified live. Joining/creating a match and playing a full round live is next to exercise.
 - **WebSocket automated test**: `openWebSocket()` is now verified live against Rooster Ranges over WSS, though `test/client.test.cjs` still tests TCP only.
-- **Git commit**: The Phase 1 standalone client work (`0.5.0`) is currently uncommitted in the working tree so the user can test `3Dtrice-0.5.0` first before committing/tagging `v0.2`.
+- T3's worktree default is project-local. Agents in other environments follow the manual setup in [AGENTS.md](AGENTS.md). A busy or dirty primary checkout can lag behind `origin/master`.
 - **Electron 45 deprecation log**: `safeStorage.isEncryptionAvailable()` prints a deprecation warning in stderr (Electron 45 recommends `isAsyncEncryptionAvailable` in future versions); harmless right now.
 - **Two-way gameplay live testing**: All Phase 2 basic gameplay commands are implemented and verified against the mock Servatrice server, ready for live playtesting between 3Dtrice and Cockatrice.
 - **Advanced tabletop commands (Phase 3 candidates)**: Library search / scry (`Command_DumpZone` + reveal/top-of-deck view), attaching auras/equipment (`Command_AttachCard` drag/UI), multiple counter colors/types on cards, commander damage / custom player counters, sideboard/game-reset loop, and card right-click context menu.
@@ -318,6 +325,8 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 ---
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
+
+For the next independent task, fetch `origin/master` before editing and reuse the worktree assigned to that task.
 
 During the next live playtest, check first-tap playback and volume on mobile and confirm music pauses when joining a live table.
 
