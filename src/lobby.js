@@ -1,9 +1,118 @@
 // Standalone Cockatrice auth menus and server lobby controller.
 
-export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange }) {
-  const api = window.trice?.server
+export const CREATE_GAME_STORAGE_KEY = 'manticore:createGameDefaults'
+
+export const DEFAULT_CREATE_GAME_PREFS = Object.freeze({
+  maxPlayers: 4,
+  startingLife: 40,
+  password: '',
+  spectatorsAllowed: true,
+  spectatorsCanTalk: true,
+  spectatorsSeeEverything: false,
+  onlyRegistered: false,
+  gameTypeNames: [],
+  gameTypeIds: [],
+})
+
+export function sanitizeCreateGamePrefs(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {}
+  const maxPlayers = Number(src.maxPlayers)
+  const startingLife = Number(src.startingLife)
+  const gameTypeNames = Array.isArray(src.gameTypeNames)
+    ? [...new Set(src.gameTypeNames.map((n) => String(n || '').trim()).filter(Boolean))]
+    : []
+  const gameTypeIds = Array.isArray(src.gameTypeIds)
+    ? [...new Set(src.gameTypeIds.map((id) => Number(id)).filter((id) => Number.isFinite(id)))]
+    : []
+  return {
+    maxPlayers:
+      Number.isFinite(maxPlayers) && maxPlayers >= 1
+        ? Math.min(8, Math.max(1, Math.round(maxPlayers)))
+        : DEFAULT_CREATE_GAME_PREFS.maxPlayers,
+    startingLife:
+      Number.isFinite(startingLife) && startingLife >= 1
+        ? Math.min(999, Math.max(1, Math.round(startingLife)))
+        : DEFAULT_CREATE_GAME_PREFS.startingLife,
+    password: typeof src.password === 'string' ? src.password : DEFAULT_CREATE_GAME_PREFS.password,
+    spectatorsAllowed:
+      typeof src.spectatorsAllowed === 'boolean'
+        ? src.spectatorsAllowed
+        : DEFAULT_CREATE_GAME_PREFS.spectatorsAllowed,
+    spectatorsCanTalk:
+      typeof src.spectatorsCanTalk === 'boolean'
+        ? src.spectatorsCanTalk
+        : DEFAULT_CREATE_GAME_PREFS.spectatorsCanTalk,
+    spectatorsSeeEverything:
+      typeof src.spectatorsSeeEverything === 'boolean'
+        ? src.spectatorsSeeEverything
+        : DEFAULT_CREATE_GAME_PREFS.spectatorsSeeEverything,
+    onlyRegistered:
+      typeof src.onlyRegistered === 'boolean' ? src.onlyRegistered : DEFAULT_CREATE_GAME_PREFS.onlyRegistered,
+    gameTypeNames,
+    gameTypeIds,
+  }
+}
+
+function readStoredCreateGamePrefs(storage) {
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(CREATE_GAME_STORAGE_KEY)
+    if (!raw) return null
+    return sanitizeCreateGamePrefs(JSON.parse(raw))
+  } catch {
+    return null
+  }
+}
+
+export function loadCreateGamePrefs(storage) {
+  return readStoredCreateGamePrefs(storage) || sanitizeCreateGamePrefs(DEFAULT_CREATE_GAME_PREFS)
+}
+
+export function saveCreateGamePrefs(storage, prefs) {
+  const clean = sanitizeCreateGamePrefs(prefs)
+  if (storage) {
+    try {
+      storage.setItem(CREATE_GAME_STORAGE_KEY, JSON.stringify(clean))
+    } catch {}
+  }
+  return clean
+}
+
+export function selectedGameTypeIds(roomTypes, prefs) {
+  const types = Array.isArray(roomTypes) ? roomTypes : []
+  const clean = sanitizeCreateGamePrefs(prefs)
+  if (clean.gameTypeNames.length) {
+    const wantedNames = new Set(clean.gameTypeNames.map((n) => n.toLowerCase()))
+    return new Set(
+      types
+        .filter((t) =>
+          wantedNames.has(
+            String(t?.name || '')
+              .trim()
+              .toLowerCase(),
+          ),
+        )
+        .map((t) => Number(t.id)),
+    )
+  }
+  if (clean.gameTypeIds.length) {
+    const wantedIds = new Set(clean.gameTypeIds)
+    return new Set(types.filter((t) => wantedIds.has(Number(t?.id))).map((t) => Number(t.id)))
+  }
+  return new Set()
+}
+
+export function createLobby({
+  el,
+  toast,
+  onEnterGame,
+  onLeaveLive,
+  onStateChange,
+  storage = typeof localStorage !== 'undefined' ? localStorage : null,
+}) {
+  const api = globalThis.window?.trice?.server
   if (!api) return { openConnect: () => {}, openLobby: () => {}, state: () => ({}), refreshPreGame: () => {} }
-  const isWeb = Boolean(window.trice?.isWeb)
+  const isWeb = Boolean(globalThis.window?.trice?.isWeb)
 
   if (isWeb) {
     const tabBar = el('tabStandalone')?.closest('.segmented')
@@ -31,6 +140,7 @@ export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange
   let pendingJoin = null // { roomId, gameId, spectator, title }
   let lastChatCount = 0
   let lastMotdRaw = ''
+  let lastCreateGamePrefs = loadCreateGamePrefs(storage)
 
   const MOTD_TAGS = new Set([
     'B',
@@ -668,8 +778,20 @@ export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange
   el('openCreateGame').onclick = () => {
     const active = currentRoom()
     if (!active?.joined) return
+    const stored = readStoredCreateGamePrefs(storage)
+    if (stored) lastCreateGamePrefs = stored
+    const prefs = lastCreateGamePrefs
     el('createGameError').textContent = ''
+    el('cgDesc').value = ''
+    el('cgMaxPlayers').value = String(prefs.maxPlayers)
+    el('cgLife').value = String(prefs.startingLife)
+    el('cgPassword').value = prefs.password
+    el('cgSpectators').checked = prefs.spectatorsAllowed
+    el('cgSpecChat').checked = prefs.spectatorsCanTalk
+    el('cgSpecSee').checked = prefs.spectatorsSeeEverything
+    el('cgOnlyReg').checked = prefs.onlyRegistered
     const types = active.gameTypes || []
+    const checkedTypes = selectedGameTypeIds(types, prefs)
     el('cgTypesWrap').hidden = !types.length
     el('cgTypes').replaceChildren(
       ...types.map((t) => {
@@ -678,6 +800,8 @@ export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange
         const cb = document.createElement('input')
         cb.type = 'checkbox'
         cb.value = String(t.id)
+        cb.dataset.name = t.name || ''
+        cb.checked = checkedTypes.has(Number(t.id))
         label.append(cb, document.createTextNode(t.name))
         return label
       }),
@@ -693,22 +817,44 @@ export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange
     el('createGameError').textContent = ''
     el('cgSubmit').disabled = true
     try {
-      const gameTypeIds = [...el('cgTypes').querySelectorAll('input:checked')].map((i) => Number(i.value))
+      const checkedInputs = [...el('cgTypes').querySelectorAll('input:checked')]
+      const gameTypeIds = checkedInputs.map((i) => Number(i.value))
+      const maxPlayers = Number(el('cgMaxPlayers').value) || 4
+      const startingLife = Number(el('cgLife').value) || 40
+      const password = el('cgPassword').value
+      const spectatorsAllowed = el('cgSpectators').checked
+      const spectatorsCanTalk = el('cgSpecChat').checked
+      const spectatorsSeeEverything = el('cgSpecSee').checked
+      const onlyRegistered = el('cgOnlyReg').checked
       const res = await api.createGame(active.id, {
         description: el('cgDesc').value.trim(),
-        maxPlayers: Number(el('cgMaxPlayers').value) || 4,
-        startingLife: Number(el('cgLife').value) || 40,
-        password: el('cgPassword').value,
-        spectatorsAllowed: el('cgSpectators').checked,
-        spectatorsCanTalk: el('cgSpecChat').checked,
-        spectatorsSeeEverything: el('cgSpecSee').checked,
-        onlyRegistered: el('cgOnlyReg').checked,
+        maxPlayers,
+        startingLife,
+        password,
+        spectatorsAllowed,
+        spectatorsCanTalk,
+        spectatorsSeeEverything,
+        onlyRegistered,
         gameTypeIds,
       })
       if (!res.ok) {
         el('createGameError').textContent = res.error
         return
       }
+      const hasRoomTypes = (active.gameTypes || []).length > 0
+      lastCreateGamePrefs = saveCreateGamePrefs(storage, {
+        maxPlayers,
+        startingLife,
+        password,
+        spectatorsAllowed,
+        spectatorsCanTalk,
+        spectatorsSeeEverything,
+        onlyRegistered,
+        gameTypeNames: hasRoomTypes
+          ? checkedInputs.map((i) => i.dataset.name || '').filter(Boolean)
+          : lastCreateGamePrefs.gameTypeNames,
+        gameTypeIds: hasRoomTypes ? gameTypeIds : lastCreateGamePrefs.gameTypeIds,
+      })
       onServerState(res.state)
       el('createGameDialog').close()
       el('lobby').close()

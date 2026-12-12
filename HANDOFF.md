@@ -11,6 +11,13 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Remember Last Create-Game Defaults (Electron + Browser)
+
+- **Persisted create-game settings (`src/lobby.js`, `test/lobby.test.js`):**
+  - Saved the last successfully created game's settings (`maxPlayers`, `startingLife`, `password`, `spectatorsAllowed`, `spectatorsCanTalk`, `spectatorsSeeEverything`, `onlyRegistered`, and selected `gameTypeNames`/`gameTypeIds`) to `localStorage` under `manticore:createGameDefaults` (with an in-memory fallback when `localStorage` is restricted), so defaults carry over across sessions in both Electron and static browser builds.
+  - Explicitly reset `#cgDesc` (the game name/description field) to blank on every dialog open and never persist it; match saved game types by name first across rooms/servers (avoiding numeric ID collisions) while preserving saved game types when hosting in a room with no game types.
+- **Verified:** `npm test` (52/52 passing, including new `test/lobby.test.js`), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`).
+
 ### 2026-12-12 — Player-Targeted Arrow Overlay & Portrait Rim Alignment
 
 - **Root cause:** Player-targeted arrows (`to: 'player<side>'`) previously resolved to hardcoded 3D coordinates (`s.x + s.edge * 6 * s.scale, 0.46, s.z`), which landed on top of the battlefield/graveyard instead of pointing to the player's HUD portrait, and card raycasts won over `playerSideAt()` during arrow drag-and-drop.
