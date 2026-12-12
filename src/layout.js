@@ -30,6 +30,44 @@ export function seatAt(side, total) {
     solo,
   }
 }
+function seatPiles(seat, multi, front) {
+  const { sign, x: cx, z: cz, scale: s, edge } = seat
+  const outside = multi && !seat.solo ? edge : 1
+  if (!multi) {
+    const deckX = front ? 7.18 : 7.74
+    const deckZ = front ? 3.72 : -4.72
+    const leftX = -6.48
+    const upperZ = sign * 1.25
+    const lowerZ = deckZ
+    return {
+      deck: { x: deckX, z: deckZ },
+      grave: { x: leftX, z: upperZ },
+      rfg: { x: leftX, z: lowerZ },
+      command: { x: leftX - 2.05, z: upperZ },
+    }
+  }
+  const upperZ = cz - sign * 1.1 * s
+  const lowerZ = cz + sign * 1.62 * s
+  if (seat.solo) {
+    const leftX = cx - 6.51 * s
+    return {
+      deck: { x: cx + 6.35 * s, z: lowerZ },
+      grave: { x: leftX, z: upperZ },
+      rfg: { x: leftX, z: lowerZ },
+      command: { x: cx - 8.55 * s, z: upperZ },
+    }
+  }
+  // Paired pods (4–8p): seat 0 (bottom-left, outside=-1) puts Command Zone far-left,
+  // Graveyard & Exile on the left column, and Deck on the inner-right; right-side seats mirror cleanly.
+  const outerX = cx + outside * 6.35 * s
+  const innerX = cx - outside * 6.35 * s
+  return {
+    deck: { x: innerX, z: lowerZ },
+    grave: { x: outerX, z: upperZ },
+    rfg: { x: outerX, z: lowerZ },
+    command: { x: cx + outside * 8.45 * s, z: upperZ },
+  }
+}
 export function layout(game) {
   const total = game.players.length,
     multi = total > 2,
@@ -44,20 +82,18 @@ export function layout(game) {
   }
   for (let side = 0; side < total; side++) {
     const seat = seatAt(side, total),
-      { sign, x: cx, z: cz, scale: s, edge } = seat
+      { sign, x: cx, z: cz, scale: s } = seat
     seats.push(seat)
     const p = game.players[side],
       front = side === 0
     const cards = game.cards.filter((c) => c.side === side)
     const hand = cards.filter((c) => c.zone === 'hand')
-    const outside = multi && !seat.solo ? edge : 1
-    const deckX = multi ? cx + outside * 6.35 * s : front ? 7.18 : 7.74
-    const stackPos = multi ? cz + sign * 1.62 * s : front ? 3.72 : -4.72
+    const piles = seatPiles(seat, multi, front)
     if (p.deck)
       add(
         { uid: 'deck' + side, zone: 'deck', side, count: p.deck, hidden: true },
-        deckX,
-        stackPos,
+        piles.deck.x,
+        piles.deck.z,
         (0.09 + Math.min(p.deck * 0.014, 0.98)) * s,
         0.04 * sign,
         s * 0.94,
@@ -67,11 +103,11 @@ export function layout(game) {
       const count = p[zone] ?? pile.length
       if (!count) continue
       const top = pile[0] || { uid: zone + 'back' + side, side, zone, hidden: true }
-      const dx = zone === 'grave' ? deckX : multi ? cx - outside * 6.51 * s : -6.48
+      const spot = piles[zone]
       add(
         { ...top, count },
-        dx,
-        multi ? cz - sign * 1.1 * s : sign * 1.25,
+        spot.x,
+        spot.z,
         (0.083 + Math.min(0.3, count * 0.016)) * s,
         -sign * 0.06,
         s * 0.78,
@@ -132,9 +168,15 @@ export function layout(game) {
       )
     }
     const stack = cards.filter((c) => c.zone === 'stack')
-    stack.forEach((c, i) =>
-      add(c, cx + (0.4 * i - 1) * s, cz - sign * 2.58 * s, 0.62 + i * 0.091, 0, 0.91 * s),
-    )
+    if (game.commander) {
+      stack.forEach((c, i) =>
+        add(c, piles.command.x, piles.command.z + sign * 0.55 * s * i, 0.085 + i * 0.09 * s, 0, 0.84 * s),
+      )
+    } else {
+      stack.forEach((c, i) =>
+        add(c, cx + (0.4 * i - 1) * s, cz - sign * 2.58 * s, 0.62 + i * 0.091, 0, 0.91 * s),
+      )
+    }
   }
   for (const pos of positions) {
     const parent = byId.get(pos.card.parent)
@@ -151,18 +193,16 @@ export function seatPileSpots(game, side = 0) {
   const total = Math.max(2, game.players.length)
   const multi = total > 2
   const seat = seatAt(side, total)
-  const { sign, x: cx, z: cz, scale: s, edge } = seat
-  const front = side === 0
-  const outside = multi && !seat.solo ? edge : 1
-  const deckX = multi ? cx + outside * 6.35 * s : front ? 7.18 : 7.74
-  const deckZ = multi ? cz + sign * 1.62 * s : front ? 3.72 : -4.72
-  const pileZ = multi ? cz - sign * 1.1 * s : sign * 1.25
-  const rfgX = multi ? cx - outside * 6.51 * s : -6.48
-  return [
-    { zone: 'deck', x: deckX, z: deckZ, scale: s },
-    { zone: 'grave', x: deckX, z: pileZ, scale: s },
-    { zone: 'rfg', x: rfgX, z: pileZ, scale: s },
+  const piles = seatPiles(seat, multi, side === 0)
+  const spots = [
+    { zone: 'deck', x: piles.deck.x, z: piles.deck.z, scale: seat.scale },
+    { zone: 'grave', x: piles.grave.x, z: piles.grave.z, scale: seat.scale },
+    { zone: 'rfg', x: piles.rfg.x, z: piles.rfg.z, scale: seat.scale },
   ]
+  if (game.commander) {
+    spots.push({ zone: 'stack', x: piles.command.x, z: piles.command.z, scale: seat.scale })
+  }
+  return spots
 }
 export function handDropZ(game) {
   const total = game.players.length
@@ -177,13 +217,18 @@ export function dropZoneAt(game, p, under = null) {
   if (
     under &&
     under.side === 0 &&
-    (under.zone === 'deck' || under.zone === 'grave' || under.zone === 'rfg')
+    (under.zone === 'deck' ||
+      under.zone === 'grave' ||
+      under.zone === 'rfg' ||
+      (game.commander && under.zone === 'stack'))
   ) {
     return under.zone
   }
   if (isHandDrop(game, p)) return 'hand'
   for (const spot of seatPileSpots(game, 0)) {
-    if (Math.abs(p.x - spot.x) <= 1.35 * spot.scale && Math.abs(p.z - spot.z) <= 1.65 * spot.scale) {
+    const xPad = spot.zone === 'stack' ? 1.05 : 1.15
+    const zPad = spot.zone === 'grave' || spot.zone === 'rfg' ? 1.15 : 1.45
+    if (Math.abs(p.x - spot.x) <= xPad * spot.scale && Math.abs(p.z - spot.z) <= zPad * spot.scale) {
       return spot.zone
     }
   }

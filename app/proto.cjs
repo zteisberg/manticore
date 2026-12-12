@@ -183,6 +183,7 @@ def('ServerInfo_User', [
   [3, 'address', 'string'],
   [4, 'real_name', 'string'],
   [6, 'country', 'string'],
+  [7, 'avatar_bmp', 'bytes'],
   [8, 'id', 'sint32'],
   [9, 'server_id', 'sint32'],
   [10, 'session_id', 'uint64'],

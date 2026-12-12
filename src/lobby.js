@@ -3,6 +3,15 @@
 export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange }) {
   const api = window.trice?.server
   if (!api) return { openConnect: () => {}, openLobby: () => {}, state: () => ({}), refreshPreGame: () => {} }
+  const isWeb = Boolean(window.trice?.isWeb)
+
+  if (isWeb) {
+    const tabBar = el('tabStandalone')?.closest('.segmented')
+    if (tabBar) tabBar.hidden = true
+    el('paneCompanion').hidden = true
+    const tcpOpt = el('serverTransport')?.querySelector('option[value="tcp"]')
+    if (tcpOpt) tcpOpt.remove()
+  }
 
   let serverState = {
     status: 'disconnected',
@@ -106,11 +115,12 @@ export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange
   }
 
   function setTab(tab) {
-    activeTab = tab
-    el('tabStandalone').setAttribute('aria-selected', String(tab === 'standalone'))
-    el('tabCompanion').setAttribute('aria-selected', String(tab === 'companion'))
-    el('paneStandalone').hidden = tab !== 'standalone'
-    el('paneCompanion').hidden = tab !== 'companion'
+    const next = isWeb ? 'standalone' : tab
+    activeTab = next
+    el('tabStandalone').setAttribute('aria-selected', String(next === 'standalone'))
+    el('tabCompanion').setAttribute('aria-selected', String(next === 'companion'))
+    el('paneStandalone').hidden = next !== 'standalone'
+    el('paneCompanion').hidden = next !== 'companion'
   }
 
   function setAuthMode(mode) {
@@ -189,7 +199,7 @@ export function createLobby({ el, toast, onEnterGame, onLeaveLive, onStateChange
       el('rememberSecret').checked = false
     } else {
       el('serverHost').value = ''
-      el('serverPort').value = 4747
+      el('serverPort').value = isWeb ? 443 : 4747
       el('serverTransport').value = 'auto'
     }
   }

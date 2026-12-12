@@ -1,10 +1,10 @@
-# AGENTS.md — 3Dtrice
+# AGENTS.md — Manticore (formerly 3Dtrice)
 
 Guide for AI coding agents working in this repository.
 
 ## Overview
 
-**3Dtrice** is a Windows Electron + Three.js 3D tabletop client for Cockatrice (protocol v14, aligned with Cockatrice 3.1.2).
+**Manticore** (repo directory `3dtrice`) is a Windows Electron + Three.js + static-browser 3D tabletop client for Cockatrice (protocol v14, aligned with Cockatrice 3.1.2).
 
 It currently supports four table modes:
 1. **Standalone server client** (two-way Cockatrice v14 TCP/WebSocket client: auth, rooms, game lobby, chat, create/join/spectate, deck submission, ready-up, live state sync; in-game card actions are Phase 2).
@@ -30,10 +30,11 @@ It currently supports four table modes:
   - `lobby.js` — Standalone auth menus and server lobby controller.
   - `menus.js` — Right-click top-layer context menus (deck, hand, battlefield, grave, exile, library), Library Viewer (`Command_DumpZone`), Token picker, and prompt modals.
   - `table.js`, `layout.js`, `paint.js`, `pods.js`, `setting.js`, `showcase.js` — Three.js 3D board, card meshes, seat layouts, animations, demo beats.
-- `scripts/` — `build.mjs` (esbuild + asset copy + `--package`), `start.mjs` (dev launcher), `windows.mjs` (icon/exe patching), `check.cjs` (QA screenshot runner).
-- `test/` — Node built-in test runner (`node:test`): `board.test.js`, `feed.test.cjs`, `client.test.cjs`.
+  - `web/` — Browser-only runtime (`proto.js`, `auth.js`, `feed.js`, `client.js`, `art.js`, `bridge.js`, `bootstrap.js`, `entry.js`) implementing `window.trice` (`isWeb: true`) over WebSockets + Web Crypto/scrypt + Scryfall for static web deployment (`dist-web/`).
+- `scripts/` — `build.mjs` (Electron bundle + `--package`), `build-web.mjs` (browser bundle to `dist-web/`), `serve-web.mjs` (local web dev server), `start.mjs` (Electron dev launcher), `windows.mjs` (icon/exe patching), `check.cjs` (QA screenshot runner).
+- `test/` — Node built-in test runner (`node:test`): `board.test.js`, `feed.test.cjs`, `client.test.cjs`, `web.test.js`.
 - `assets/` — Runtime `.webp` atlases and `icon.svg`.
-- Ignored junctions/outputs (`.gitignore`): `node_modules/` (junction → `D:\3dtrice\dev\node_modules`), `art/` (junction → `D:\3dtrice\art`), `dist/`, `builds/`.
+- Ignored junctions/outputs (`.gitignore`): `node_modules/` (junction → `D:\3dtrice\dev\node_modules`), `art/` (junction → `D:\3dtrice\art`), `dist/`, `dist-web/`, `builds/`.
 
 ## Commands
 
@@ -42,7 +43,9 @@ Use PowerShell on Windows (Node.js 24):
 | Command | Purpose |
 | --- | --- |
 | `npm test` | Run all `node:test` suites (`test/*.test.*`) |
-| `npm run build` | Bundle renderer and copy static assets to `dist/` |
+| `npm run build` | Bundle Electron renderer and copy static assets to `dist/` |
+| `npm run build:web` | Build static browser bundle to `dist-web/` |
+| `npm run dev:web` | Build and serve the browser app at `http://127.0.0.1:3000` |
 | `npm start` | Build and launch Electron dev window |
 | `npm run package` | Build and package Windows folder to `D:\3dtrice\builds\3Dtrice-<version>` |
 | `npx prettier --write <files>` | Format using `.prettierrc.json` (`singleQuote`, no semicolons, 110 width) |

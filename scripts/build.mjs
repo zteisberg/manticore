@@ -31,17 +31,17 @@ for (const dep of ['three', 'lucide', '@fontsource/cinzel', '@fontsource-variabl
 }
 if (process.argv.includes('--package')) {
   const root = process.env.TRICE_BUILDS || (fs.existsSync('D:/3dtrice') ? 'D:/3dtrice/builds' : 'builds')
-  const dest = path.resolve(root, '3Dtrice-' + pkg.version)
+  const dest = path.resolve(root, 'Manticore-' + pkg.version)
   const runtime = path.dirname(require('electron'))
   const folder = path.join(dest, 'resources', 'app')
-  if (!fs.existsSync(path.join(dest, '3Dtrice.exe'))) {
+  if (!fs.existsSync(path.join(dest, 'Manticore.exe'))) {
     fs.cpSync(runtime, dest, {
       recursive: true,
       filter: (file) => !file.endsWith('default_app.asar') && !file.endsWith('electron.exe'),
     })
-    packageWindows(path.join(runtime, 'electron.exe'), path.join(dest, '3Dtrice.exe'), pkg)
+    packageWindows(path.join(runtime, 'electron.exe'), path.join(dest, 'Manticore.exe'), pkg)
   }
   for (const file of ['app', 'dist', 'package.json', 'README.md', 'ART.md'])
     fs.cpSync(file, path.join(folder, file), { recursive: true })
-  console.log(path.join(dest, '3Dtrice.exe'))
+  console.log(path.join(dest, 'Manticore.exe'))
 }

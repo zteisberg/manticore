@@ -575,14 +575,17 @@ export function createMenus({
   }
 
   function openDeckCardMenu(c, x, y) {
+    const stackLabel = getGame().commander ? 'Command Zone' : 'Stack'
     showContextMenu(x, y, [
       { header: c.name || 'Library card' },
       { label: 'Play to Battlefield', onClick: () => moveFromDeckView(c, 'table') },
       { label: 'Play Face Down', onClick: () => moveFromDeckView(c, 'table', { faceDown: true }) },
       { label: 'Put into Hand', onClick: () => moveFromDeckView(c, 'hand') },
+      { label: `Move to ${stackLabel}`, onClick: () => moveFromDeckView(c, 'stack') },
       'sep',
       { label: 'Move to Graveyard', onClick: () => moveFromDeckView(c, 'grave') },
       { label: 'Move to Exile', onClick: () => moveFromDeckView(c, 'rfg') },
+      { label: 'Move to Sideboard', onClick: () => moveFromDeckView(c, 'sb') },
       { label: 'Move to Top of Library', onClick: () => moveFromDeckView(c, 'deck', { x: 0 }) },
       { label: 'Move to Bottom of Library', onClick: () => moveFromDeckView(c, 'deck', { x: -1 }) },
     ])
@@ -677,6 +680,7 @@ export function createMenus({
       },
       'sep',
       { label: 'View library', shortcut: 'F3', onClick: () => openDeckView({ numberCards: -1 }) },
+      { label: 'View sideboard', shortcut: 'Ctrl+F3', onClick: () => browse(0, 'sb') },
       {
         label: 'View top cards…',
         shortcut: 'Ctrl+W',
@@ -810,6 +814,7 @@ export function createMenus({
     }
 
     const title = card.faceDown ? 'Face down permanent' : card.name || 'Card'
+    const stackLabel = game.commander ? 'Command Zone' : 'Stack'
     const items = [{ header: title }]
 
     if (card.zone === 'table') {
@@ -899,8 +904,10 @@ export function createMenus({
         { label: 'Clone as token', shortcut: 'Ctrl+J', onClick: () => cloneCardAsToken(card) },
         'sep',
         { label: 'Return to Hand', onClick: () => moveCardCmd(card, 'hand') },
+        { label: `Move to ${stackLabel}`, onClick: () => moveCardCmd(card, 'stack') },
         { label: 'Move to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveCardCmd(card, 'grave') },
         { label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') },
+        { label: 'Move to Sideboard', onClick: () => moveCardCmd(card, 'sb') },
         { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
         {
           label: 'Move to Bottom of Library',
@@ -916,8 +923,10 @@ export function createMenus({
         { label: 'Play Face Down', onClick: () => moveCardCmd(card, 'table', { faceDown: true }) },
         { label: 'Play Tapped', onClick: () => moveCardCmd(card, 'table', { tapped: true }) },
         'sep',
+        { label: `Move to ${stackLabel}`, onClick: () => moveCardCmd(card, 'stack') },
         { label: 'Move to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveCardCmd(card, 'grave') },
         { label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') },
+        { label: 'Move to Sideboard', onClick: () => moveCardCmd(card, 'sb') },
         { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
         {
           label: 'Move to Bottom of Library',
@@ -928,16 +937,22 @@ export function createMenus({
         { label: 'Inspect card', onClick: () => table.inspect(card) },
       )
     } else {
-      // Graveyard, Exile, or Stack card (typically right-clicked inside Zone Browser)
+      // Graveyard, Exile, Stack/Command Zone, or Sideboard card
       items.push(
         { label: 'Play to Battlefield', onClick: () => moveCardCmd(card, 'table') },
         { label: 'Play Face Down', onClick: () => moveCardCmd(card, 'table', { faceDown: true }) },
         { label: 'Move to Hand', onClick: () => moveCardCmd(card, 'hand') },
         'sep',
+        ...(card.zone !== 'stack'
+          ? [{ label: `Move to ${stackLabel}`, onClick: () => moveCardCmd(card, 'stack') }]
+          : []),
         ...(card.zone !== 'grave'
           ? [{ label: 'Move to Graveyard', onClick: () => moveCardCmd(card, 'grave') }]
           : []),
         ...(card.zone !== 'rfg' ? [{ label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') }] : []),
+        ...(card.zone !== 'sb'
+          ? [{ label: 'Move to Sideboard', onClick: () => moveCardCmd(card, 'sb') }]
+          : []),
         { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
         { label: 'Move to Bottom of Library', onClick: () => moveCardCmd(card, 'deck', { x: -1 }) },
         'sep',

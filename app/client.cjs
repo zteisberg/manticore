@@ -838,10 +838,18 @@ class StandaloneClient extends EventEmitter {
     const id = info.game_id
     if (id == null) return
     const key = 'standalone-' + id
+    const roomId = info.room_id ?? this.activeRoomId ?? -1
+    const room = this.rooms.get(roomId)
+    const typeIds = new Set((info.game_types || []).map(Number))
+    const allTypes = [
+      ...(room?.gameTypes || []),
+      ...(join.game_types || []).map((t) => ({ id: t.game_type_id, name: t.description || '' })),
+    ]
+    const gameTypeNames = [...new Set(allTypes.filter((t) => typeIds.has(Number(t.id))).map((t) => t.name))]
     this.games.set(id, {
       id,
       key,
-      roomId: info.room_id ?? this.activeRoomId ?? -1,
+      roomId,
       description: info.description || `Game #${id}`,
       maxPlayers: info.max_players || 2,
       hostId: join.host_id ?? -1,
@@ -850,8 +858,9 @@ class StandaloneClient extends EventEmitter {
       judge: Boolean(join.judge),
       ready: false,
       deckLoaded: false,
+      gameTypeNames,
     })
-    this.emit('game-packet', { key, client: 'standalone', id, join, event: null })
+    this.emit('game-packet', { key, client: 'standalone', id, join, gameTypeNames, event: null })
     this.emitState()
   }
 
@@ -1165,6 +1174,18 @@ class StandaloneClient extends EventEmitter {
       throw new Error(describeResponseError(resp.response_code))
     }
     const z = resp.dump_zone?.zone_info || {}
+    const zoneName = z.name || payload.zone_name
+    if (zoneName === 'sb' || zoneName === 'hand') {
+      const id = Number(gameId)
+      this.emit('game-packet', {
+        key: 'standalone-' + id,
+        client: 'standalone',
+        id,
+        join: null,
+        event: null,
+        dump: { playerId: payload.player_id, zoneName, cards: z.card_list || [] },
+      })
+    }
     const cards = (z.card_list || []).map((c, idx) => ({
       id: c.id ?? idx,
       name: c.name || '',

@@ -20,10 +20,10 @@ export function packageWindows(runtime, output, pkg) {
     { lang: 1033, codepage: 1200 },
     {
       ProductName: pkg.productName,
-      FileDescription: '3Dtrice tabletop companion',
-      InternalName: '3Dtrice',
-      OriginalFilename: '3Dtrice.exe',
-      CompanyName: '3Dtrice',
+      FileDescription: 'Manticore 3D Cockatrice client',
+      InternalName: 'Manticore',
+      OriginalFilename: 'Manticore.exe',
+      CompanyName: 'Manticore',
     },
   )
   version.outputToResourceEntries(res.entries)

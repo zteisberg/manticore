@@ -1,6 +1,6 @@
 {
-  "name": "3dtrice",
-  "productName": "3Dtrice",
+  "name": "manticore",
+  "productName": "Manticore",
   "version": "0.5.0",
   "private": true,
   "type": "module",
@@ -8,6 +8,8 @@
   "scripts": {
     "start": "node scripts/start.mjs",
     "build": "node scripts/build.mjs",
+    "build:web": "node scripts/build-web.mjs",
+    "dev:web": "node scripts/serve-web.mjs",
     "package": "node scripts/build.mjs --package",
     "test": "node --test test/*.test.*"
   },

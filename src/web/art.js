@@ -1,0 +1,896 @@
+// Browser Scryfall art, card metadata, and token resolver.
+// - Separate queues: fast concurrent queue for static CDN (cards.scryfall.io) vs strict <=10 req/s for api.scryfall.com.
+// - Micro-batched /cards/collection lookup for cards missing UUIDs (up to 75 per API call) capturing both CDN URLs & Oracle text.
+// - Persistent browser storage via Cache API (image blobs) + IndexedDB (Oracle metadata & name->CDN URL mapping).
+// - Uses same-origin blob: URLs so WebGL textures never hit CORS taint.
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const CDN_CONCURRENT = 8
+const CDN_GAP_MS = 0
+const API_CONCURRENT = 1
+const API_GAP_MS = 100
+const BATCH_WINDOW_MS = 40
+const FAIL_TTL_MS = 5 * 60 * 1000
+const SEARCH_TTL_MS = 10 * 60 * 1000
+const META_TTL_MS = 30 * 24 * 60 * 60 * 1000
+const ART_CACHE_NAME = '3dtrice-art-v1'
+const IDB_NAME = '3dtrice-meta-v1'
+const IDB_STORE = 'cards'
+
+const MAIN_TYPES = [
+  'Land',
+  'Creature',
+  'Artifact',
+  'Enchantment',
+  'Planeswalker',
+  'Instant',
+  'Sorcery',
+  'Battle',
+]
+
+// Common MTG tokens with verified Scryfall UUIDs so the Create Token picker works offline/instantly.
+export const STAPLE_TOKENS = [
+  {
+    name: 'Treasure',
+    pt: '',
+    color: 'C',
+    type: 'Token Artifact — Treasure',
+    providerId: 'a3a684b7-27e0-4d9e-a064-9e03c6e50c89',
+  },
+  {
+    name: 'Food',
+    pt: '',
+    color: 'C',
+    type: 'Token Artifact — Food',
+    providerId: 'bf36408d-ed85-497f-8e68-d3a922c388a0',
+  },
+  {
+    name: 'Clue',
+    pt: '',
+    color: 'C',
+    type: 'Token Artifact — Clue',
+    providerId: '637c132d-4c88-4643-9566-1d829f15a9a7',
+  },
+  {
+    name: 'Blood',
+    pt: '',
+    color: 'C',
+    type: 'Token Artifact — Blood',
+    providerId: '4e6879c3-8f30-4272-b1a3-253297a0d2f0',
+  },
+  {
+    name: 'Map',
+    pt: '',
+    color: 'C',
+    type: 'Token Artifact — Map',
+    providerId: '4b590892-123e-4df8-b55c-86d78a6a1ef9',
+  },
+  {
+    name: 'Powerstone',
+    pt: '',
+    color: 'C',
+    type: 'Token Artifact — Powerstone',
+    providerId: 'd45fe4b6-aeaf-4f84-b660-c7b482ed8512',
+  },
+  {
+    name: 'Soldier',
+    pt: '1/1',
+    color: 'W',
+    type: 'Token Creature — Soldier',
+    providerId: 'f49e8a87-2494-4d30-a316-0f45f97e6e68',
+  },
+  {
+    name: 'Spirit',
+    pt: '1/1',
+    color: 'W',
+    type: 'Token Creature — Spirit',
+    providerId: 'b74540cb-7e39-4737-a870-e185b0c01552',
+  },
+  {
+    name: 'Angel',
+    pt: '4/4',
+    color: 'W',
+    type: 'Token Creature — Angel',
+    providerId: 'c3658a47-46c0-4a1a-b2d1-6f3c07d25f34',
+  },
+  {
+    name: 'Goblin',
+    pt: '1/1',
+    color: 'R',
+    type: 'Token Creature — Goblin',
+    providerId: 'd5659348-8499-4134-8d1d-8d8a22f30f9e',
+  },
+  {
+    name: 'Zombie',
+    pt: '2/2',
+    color: 'B',
+    type: 'Token Creature — Zombie',
+    providerId: '4c878868-971b-4449-9072-7325bc499807',
+  },
+  {
+    name: 'Vampire',
+    pt: '1/1',
+    color: 'B',
+    type: 'Token Creature — Vampire',
+    providerId: '078c9684-9b7a-498c-823a-0b29b4158b1f',
+  },
+  {
+    name: 'Saproling',
+    pt: '1/1',
+    color: 'G',
+    type: 'Token Creature — Saproling',
+    providerId: 'c8f59326-858e-43e1-93e4-9859e0138632',
+  },
+  {
+    name: 'Elf Warrior',
+    pt: '1/1',
+    color: 'G',
+    type: 'Token Creature — Elf Warrior',
+    providerId: 'e81f47c7-a6a4-4f6b-a3b5-b5a25b789c71',
+  },
+  {
+    name: 'Beast',
+    pt: '3/3',
+    color: 'G',
+    type: 'Token Creature — Beast',
+    providerId: 'f4f32056-1636-46d2-bd3a-09a09f6c39c4',
+  },
+  {
+    name: 'Squirrel',
+    pt: '1/1',
+    color: 'G',
+    type: 'Token Creature — Squirrel',
+    providerId: '2c60448f-378a-4e28-b983-f5760072009e',
+  },
+  {
+    name: 'Thopter',
+    pt: '1/1',
+    color: 'C',
+    type: 'Token Artifact Creature — Thopter',
+    providerId: '29a77e16-1d82-47d6-898b-d8b2f81b391a',
+  },
+  {
+    name: 'Construct',
+    pt: '1/1',
+    color: 'C',
+    type: 'Token Artifact Creature — Construct',
+    providerId: '74f82d88-3f24-403e-bb80-08e447551ef9',
+  },
+  {
+    name: 'Bird',
+    pt: '1/1',
+    color: 'U',
+    type: 'Token Creature — Bird',
+    providerId: '9524831a-846d-40f6-a72f-10c2155a95d1',
+  },
+  {
+    name: 'Dragon',
+    pt: '5/5',
+    color: 'R',
+    type: 'Token Creature — Dragon',
+    providerId: '97b81031-d58c-46a2-991a-9a43d57b98f0',
+  },
+  { name: 'Copy', pt: '', color: 'C', type: 'Token', providerId: '9868913a-8284-4411-947b-910e5801723a' },
+]
+
+function primaryType(typeLine) {
+  const s = String(typeLine || '')
+  for (const t of MAIN_TYPES) if (s.includes(t)) return t
+  return s.split('—')[0].trim() || 'Other'
+}
+
+function mapScryfallCard(card) {
+  const face = Array.isArray(card.card_faces) && card.card_faces.length ? card.card_faces[0] : card
+  const type = card.type_line || face.type_line || ''
+  const colors = Array.isArray(card.colors)
+    ? card.colors.join('')
+    : Array.isArray(face.colors)
+      ? face.colors.join('')
+      : ''
+  const pt =
+    card.power != null && card.toughness != null
+      ? `${card.power}/${card.toughness}`
+      : face.power != null && face.toughness != null
+        ? `${face.power}/${face.toughness}`
+        : ''
+  const text =
+    Array.isArray(card.card_faces) && card.card_faces.length > 1
+      ? card.card_faces.map((f) => `${f.name}: ${f.oracle_text || ''}`.trim()).join('\n//\n')
+      : card.oracle_text || face.oracle_text || ''
+  const imageUrl =
+    card.image_uris?.normal ||
+    card.card_faces?.[0]?.image_uris?.normal ||
+    (UUID_RE.test(String(card.id || ''))
+      ? `https://cards.scryfall.io/normal/front/${card.id[0]}/${card.id[1]}/${card.id}.jpg`
+      : '')
+  return {
+    meta: {
+      maintype: primaryType(type),
+      type,
+      manacost: card.mana_cost || face.mana_cost || '',
+      text,
+      colors,
+      cmc: Number(card.cmc || 0),
+      pt,
+    },
+    imageUrl,
+  }
+}
+
+function createQueue(maxConcurrent, minGapMs) {
+  const pending = []
+  let active = 0
+  let lastStart = 0
+  let pauseUntil = 0
+
+  function pump() {
+    while (active < maxConcurrent && pending.length) {
+      const now = Date.now()
+      const wait = Math.max(0, Math.max(lastStart + minGapMs, pauseUntil) - now)
+      if (wait > 0) {
+        setTimeout(pump, wait)
+        return
+      }
+      const next = pending.shift()
+      active++
+      lastStart = Date.now()
+      const queueWaitMs = Math.max(0, lastStart - next.enqueuedAt)
+      const concurrency = active
+      Promise.resolve()
+        .then(() => next.task({ queueWaitMs, concurrency }))
+        .then(
+          (res) => next.resolve(res),
+          () => next.resolve(null),
+        )
+        .finally(() => {
+          active--
+          pump()
+        })
+    }
+  }
+
+  return {
+    run(task) {
+      const enqueuedAt = Date.now()
+      return new Promise((resolve) => {
+        pending.push({ task, resolve, enqueuedAt })
+        pump()
+      })
+    },
+    backoff(ms) {
+      pauseUntil = Math.max(pauseUntil, Date.now() + ms)
+    },
+  }
+}
+
+function createBrowserMetaStore() {
+  if (typeof globalThis.indexedDB === 'undefined') return null
+  let dbPromise = null
+  function openDb() {
+    if (!dbPromise) {
+      dbPromise = new Promise((resolve) => {
+        try {
+          const req = globalThis.indexedDB.open(IDB_NAME, 1)
+          req.onupgradeneeded = () => {
+            const db = req.result
+            if (!db.objectStoreNames.contains(IDB_STORE)) {
+              db.createObjectStore(IDB_STORE, { keyPath: 'key' })
+            }
+          }
+          req.onsuccess = () => resolve(req.result)
+          req.onerror = () => resolve(null)
+        } catch {
+          resolve(null)
+        }
+      })
+    }
+    return dbPromise
+  }
+
+  return {
+    async getMany(keys) {
+      const db = await openDb()
+      if (!db || !keys.length) return new Map()
+      return new Promise((resolve) => {
+        const out = new Map()
+        try {
+          const tx = db.transaction(IDB_STORE, 'readonly')
+          const store = tx.objectStore(IDB_STORE)
+          const now = Date.now()
+          for (const key of keys) {
+            const req = store.get(key)
+            req.onsuccess = () => {
+              const row = req.result
+              if (row && now - (row.updatedAt || 0) < META_TTL_MS) out.set(key, row)
+            }
+          }
+          tx.oncomplete = () => resolve(out)
+          tx.onerror = () => resolve(out)
+        } catch {
+          resolve(out)
+        }
+      })
+    },
+    async putMany(entries) {
+      const db = await openDb()
+      if (!db || !entries.length) return
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite')
+          const store = tx.objectStore(IDB_STORE)
+          const now = Date.now()
+          for (const entry of entries) store.put({ ...entry, updatedAt: now })
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => resolve()
+        } catch {
+          resolve()
+        }
+      })
+    },
+  }
+}
+
+function createBrowserArtCache() {
+  if (typeof globalThis.caches === 'undefined' || typeof globalThis.Response === 'undefined') return null
+  let cachePromise = null
+  const openCache = () => {
+    if (!cachePromise) cachePromise = globalThis.caches.open(ART_CACHE_NAME).catch(() => null)
+    return cachePromise
+  }
+  const cacheUrl = (key) => `https://art-cache.local/${encodeURIComponent(key)}`
+  return {
+    async get(key) {
+      try {
+        const c = await openCache()
+        if (!c) return null
+        const hit = await c.match(cacheUrl(key))
+        if (!hit) return null
+        const blob = await hit.blob()
+        return blob && blob.size ? blob : null
+      } catch {
+        return null
+      }
+    },
+    async put(key, blob) {
+      try {
+        const c = await openCache()
+        if (!c || !blob) return
+        await c.put(
+          cacheUrl(key),
+          new globalThis.Response(blob, {
+            headers: { 'Content-Type': blob.type || 'image/jpeg' },
+          }),
+        )
+      } catch {}
+    },
+  }
+}
+
+export function createWebArtResolver(options = {}) {
+  const fetcher = options.fetcher || ((...args) => globalThis.fetch(...args))
+  const createObjectURL = options.createObjectURL || ((blob) => globalThis.URL.createObjectURL(blob))
+  const cdnGapMs = options.cdnGapMs ?? CDN_GAP_MS
+  const apiGapMs = options.apiGapMs ?? options.minGapMs ?? API_GAP_MS
+  const batchWindowMs = options.batchWindowMs ?? BATCH_WINDOW_MS
+  const artDisk = options.artCache !== undefined ? options.artCache : createBrowserArtCache()
+  const metaDisk = options.metaStore !== undefined ? options.metaStore : createBrowserMetaStore()
+
+  const isLocalDev =
+    typeof globalThis.location !== 'undefined' &&
+    (globalThis.location.hostname === '127.0.0.1' || globalThis.location.hostname === 'localhost')
+
+  const profileEvents = []
+  let profileBuffer = []
+  let profileFlushTimer = null
+  const onMetric = options.onMetric || null
+
+  function flushProfile() {
+    profileFlushTimer = null
+    if (!profileBuffer.length || !isLocalDev) {
+      profileBuffer = []
+      return
+    }
+    const batch = profileBuffer
+    profileBuffer = []
+    try {
+      const payload = JSON.stringify({ events: batch })
+      if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
+        navigator.sendBeacon('/__profile', new Blob([payload], { type: 'application/json' }))
+      } else {
+        globalThis
+          .fetch?.('/__profile', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: payload,
+            keepalive: true,
+          })
+          ?.catch?.(() => {})
+      }
+    } catch {}
+  }
+
+  function record(entry) {
+    const ev = { ts: Date.now(), ...entry }
+    profileEvents.push(ev)
+    if (profileEvents.length > 4000) profileEvents.splice(0, profileEvents.length - 4000)
+    onMetric?.(ev)
+    if (isLocalDev && !options.fetcher) {
+      profileBuffer.push(ev)
+      if (profileBuffer.length >= 20) flushProfile()
+      else if (!profileFlushTimer) profileFlushTimer = setTimeout(flushProfile, 350)
+    }
+  }
+
+  const artCache = new Map()
+  const inFlight = new Map()
+  const failedAt = new Map()
+  const metaCache = new Map()
+  const imageUrlCache = new Map()
+  const tokenSearchCache = new Map()
+  const stapleByName = new Map(STAPLE_TOKENS.map((t) => [t.name.toLowerCase(), t]))
+
+  const cdnQueue = createQueue(CDN_CONCURRENT, cdnGapMs)
+  const apiQueue = createQueue(API_CONCURRENT, apiGapMs)
+
+  // Micro-batcher for cards missing UUIDs: collects names over 40ms and resolves up to 75 per /cards/collection call.
+  const pendingNameLookups = new Map() // lowName -> { name, resolvers: [] }
+  let nameBatchTimer = null
+
+  async function fetchCollectionChunk(chunk, kind) {
+    const entriesToPersist = []
+    await apiQueue.run(async (ctx) => {
+      const started = Date.now()
+      let status = 0
+      let ok = false
+      let returned = 0
+      try {
+        const resp = await fetcher('https://api.scryfall.com/cards/collection', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            identifiers: chunk.map((n) => ({ name: n.split(' // ')[0].trim() })),
+          }),
+        })
+        status = resp?.status ?? (resp?.ok ? 200 : 0)
+        if (status === 429) apiQueue.backoff(1000)
+        if (!resp || !resp.ok) return
+        const json = await resp.json()
+        ok = true
+        returned = (json.data || []).length
+        for (const card of json.data || []) {
+          const { meta, imageUrl } = mapScryfallCard(card)
+          const keys = new Set()
+          if (card.name) keys.add(card.name.toLowerCase())
+          if (Array.isArray(card.card_faces) && card.card_faces[0]?.name) {
+            keys.add(card.card_faces[0].name.toLowerCase())
+          }
+          for (const k of keys) {
+            metaCache.set(k, meta)
+            if (imageUrl) imageUrlCache.set(k, imageUrl)
+            entriesToPersist.push({ key: k, meta, imageUrl })
+          }
+        }
+      } finally {
+        record({
+          op: kind === 'api-collection-art' ? 'picture' : 'cardMeta',
+          kind,
+          host: 'api.scryfall.com',
+          count: chunk.length,
+          returned,
+          status,
+          ok,
+          queueWaitMs: ctx.queueWaitMs,
+          fetchMs: Math.max(0, Date.now() - started),
+          active: ctx.concurrency,
+        })
+      }
+    })
+    if (entriesToPersist.length && metaDisk) {
+      metaDisk.putMany(entriesToPersist).catch(() => {})
+    }
+  }
+
+  function flushNameBatch() {
+    nameBatchTimer = null
+    if (!pendingNameLookups.size) return
+    const items = [...pendingNameLookups.entries()]
+    pendingNameLookups.clear()
+
+    ;(async () => {
+      const keys = items.map(([low]) => low)
+      if (metaDisk) {
+        const diskHits = await metaDisk.getMany(keys)
+        for (const [k, row] of diskHits.entries()) {
+          if (row.meta) metaCache.set(k, row.meta)
+          if (row.imageUrl) imageUrlCache.set(k, row.imageUrl)
+        }
+      }
+
+      const unresolved = []
+      for (const [low, entry] of items) {
+        if (imageUrlCache.has(low)) {
+          record({ op: 'picture', kind: 'idb-hit', host: 'local', name: entry.name, ok: true, fetchMs: 0 })
+          for (const res of entry.resolvers) res(imageUrlCache.get(low))
+        } else {
+          unresolved.push([low, entry])
+        }
+      }
+
+      for (let i = 0; i < unresolved.length; i += 75) {
+        const slice = unresolved.slice(i, i + 75)
+        await fetchCollectionChunk(
+          slice.map(([, e]) => e.name),
+          'api-collection-art',
+        )
+        for (const [low, entry] of slice) {
+          const hit = imageUrlCache.get(low) || null
+          for (const res of entry.resolvers) res(hit)
+        }
+      }
+    })()
+  }
+
+  function resolveNameImageUrl(cleanName) {
+    const low = cleanName.toLowerCase()
+    if (imageUrlCache.has(low)) return Promise.resolve(imageUrlCache.get(low))
+    return new Promise((resolve) => {
+      let entry = pendingNameLookups.get(low)
+      if (!entry) {
+        entry = { name: cleanName, resolvers: [] }
+        pendingNameLookups.set(low, entry)
+      }
+      entry.resolvers.push(resolve)
+      if (pendingNameLookups.size >= 75) {
+        clearTimeout(nameBatchTimer)
+        flushNameBatch()
+      } else if (!nameBatchTimer) {
+        nameBatchTimer = setTimeout(flushNameBatch, batchWindowMs)
+      }
+    })
+  }
+
+  async function fetchBlobUrl(url, queue, meta) {
+    return queue.run(async (ctx) => {
+      const started = Date.now()
+      let status = 0
+      let bytes = 0
+      let ok = false
+      try {
+        const resp = await fetcher(url)
+        status = resp?.status ?? (resp?.ok ? 200 : 0)
+        if (status === 429 && queue === apiQueue) apiQueue.backoff(1000)
+        if (!resp || !resp.ok) return null
+        const blob = await resp.blob()
+        bytes = blob?.size || 0
+        if (!blob || !bytes) return null
+        ok = true
+        if (artDisk) artDisk.put(meta.cacheKey, blob).catch(() => {})
+        return createObjectURL(blob)
+      } finally {
+        record({
+          op: 'picture',
+          kind: meta.kind,
+          host: meta.host,
+          name: meta.name,
+          hasPrint: meta.hasPrint,
+          status,
+          ok,
+          bytes,
+          queueWaitMs: ctx.queueWaitMs,
+          fetchMs: Math.max(0, Date.now() - started),
+          active: ctx.concurrency,
+        })
+      }
+    })
+  }
+
+  async function resolveArt(key, name, print) {
+    // 1. Check persistent browser Cache API first (0 network calls).
+    if (artDisk) {
+      const started = Date.now()
+      const cachedBlob = await artDisk.get(key)
+      if (cachedBlob) {
+        record({
+          op: 'picture',
+          kind: 'disk-cache-hit',
+          host: 'local',
+          name,
+          ok: true,
+          bytes: cachedBlob.size || 0,
+          queueWaitMs: 0,
+          fetchMs: Math.max(0, Date.now() - started),
+        })
+        return createObjectURL(cachedBlob)
+      }
+    }
+
+    // 2. Direct static CDN fetch when we have a Scryfall UUID.
+    const cleanPrint = String(print || '')
+      .trim()
+      .toLowerCase()
+    const hasPrint = UUID_RE.test(cleanPrint)
+    if (hasPrint) {
+      const cdn = `https://cards.scryfall.io/normal/front/${cleanPrint[0]}/${cleanPrint[1]}/${cleanPrint}.jpg`
+      const url = await fetchBlobUrl(cdn, cdnQueue, {
+        cacheKey: key,
+        kind: 'cdn-uuid',
+        host: 'cards.scryfall.io',
+        name,
+        hasPrint: true,
+      })
+      if (url) return url
+    }
+
+    const cleanName = String(name || '')
+      .split(' // ')[0]
+      .trim()
+    if (!cleanName) return null
+
+    // 3. Curated staple token UUID -> static CDN directly.
+    const staple = stapleByName.get(cleanName.toLowerCase())
+    if (staple && UUID_RE.test(staple.providerId)) {
+      const id = staple.providerId
+      const cdn = `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`
+      const url = await fetchBlobUrl(cdn, cdnQueue, {
+        cacheKey: key,
+        kind: 'cdn-staple',
+        host: 'cards.scryfall.io',
+        name: cleanName,
+        hasPrint: false,
+      })
+      if (url) return url
+    }
+
+    // 4. Micro-batched /cards/collection lookup (up to 75 names per call) -> static CDN fetch.
+    const resolvedCdn = await resolveNameImageUrl(cleanName)
+    if (resolvedCdn) {
+      const url = await fetchBlobUrl(resolvedCdn, cdnQueue, {
+        cacheKey: key,
+        kind: 'cdn-resolved',
+        host: 'cards.scryfall.io',
+        name: cleanName,
+        hasPrint: false,
+      })
+      if (url) return url
+    }
+
+    // 5. Final fallback for unusual names/tokens not matched by /cards/collection.
+    const namedUrl = `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(cleanName)}&format=image&version=normal`
+    return fetchBlobUrl(namedUrl, apiQueue, {
+      cacheKey: key,
+      kind: 'api-named',
+      host: 'api.scryfall.com',
+      name: cleanName,
+      hasPrint,
+    })
+  }
+
+  function picture(name, print = '') {
+    const key = `${String(name || '').toLowerCase()}|${String(print || '').toLowerCase()}`
+    if (!name && !print) return Promise.resolve(null)
+    if (artCache.has(key)) {
+      record({ op: 'picture', kind: 'memory-hit', host: 'local', name, ok: true, fetchMs: 0, queueWaitMs: 0 })
+      return Promise.resolve(artCache.get(key))
+    }
+    const failed = failedAt.get(key)
+    if (failed && Date.now() - failed < FAIL_TTL_MS) {
+      record({
+        op: 'picture',
+        kind: 'fail-cache-hit',
+        host: 'local',
+        name,
+        ok: false,
+        fetchMs: 0,
+        queueWaitMs: 0,
+      })
+      return Promise.resolve(null)
+    }
+    if (inFlight.has(key)) {
+      record({ op: 'picture', kind: 'dedup-hit', host: 'local', name, ok: true, fetchMs: 0, queueWaitMs: 0 })
+      return inFlight.get(key)
+    }
+
+    const promise = resolveArt(key, name, print).then((url) => {
+      inFlight.delete(key)
+      if (url) artCache.set(key, url)
+      else failedAt.set(key, Date.now())
+      return url
+    })
+    inFlight.set(key, promise)
+    return promise
+  }
+
+  async function cardMeta(names = []) {
+    const out = {}
+    const needDisk = []
+    const seen = new Set()
+    let memHits = 0
+    for (const raw of Array.isArray(names) ? names : []) {
+      const name = String(raw || '').trim()
+      if (!name) continue
+      const low = name.toLowerCase()
+      const frontLow = name.split(' // ')[0].trim().toLowerCase()
+      const hit = metaCache.get(low) || metaCache.get(frontLow)
+      if (hit) {
+        out[name] = hit
+        memHits++
+        continue
+      }
+      if (!seen.has(frontLow)) {
+        seen.add(frontLow)
+        needDisk.push({ name, low, frontLow })
+      }
+    }
+
+    // Check IndexedDB before hitting Scryfall API.
+    const missing = []
+    let diskHitsCount = 0
+    if (needDisk.length && metaDisk) {
+      const lookupKeys = [...new Set(needDisk.flatMap((x) => [x.low, x.frontLow]))]
+      const diskHits = await metaDisk.getMany(lookupKeys)
+      for (const item of needDisk) {
+        const row = diskHits.get(item.low) || diskHits.get(item.frontLow)
+        if (row?.meta) {
+          metaCache.set(item.low, row.meta)
+          metaCache.set(item.frontLow, row.meta)
+          if (row.imageUrl) {
+            imageUrlCache.set(item.low, row.imageUrl)
+            imageUrlCache.set(item.frontLow, row.imageUrl)
+          }
+          diskHitsCount++
+        } else {
+          missing.push(item.name)
+        }
+      }
+    } else {
+      for (const item of needDisk) missing.push(item.name)
+    }
+
+    if (memHits && !diskHitsCount && !missing.length) {
+      record({
+        op: 'cardMeta',
+        kind: 'memory-hit',
+        host: 'local',
+        count: memHits,
+        ok: true,
+        fetchMs: 0,
+        queueWaitMs: 0,
+      })
+    } else if (diskHitsCount) {
+      record({
+        op: 'cardMeta',
+        kind: 'idb-hit',
+        host: 'local',
+        count: diskHitsCount,
+        ok: true,
+        fetchMs: 0,
+        queueWaitMs: 0,
+      })
+    }
+
+    for (let i = 0; i < missing.length; i += 75) {
+      const chunk = missing.slice(i, i + 75)
+      try {
+        await fetchCollectionChunk(chunk, 'api-collection-meta')
+      } catch {}
+    }
+
+    for (const raw of Array.isArray(names) ? names : []) {
+      const name = String(raw || '').trim()
+      if (!name || out[name]) continue
+      const hit =
+        metaCache.get(name.toLowerCase()) || metaCache.get(name.split(' // ')[0].trim().toLowerCase())
+      if (hit) out[name] = hit
+    }
+    return out
+  }
+
+  async function searchTokens(query = '', limit = 40) {
+    const q = String(query || '')
+      .trim()
+      .toLowerCase()
+    const max = Math.min(80, Math.max(1, Number(limit) || 40))
+    const localMatches = STAPLE_TOKENS.filter(
+      (t) =>
+        !q ||
+        t.name.toLowerCase().includes(q) ||
+        t.type.toLowerCase().includes(q) ||
+        t.pt.toLowerCase().includes(q),
+    )
+
+    if (q.length < 2) return localMatches.slice(0, max)
+
+    const cached = tokenSearchCache.get(q)
+    let remote = []
+    if (cached && Date.now() - cached.at < SEARCH_TTL_MS) {
+      remote = cached.items
+      record({ op: 'searchTokens', kind: 'memory-hit', host: 'local', name: q, ok: true, fetchMs: 0 })
+    } else {
+      try {
+        const url = `https://api.scryfall.com/cards/search?q=${encodeURIComponent(`is:token name:${q}`)}&unique=cards`
+        await apiQueue.run(async (ctx) => {
+          const started = Date.now()
+          let status = 0
+          let ok = false
+          try {
+            const resp = await fetcher(url)
+            status = resp?.status ?? (resp?.ok ? 200 : 0)
+            if (status === 429) apiQueue.backoff(1000)
+            if (resp && resp.ok) {
+              const json = await resp.json()
+              ok = true
+              remote = (json.data || []).slice(0, max).map((c) => {
+                const face = Array.isArray(c.card_faces) && c.card_faces.length ? c.card_faces[0] : c
+                const pt =
+                  c.power != null && c.toughness != null
+                    ? `${c.power}/${c.toughness}`
+                    : face.power != null && face.toughness != null
+                      ? `${face.power}/${face.toughness}`
+                      : ''
+                const colors = Array.isArray(c.colors)
+                  ? c.colors.join('')
+                  : Array.isArray(face.colors)
+                    ? face.colors.join('')
+                    : ''
+                return {
+                  name: c.name || 'Token',
+                  pt,
+                  color: colors || 'C',
+                  type: c.type_line || face.type_line || 'Token',
+                  providerId: c.id || '',
+                }
+              })
+              tokenSearchCache.set(q, { at: Date.now(), items: remote })
+            }
+          } finally {
+            record({
+              op: 'searchTokens',
+              kind: 'api-token-search',
+              host: 'api.scryfall.com',
+              name: q,
+              returned: remote.length,
+              status,
+              ok,
+              queueWaitMs: ctx.queueWaitMs,
+              fetchMs: Math.max(0, Date.now() - started),
+              active: ctx.concurrency,
+            })
+          }
+        })
+      } catch {}
+    }
+
+    const merged = []
+    const seen = new Set()
+    for (const item of [...localMatches, ...remote]) {
+      const k = `${item.name.toLowerCase()}|${item.pt}|${item.color}`
+      if (seen.has(k)) continue
+      seen.add(k)
+      merged.push(item)
+      if (merged.length >= max) break
+    }
+    return merged
+  }
+
+  function stats() {
+    const byKind = {}
+    let network = 0
+    let apiCalls = 0
+    let cdnCalls = 0
+    let bytes = 0
+    for (const e of profileEvents) {
+      byKind[e.kind] = (byKind[e.kind] || 0) + 1
+      if (e.host === 'api.scryfall.com') {
+        apiCalls++
+        network++
+      } else if (e.host === 'cards.scryfall.io') {
+        cdnCalls++
+        network++
+      }
+      bytes += e.bytes || 0
+    }
+    return { total: profileEvents.length, network, apiCalls, cdnCalls, bytes, byKind, events: profileEvents }
+  }
+
+  return { picture, cardMeta, searchTokens, stats, record }
+}

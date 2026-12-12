@@ -14,7 +14,7 @@ if (fs.existsSync('D:/3dtrice')) {
 app.whenReady().then(async () => {
   nativeTheme.themeSource = 'dark'
   const win = new BrowserWindow({
-    title: '3Dtrice',
+    title: 'Manticore',
     width: 1536,
     height: 900,
     minWidth: 840,

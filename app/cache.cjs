@@ -458,7 +458,7 @@ class Cache {
       const res = await this.fetcher(url, {
         signal: ctrl.signal,
         headers: {
-          'User-Agent': '3Dtrice/0.5 (Cockatrice 3D Client)',
+          'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)',
           Accept: 'image/webp,image/jpeg,image/png,*/*',
         },
       })

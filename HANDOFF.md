@@ -3,13 +3,41 @@
 > **For agents:** Read this file at the start of a run and update it before finishing whenever code, plans, or builds change. Keep it high-level and scannable: track what changed, why, verification status, and what is planned next.
 
 **Last Updated:** 2026-12-11
-**Last Git Tag:** `v0.2` (standalone Cockatrice v14 client + two-way gameplay, menus, art cache, preview drawer; `v0.1` at `f0e3d9c` is the read-only companion baseline)
-**Working Tree:** Clean on `master` (package version `0.5.0`)
+**Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
+**Working Tree:** Clean on `master` (package `manticore@0.5.0`)
 **Latest Packaged Build:** `D:\3dtrice\builds\3Dtrice-0.5.0\3Dtrice.exe`
 
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-11 — Browser Build Support (`dist-web/`) with Desktop-Only Settings Hidden
+- **Browser Runtime (`src/web/`):**
+  - Created a zero-dependency browser-native Cockatrice v14 stack mirroring the Electron main process behind `window.trice` (`isWeb: true`):
+    - `src/web/proto.js` — `Uint8Array`/`DataView`/`TextEncoder` protobuf wire codec matching `app/proto.cjs`.
+    - `src/web/auth.js` — Web Crypto (`crypto.subtle` SHA-512, SHA-1, HMAC-SHA256, PBKDF2-HMAC-SHA256) + pure-JS async RFC 7914 `scrypt` verified byte-for-byte against Node OpenSSL at `N=32768, r=8, p=1`.
+    - `src/web/feed.js` — ESM port of `Match`/`Feed`.
+    - `src/web/client.js` — `WebStandaloneClient` over native browser `WebSocket` (`wss://` / `ws://`), rejecting raw TCP (`4747`) with a browser-friendly message.
+    - `src/web/art.js` — Scryfall art/metadata resolver with split queues (`cards.scryfall.io` static CDN 8-way concurrent vs `api.scryfall.com` strict ≤10 req/s with 429 backoff), 40ms micro-batched `/cards/collection` (75 cards/call) for UUID-less cards, persistent browser storage (`Cache` API for image blobs + `IndexedDB` for Oracle text & name→CDN mapping), same-origin `blob:` URLs, and dev-server `/__profile` call telemetry (`dist-web/scryfall-profile.jsonl`).
+    - `src/web/bridge.js`, `src/web/bootstrap.js`, `src/web/entry.js` — Installs `window.trice` (`isWeb: true`, `localStorage` server profiles without secret storage, `<input type="file">` `.cod` deck picker, browser fullscreen) before importing `src/ui.js`.
+- **Desktop-Only UI Hidden in Browser Mode (`src/ui.js`, `src/lobby.js`):**
+  - When `window.trice.isWeb` is true, hides `#menuCompanion` (Watch Cockatrice button), the Connect dialog `.segmented` tab bar & `#paneCompanion`, the `TCP (4747)` option in `#serverTransport`, and `#rememberSecretWrap` (`canSaveSecrets: false`), and defaults custom server ports to `443`.
+  - Added capture-phase global `contextmenu` prevention in `src/ui.js` (preserving native menu inside `input`/`textarea`) so the browser's right-click menu never pops up over `#contextMenu` or tabletop overlays.
+  - Added double-click / double-tap phase shortcuts in `src/ui.js` (`onPhaseClick`) and made `#phaseButtons` / `#progress` DOM elements persistent across `render()` calls (updating attributes/classes in place instead of `replaceChildren()`) so switching phases mid-double-click never detaches the button between click 1 and click 2.
+  - Added bulk Modify Life modal (`#lifeDialog` in `src/index.html`, `src/ui.js`) triggered by middle-clicking seat 0's life portrait (or `Ctrl+L`), with quick `±1/5/10/20` presets, synced exact-total & relative-change inputs, and `Command_SetCounter`.
+  - Added Sideboard (`sb`) zone tracking (with opponent privacy + automatic `Command_DumpZone` reveal when opening your own sideboard, since Servatrice treats `sb` as a `HiddenZone`), `Ctrl+F3` hotkey, Table Zones tab, Practice `.cod` `<zone name="side">` loading, and context-menu moves across `app/client.cjs`, `src/web/client.js`, `app/feed.cjs`, `src/web/feed.js`, `src/ui.js`, and `src/menus.js`.
+  - Added Commander game detection (`gameTypeNames` / description → `game.commander`) and updated 3D board pile layout (`src/layout.js`): Graveyard moved to upper-left (old Exile spot), Exile placed directly below Graveyard, and Commander games place `stack` ("Command Zone" in Table Zones & menus) on the far left with drag-drop and double-click support.
+  - Added full Cockatrice-style game action logging (`app/feed.cjs`, `src/web/feed.js`, `src/ui.js`, `src/style.css`): draws, card moves, taps/untaps, attacks, flips, P/T & annotations, counters, life deltas, tokens, attachments, turns, phases, joins/leaves, and concedes appear in the Table Chat / Game Log without toast-spamming routine actions.
+  - Added always-visible **Suggestions** feedback button (`#feedbackBtn` in top HUD nav + `#menuFeedback` on Main Menu) opening the shared Google Doc via `window.trice.openExternal`.
+  - Added Cockatrice mana & player counter trackers (`W`, `U`, `B`, `R`, `G`, `C`, `Storm` — relabeled as a wider full-row **Commander Tax** pill in Commander games, plus custom counters) under player portraits (`app/feed.cjs`, `src/web/feed.js`, `src/ui.js`, `src/style.css`): Left-click `+1`, Right-click `−1` (Shift `±5`), Middle-click opens the generalized Modify Counter modal (`#lifeDialog`).
+  - Added server profile avatar support (`ServerInfo_User.avatar_bmp` field `7` in `app/proto.cjs` / `src/web/proto.js`, magic-byte sniffed to safe `data:image/*` URIs in `app/feed.cjs` / `src/web/feed.js`), automatically falling back to placeholder portraits when unset.
+  - Added Cockatrice right-click drag arrows with live 3D preview arc (`src/table.js`, `src/ui.js`) targeting cards or player portraits: Red default, Green (`Shift`), Blue (`Alt`), Yellow (`Ctrl`), plus `Ctrl+R` to clear all your arrows.
+  - Rebranded user-facing UI, window titles, package metadata, and build outputs from **3Dtrice** to **Manticore** (preserving local storage/profile paths so existing saved profiles and cached art remain intact).
+  - Made the in-game **Menu** button open `#mainMenu` as a dismissible overlay (`openMenu` / `resumeGame`) without wiping the active game: clicking anywhere outside `.menu-card`, clicking **Return to game**, or pressing `Esc` returns straight to the active table.
+  - Added GitHub Pages deployment workflow (`.github/workflows/pages.yml`, `.nojekyll` in `scripts/build-web.mjs`, synced `package-lock.json` to `manticore@0.5.0`) that runs `npm ci` (with `ELECTRON_SKIP_BINARY_DOWNLOAD=1`), `npm test`, `npm run build:web`, and deploys `dist-web/` on push to `master`/`main`.
+- **Web Build & Dev Server (`scripts/build-web.mjs`, `scripts/serve-web.mjs`, `package.json`, `.gitignore`):**
+  - Added `npm run build:web` (static bundle in `dist-web/` with web CSP allowing `wss:`/`ws:` + Scryfall) and `npm run dev:web` (local static server at `http://127.0.0.1:3000`). Electron `src/index.html` keeps its strict `default-src 'none'` CSP untouched.
+- **Verified:** `npm test` (27/27 passing, including new `test/web.test.js` byte-for-byte scrypt/proto/WSS/art/bridge suite), `npm run build`, `npm run build:web`, `electron . --check-renderer` (`Table ready`), and a preload-free Chromium HTTP verification of `dist-web/` confirming zero console errors and all desktop settings hidden.
 
 ### 2026-12-11 — Toggleable Hovered Card Preview Drawer + Library Sort/Filter + Drag-to-Pile + Modal Menu Fix
 - **Left-side phase & turn rail (`src/index.html`, `src/style.css`, `src/ui.js`):**

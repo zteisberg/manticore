@@ -20,6 +20,7 @@ import {
   EyeOff,
   Globe,
   PanelRight,
+  MessageSquarePlus,
 } from 'lucide'
 import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
@@ -47,6 +48,13 @@ for (const [id, shape] of Object.entries({
 el('camera').prepend(createElement(Video))
 el('source').prepend(createElement(Plug))
 el('lobbyBtn').prepend(createElement(Globe))
+el('feedbackBtn').prepend(createElement(MessageSquarePlus))
+const FEEDBACK_URL =
+  'https://docs.google.com/document/d/1IuqEsI9Zu330-lhz7-2HRsKBvO14NAGPVxkeLLzgvhY/edit?usp=sharing'
+function openFeedback() {
+  if (window.trice?.openExternal) window.trice.openExternal(FEEDBACK_URL)
+  else window.open(FEEDBACK_URL, '_blank', 'noopener,noreferrer')
+}
 function setupDialogs() {
   for (const d of document.querySelectorAll('dialog')) {
     d.onclick = (e) => {
@@ -67,16 +75,26 @@ function setupDialogs() {
   }
 }
 setupDialogs()
+document.addEventListener(
+  'contextmenu',
+  (e) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) return
+    e.preventDefault()
+  },
+  true,
+)
 let previousLife = [],
   status = {},
   privateHand = false,
   deck = null,
+  sideboardDeck = [],
   stock = [],
   inspecting = null
 const emptyTable = () => ({ phase: -1, active: -1, turn: 0, players: [], cards: [], arrows: [] })
 let step = 0,
   playing = false,
   inMenu = true,
+  activeSession = false,
   game = emptyTable(),
   live = false,
   table,
@@ -192,6 +210,20 @@ el('drawerModes').onclick = (e) => {
   } catch {}
   syncDrawerVisibility()
 }
+let lastPhaseClick = { phase: -1, at: 0 }
+function onPhaseClick(i) {
+  if (!canPlay()) return
+  const now = performance.now()
+  const isDouble = lastPhaseClick.phase === i && now - lastPhaseClick.at < 450
+  if (isDouble && (i === 0 || i === 2)) {
+    lastPhaseClick = { phase: -1, at: 0 }
+    if (i === 0) el('untapBtn').click()
+    else el('drawBtn').click()
+    return
+  }
+  lastPhaseClick = { phase: i, at: now }
+  if (game.phase !== i) runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
+}
 const canPlay = () => !inMenu && live && !!game.interactive && !!game.started && !game.spectating
 async function runGameCmd(promise, okToast = '') {
   try {
@@ -218,7 +250,8 @@ function refreshGameChat() {
   }
   for (const item of entries) {
     const line = document.createElement('div')
-    line.className = 'chat-line' + (item.kind === 'event' ? ' welcome' : '')
+    line.className =
+      'chat-line' + (item.kind === 'event' ? ' welcome' : item.kind === 'action' ? ' action' : '')
     const who = document.createElement('strong')
     who.textContent = item.who
     line.append(who, document.createTextNode(item.text))
@@ -252,17 +285,34 @@ function updateMenu() {
   const s = lobby?.state()
   const connected = !!s?.connected
   el('mainMenu').hidden = !inMenu
+  el('mainMenu').classList.toggle('dismissible', activeSession)
   el('hud').hidden = inMenu
+  el('menuResume').hidden = !activeSession
+  el('menuConnect').classList.toggle('primary', !activeSession)
+  el('menuCompanion').hidden = Boolean(window.trice?.isWeb)
   el('menuConnect').textContent = connected ? 'Open server lobby' : 'Connect to server'
   el('menuDisconnect').hidden = !connected
   el('menuSubtitle').textContent = connected
     ? `Connected to ${s.server?.name || s.server?.host} as ${s.user?.name || 'Player'}`
     : '3D tabletop client for Cockatrice'
 }
+function openMenu() {
+  pause()
+  inMenu = true
+  el('connect').close()
+  updateMenu()
+}
+function resumeGame() {
+  if (!activeSession) return
+  inMenu = false
+  updateMenu()
+  render(false)
+}
 function menu() {
   pause()
   deck = null
   live = false
+  activeSession = false
   inMenu = true
   stock = []
   privateHand = false
@@ -308,32 +358,46 @@ function render(instant = false) {
     'End',
   ]
   const phaseKeys = { 0: 'F5', 2: 'F6', 3: 'F7', 4: 'F8', 9: 'F9', 10: 'F10' }
+  const phaseHints = { 0: ' · Double-click to untap all', 2: ' · Double-click to draw a card' }
   const playable = canPlay()
   el('hud').classList.toggle('has-phase-rail', playable)
   el('phaseRail').hidden = !playable
   el('progress').classList.toggle('interactive', playable)
-  el('progress').replaceChildren(
-    ...phases.map((title, i) => {
-      const b = document.createElement('b')
-      b.title = playable ? `Set phase: ${title}` : title
-      b.className = i === game.phase ? 'current' : i < game.phase ? 'past' : ''
-      if (playable) b.onclick = () => runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
-      return b
-    }),
-  )
-  if (playable) {
+  if (!el('progress').childElementCount) {
+    el('progress').replaceChildren(
+      ...phases.map((_, i) => {
+        const b = document.createElement('b')
+        b.onclick = () => onPhaseClick(i)
+        return b
+      }),
+    )
+  }
+  for (let i = 0; i < phases.length; i++) {
+    const b = el('progress').children[i]
+    if (!b) continue
+    b.title = playable ? `Set phase: ${phases[i]}${phaseHints[i] || ''}` : phases[i]
+    b.className = i === game.phase ? 'current' : i < game.phase ? 'past' : ''
+  }
+  if (!el('phaseButtons').childElementCount) {
     el('phaseButtons').replaceChildren(
       ...shortPhases.map((label, i) => {
         const b = document.createElement('button')
         b.type = 'button'
         b.textContent = label
-        b.title = phases[i] + (phaseKeys[i] ? ` (${phaseKeys[i]})` : '')
-        if (i === game.phase) b.setAttribute('aria-current', 'step')
-        else if (i < game.phase) b.className = 'past'
-        b.onclick = () => runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
+        b.title = phases[i] + (phaseKeys[i] ? ` (${phaseKeys[i]})` : '') + (phaseHints[i] || '')
+        b.onclick = () => onPhaseClick(i)
         return b
       }),
     )
+  }
+  if (playable) {
+    for (let i = 0; i < shortPhases.length; i++) {
+      const b = el('phaseButtons').children[i]
+      if (!b) continue
+      if (i === game.phase) b.setAttribute('aria-current', 'step')
+      else b.removeAttribute('aria-current')
+      b.className = i < game.phase ? 'past' : ''
+    }
   }
   const total = game.players.length
   el('players').replaceChildren()
@@ -342,6 +406,7 @@ function render(instant = false) {
     const seat = seatAt(idx, total),
       box = document.createElement('section')
     box.className = 'player' + (idx === 1 ? ' rival' : '') + (seat.edge === 1 ? ' right' : '')
+    box.dataset.side = String(idx)
     box.style.setProperty('--tint', accents[idx % accents.length])
     box.style.top = seat.top + '%'
     box.title = p.name + ' · Focus seat ' + (idx + 1)
@@ -351,12 +416,15 @@ function render(instant = false) {
       '<div class="portrait"><div class="life"></div></div><div class="name"></div><div class="numbers"></div>'
     const portrait = box.querySelector('.portrait')
     portrait.onclick = () => table.focus(idx)
-    if (idx >= 2) {
+    if (p.avatar) {
+      portrait.classList.add('has-avatar')
+      portrait.style.backgroundImage = `url("${p.avatar}")`
+    } else if (idx >= 2) {
       const art = (idx - 2) % 4
       portrait.style.backgroundImage = 'url(seats.webp)'
       portrait.style.backgroundPosition = (art % 2 ? 100 : 0) + '% ' + (art > 1 ? 100 : 0) + '%'
     }
-    if (idx >= 6) {
+    if (!p.avatar && idx >= 6) {
       portrait.style.backgroundImage = 'url(atlas.webp)'
       portrait.style.backgroundSize = '400% 200%'
       portrait.style.backgroundPosition = idx === 6 ? '0% 100%' : '66.6667% 0%'
@@ -380,6 +448,20 @@ function render(instant = false) {
     box.querySelector('.name').textContent = p.name + (p.conceded ? ' · Out' : pregameTag)
     box.querySelector('.life').textContent = p.life
     if (playable && idx === 0) {
+      portrait.title = p.name + ' · Click to focus · Middle-click to modify life (Ctrl+L)'
+      portrait.onmousedown = (e) => {
+        if (e.button === 1) {
+          e.preventDefault()
+          e.stopPropagation()
+        }
+      }
+      portrait.onauxclick = (e) => {
+        if (e.button === 1) {
+          e.preventDefault()
+          e.stopPropagation()
+          openLifeDialog()
+        }
+      }
       for (const [cls, label, stepDelta] of [
         ['minus', '−', -1],
         ['plus', '+', 1],
@@ -408,6 +490,71 @@ function render(instant = false) {
       const n = document.createElement('span')
       n.textContent = num
       numbers.append(createElement(shape), n)
+    }
+    const pCounters = Array.isArray(p.counters) ? p.counters : []
+    const visibleCounters = playable && idx === 0 ? pCounters : pCounters.filter((c) => c.count)
+    if (visibleCounters.length) {
+      const bar = document.createElement('div')
+      bar.className = 'player-counters'
+      const counterMeta = {
+        w: { badge: 'W', label: 'White mana', cls: 'mana-w' },
+        u: { badge: 'U', label: 'Blue mana', cls: 'mana-u' },
+        b: { badge: 'B', label: 'Black mana', cls: 'mana-b' },
+        r: { badge: 'R', label: 'Red mana', cls: 'mana-r' },
+        g: { badge: 'G', label: 'Green mana', cls: 'mana-g' },
+        x: { badge: 'C', label: 'Colorless mana', cls: 'mana-c' },
+        storm: game.commander
+          ? { badge: 'Commander Tax', label: 'Commander Tax', cls: 'mana-cmd-tax' }
+          : { badge: 'S', label: 'Storm count', cls: 'mana-storm' },
+      }
+      for (const c of visibleCounters) {
+        const key = String(c.name || '').toLowerCase()
+        const info = counterMeta[key] || {
+          badge: String(c.name || '#')
+            .slice(0, 2)
+            .toUpperCase(),
+          label: c.name || `Counter #${c.id}`,
+          cls: '',
+        }
+        const pill = document.createElement('button')
+        pill.type = 'button'
+        pill.className =
+          'mana-pill' +
+          (info.cls ? ' ' + info.cls : '') +
+          (c.count ? ' nonzero' : '') +
+          (playable && idx === 0 ? '' : ' readonly')
+        if (!info.cls && c.color) pill.style.borderColor = c.color
+        pill.innerHTML = `<em>${info.badge}</em><span>${c.count}</span>`
+        if (playable && idx === 0) {
+          pill.title = `${info.label}: ${c.count} · Left +1 · Right −1 (Shift ±5) · Middle modify`
+          pill.onclick = (e) => {
+            e.stopPropagation()
+            runGameCmd(window.trice.game.incCounter(game.gameId, c.id, e.shiftKey ? 5 : 1))
+          }
+          pill.oncontextmenu = (e) => {
+            e.preventDefault()
+            e.stopPropagation()
+            runGameCmd(window.trice.game.incCounter(game.gameId, c.id, e.shiftKey ? -5 : -1))
+          }
+          pill.onmousedown = (e) => {
+            if (e.button === 1) {
+              e.preventDefault()
+              e.stopPropagation()
+            }
+          }
+          pill.onauxclick = (e) => {
+            if (e.button === 1) {
+              e.preventDefault()
+              e.stopPropagation()
+              openCounterDialog({ id: c.id, label: info.label, value: c.count })
+            }
+          }
+        } else {
+          pill.title = `${info.label}: ${c.count}`
+        }
+        bar.append(pill)
+      }
+      box.append(bar)
     }
   }
   previousLife = game.players.map((p) => p.life)
@@ -527,7 +674,7 @@ function move(card, p, under = null) {
       )
       return
     }
-    if (targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck') {
+    if (targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck' || targetZone === 'stack') {
       if (card.zone === targetZone) return
       chime(282)
       const note =
@@ -535,7 +682,11 @@ function move(card, p, under = null) {
           ? 'Moved to graveyard'
           : targetZone === 'rfg'
             ? 'Moved to exile'
-            : 'Put on top of library'
+            : targetZone === 'stack'
+              ? game.commander
+                ? 'Moved to Command Zone'
+                : 'Moved to stack'
+              : 'Put on top of library'
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
@@ -569,7 +720,11 @@ function move(card, p, under = null) {
   card = game.cards.find((c) => c.uid === card.uid) || card
   if (
     card.side === 0 &&
-    (targetZone === 'hand' || targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck')
+    (targetZone === 'hand' ||
+      targetZone === 'grave' ||
+      targetZone === 'rfg' ||
+      targetZone === 'deck' ||
+      targetZone === 'stack')
   ) {
     if (card.zone === targetZone) return
     if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
@@ -611,14 +766,14 @@ function dblclick(card) {
     tap(card)
     return
   }
-  if (card.zone === 'hand') {
+  if (card.zone === 'hand' || card.zone === 'stack') {
     if (canPlay()) {
       if (card.ownerId !== game.meId) return
       chime(282)
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
-          startZone: 'hand',
+          startZone: card.zone,
           cardId: card.cardId,
           targetPlayerId: game.meId,
           targetZone: 'table',
@@ -672,37 +827,76 @@ function draw(side) {
   render()
   chime(481)
 }
-function arrow(a, b) {
+function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
+  const targetCard = target?.card || (target?.uid ? target : null)
+  const targetSide = targetCard ? null : target?.playerSide
   if (canPlay()) {
-    if (a.ownerId !== game.meId) return
-    const existing = game.arrows.find((x) => x.from === a.uid && x.to === b.uid && x.ownerId === game.meId)
+    const toUid = targetCard ? targetCard.uid : targetSide != null ? 'player' + targetSide : null
+    const targetPlayerId = targetCard ? targetCard.ownerId : game.players[targetSide]?.id
+    if (toUid == null || targetPlayerId == null) return
+    const existing = game.arrows.find((x) => x.from === a.uid && x.to === toUid && x.ownerId === game.meId)
     chime(429)
-    if (existing?.id != null) {
+    if (existing?.id != null && (!color?.hex || existing.color?.toLowerCase() === color.hex.toLowerCase())) {
       runGameCmd(window.trice.game.deleteArrow(game.gameId, existing.id))
     } else {
+      if (existing?.id != null) {
+        runGameCmd(window.trice.game.deleteArrow(game.gameId, existing.id))
+      }
       runGameCmd(
         window.trice.game.createArrow(game.gameId, {
           startPlayerId: a.ownerId,
           startZone: a.zone,
           startCardId: a.cardId,
-          targetPlayerId: b.ownerId,
-          targetZone: b.zone,
-          targetCardId: b.cardId,
+          targetPlayerId,
+          targetZone: targetCard?.zone,
+          targetCardId: targetCard?.cardId,
+          color: { r: color.r ?? 235, g: color.g ?? 64, b: color.b ?? 64 },
         }),
       )
     }
     return
   }
   if (!edit()) return
-  const i = game.arrows.findIndex((x) => x.from === a.uid && x.to === b.uid)
-  if (i < 0) game.arrows.push({ from: a.uid, to: b.uid, color: a.side ? '#ff7045' : '#56eaff' })
+  const toUid = targetCard ? targetCard.uid : targetSide != null ? 'player' + targetSide : null
+  if (!toUid) return
+  const i = game.arrows.findIndex((x) => x.from === a.uid && x.to === toUid)
+  if (i < 0) game.arrows.push({ from: a.uid, to: toUid, color: color?.hex || '#eb4040' })
   else game.arrows.splice(i, 1)
   render()
   chime(429)
 }
-const zones = { table: 'Battlefield', hand: 'Hand', grave: 'Graveyard', rfg: 'Exile', stack: 'Stack' }
+const zoneLabels = () => ({
+  table: 'Battlefield',
+  hand: 'Hand',
+  stack: game.commander ? 'Command Zone' : 'Stack',
+  grave: 'Graveyard',
+  rfg: 'Exile',
+  sb: 'Sideboard',
+})
 let selectedSeat = 0,
-  selectedZone = 'table'
+  selectedZone = 'table',
+  sbDumpInFlight = false,
+  lastSbDumpKey = '',
+  lastSbDumpAt = 0
+async function requestSideboardDump() {
+  if (sbDumpInFlight || !canPlay() || game.gameId == null || game.meId == null) return
+  const key = `${game.gameId}:${game.players[0]?.sb ?? 0}`
+  const now = Date.now()
+  if (key === lastSbDumpKey && now - lastSbDumpAt < 3000) return
+  sbDumpInFlight = true
+  lastSbDumpKey = key
+  lastSbDumpAt = now
+  try {
+    await window.trice.game.dumpZone(game.gameId, {
+      playerId: game.meId,
+      zoneName: 'sb',
+      numberCards: -1,
+    })
+  } catch {
+  } finally {
+    sbDumpInFlight = false
+  }
+}
 function loadArt(pic, img) {
   pic.src = img.src || img.toDataURL()
 }
@@ -720,8 +914,11 @@ function refreshZones() {
   )
   const mine = game.cards.filter((c) => c.side === selectedSeat)
   const selected = mine.filter((c) => c.zone === selectedZone)
+  if (canPlay() && selectedSeat === 0 && selectedZone === 'sb' && selected.some((c) => c.hidden)) {
+    requestSideboardDump()
+  }
   el('tabs').replaceChildren(
-    ...Object.entries(zones).map(([zone, label]) => {
+    ...Object.entries(zoneLabels()).map(([zone, label]) => {
       const b = document.createElement('button')
       const n = p[zone] ?? mine.filter((c) => c.zone === zone).length
       b.textContent = label + '  ' + n
@@ -872,8 +1069,10 @@ function inspect(card, img) {
         ),
       )
       action('To Hand', () => moveTo('hand'))
+      action(game.commander ? 'Command Zone' : 'Stack', () => moveTo('stack'))
       action('Graveyard', () => moveTo('grave'))
       action('Exile', () => moveTo('rfg'))
+      action('Sideboard', () => moveTo('sb'))
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
       action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
 
@@ -918,8 +1117,10 @@ function inspect(card, img) {
       action('Play to table', () => moveTo('table'))
       action('Play face down', () => moveTo('table', { faceDown: true }))
       if (card.zone !== 'hand') action('To Hand', () => moveTo('hand'))
+      if (card.zone !== 'stack') action(game.commander ? 'Command Zone' : 'Stack', () => moveTo('stack'))
       if (card.zone !== 'grave') action('Graveyard', () => moveTo('grave'))
       if (card.zone !== 'rfg') action('Exile', () => moveTo('rfg'))
+      if (card.zone !== 'sb') action('Sideboard', () => moveTo('sb'))
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
       action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
     }
@@ -1054,6 +1255,17 @@ window.onkeydown = (e) => {
     } else if (key === 'i') {
       e.preventDefault()
       el('rollBtn').click()
+    } else if (key === 'l') {
+      e.preventDefault()
+      openLifeDialog()
+    } else if (key === 'r') {
+      e.preventDefault()
+      const mine = (game.arrows || []).filter((x) => x.ownerId === game.meId && x.id != null)
+      for (const a of mine) runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id))
+      if (mine.length) toast('Cleared arrows')
+    } else if (key === 'f3') {
+      e.preventDefault()
+      browse(0, 'sb')
     } else if (key === 'w') {
       e.preventDefault()
       menus?.openDeckView({ numberCards: 3, isReversed: e.shiftKey })
@@ -1120,7 +1332,10 @@ window.onkeydown = (e) => {
   }
 
   if (inMenu) {
-    if (key === '?') el('help').click()
+    if (key === 'escape' && activeSession) {
+      e.preventDefault()
+      resumeGame()
+    } else if (key === '?') el('help').click()
     else if (key === 'f' || key === 'f11') el('full').click()
     return
   }
@@ -1263,6 +1478,7 @@ function watch(data) {
   stock = []
   inMenu = false
   live = true
+  activeSession = true
   updateMenu()
   el('connect').close()
   follow(data, true)
@@ -1272,6 +1488,7 @@ function demo() {
   deck = null
   live = false
   inMenu = false
+  activeSession = true
   stock = []
   privateHand = false
   updateMenu()
@@ -1283,6 +1500,7 @@ function practice() {
   pause()
   live = false
   inMenu = false
+  activeSession = true
   privateHand = false
   updateMenu()
   step = 0
@@ -1293,13 +1511,21 @@ function practice() {
   }
   game = showcase(0)
   game.cards = game.cards.filter((c) => c.side !== 0)
-  game.players[0] = { name: 'You', life: game.players.length > 2 ? 40 : 20, deck: 0, grave: 0, rfg: 0 }
+  game.players[0] = {
+    name: 'You',
+    life: game.players.length > 2 ? 40 : 20,
+    deck: 0,
+    grave: 0,
+    rfg: 0,
+    sb: sideboardDeck.length,
+  }
   game.active = 0
   game.turn = 1
   game.phase = 3
   game.arrows = []
   for (const card of stock.splice(0, 7))
     game.cards.push({ ...card, uid: 'practice' + uid++, side: 0, zone: 'hand' })
+  for (const card of sideboardDeck) game.cards.push({ ...card, uid: 'practice' + uid++, side: 0, zone: 'sb' })
   game.players[0].deck = stock.length
   table.reset()
   render(true)
@@ -1322,7 +1548,16 @@ el('importDeck').onclick = async () => {
       for (let i = 0; i < count; i++) list.push({ name, print })
     }
     if (!list.length) throw new Error()
+    const sbList = []
+    for (const c of doc.querySelectorAll('cockatrice_deck > zone[name="side"] > card')) {
+      const name = c.getAttribute('name'),
+        print = c.getAttribute('providerId') || c.getAttribute('uuid') || ''
+      const count = Number(c.getAttribute('number') || 1)
+      if (!name || !Number.isInteger(count) || count < 1 || count + sbList.length > 512) continue
+      for (let i = 0; i < count; i++) sbList.push({ name, print })
+    }
     deck = list
+    sideboardDeck = sbList
     practice()
   } catch {
     el('connection').textContent = 'Could not read the main zone of this deck.'
@@ -1333,7 +1568,8 @@ el('source').onclick = async () => {
   pause()
   status = await window.trice.status()
   updateSources()
-  await lobby.openConnect(status.running && !status.standalone ? 'companion' : 'standalone')
+  const tab = !window.trice?.isWeb && status.running && !status.standalone ? 'companion' : 'standalone'
+  await lobby.openConnect(tab)
 }
 el('loadGameDeck').onclick = async () => {
   if (!game.interactive || game.gameId == null) return
@@ -1402,6 +1638,75 @@ el('drawBtn').onclick = () => {
 el('shuffleBtn').onclick = () => {
   if (!canPlay()) return
   runGameCmd(window.trice.game.shuffle(game.gameId))
+}
+let counterDialogState = { id: 0, label: 'life', base: 20 }
+function syncCounterDialog(nextVal) {
+  const val = Math.max(-9999, Math.min(9999, Math.trunc(Number(nextVal) || 0)))
+  const diff = val - counterDialogState.base
+  el('lifeValue').value = String(val)
+  el('lifeDelta').value = diff === 0 ? '' : String(diff)
+  el('lifeDialogMeta').textContent =
+    diff === 0
+      ? `Current ${counterDialogState.label}: ${counterDialogState.base}`
+      : `Current ${counterDialogState.label}: ${counterDialogState.base} → ${val} (${diff > 0 ? '+' : ''}${diff})`
+}
+function openCounterDialog({ id, label, value }) {
+  if (!canPlay()) return
+  counterDialogState = { id: Number(id ?? 0), label: label || 'life', base: Number(value ?? 0) }
+  el('lifeDialogTitle').textContent = `Modify ${counterDialogState.label}`
+  el('lifeValueLabel').textContent = `New ${counterDialogState.label}`
+  el('lifeSubmit').textContent = `Set ${counterDialogState.label}`
+  syncCounterDialog(counterDialogState.base)
+  el('lifeDialog').showModal()
+  el('lifeValue').focus()
+  el('lifeValue').select()
+}
+function openLifeDialog() {
+  const me = game.players[0]
+  if (!me) return
+  openCounterDialog({ id: me.lifeId ?? 0, label: 'life', value: Number(me.life ?? 20) })
+}
+el('lifePresets').onclick = (e) => {
+  const btn = e.target.closest('button[data-delta]')
+  if (!btn) return
+  const cur = Number(el('lifeValue').value)
+  const base = Number.isFinite(cur) ? cur : counterDialogState.base
+  syncCounterDialog(base + Number(btn.dataset.delta || 0))
+  el('lifeValue').focus()
+}
+el('lifeValue').oninput = () => {
+  const raw = el('lifeValue').value.trim()
+  if (raw === '' || raw === '-') return
+  const val = Number(raw)
+  if (!Number.isFinite(val)) return
+  const diff = Math.trunc(val) - counterDialogState.base
+  el('lifeDelta').value = diff === 0 ? '' : String(diff)
+  el('lifeDialogMeta').textContent =
+    diff === 0
+      ? `Current ${counterDialogState.label}: ${counterDialogState.base}`
+      : `Current ${counterDialogState.label}: ${counterDialogState.base} → ${Math.trunc(val)} (${diff > 0 ? '+' : ''}${diff})`
+}
+el('lifeDelta').oninput = () => {
+  const raw = el('lifeDelta').value.trim()
+  if (raw === '' || raw === '-' || raw === '+') return
+  const diff = Number(raw)
+  if (!Number.isFinite(diff)) return
+  const val = Math.max(-9999, Math.min(9999, counterDialogState.base + Math.trunc(diff)))
+  el('lifeValue').value = String(val)
+  el('lifeDialogMeta').textContent =
+    diff === 0
+      ? `Current ${counterDialogState.label}: ${counterDialogState.base}`
+      : `Current ${counterDialogState.label}: ${counterDialogState.base} → ${val} (${diff > 0 ? '+' : ''}${Math.trunc(diff)})`
+}
+el('lifeForm').onsubmit = (e) => {
+  e.preventDefault()
+  if (!canPlay()) return
+  const nextVal = Math.max(-9999, Math.min(9999, Math.trunc(Number(el('lifeValue').value))))
+  if (!Number.isFinite(nextVal)) return
+  el('lifeDialog').close()
+  if (nextVal !== counterDialogState.base) {
+    runGameCmd(window.trice.game.setCounter(game.gameId, counterDialogState.id, nextVal))
+  }
 }
 function syncDicePresets() {
   const cur = String(el('rollSides').value)
@@ -1492,7 +1797,11 @@ el('launch').onclick = async () => {
 el('games').onchange = async () => follow(await window.trice.choose(el('games').value), true)
 el('watch').onclick = () => watch(status)
 el('demoMode').onclick = el('menuDemo').onclick = demo
-el('back').onclick = el('demoMenu').onclick = menu
+el('back').onclick = el('demoMenu').onclick = openMenu
+el('menuResume').onclick = resumeGame
+el('mainMenu').onclick = (e) => {
+  if (activeSession && e.target === el('mainMenu')) resumeGame()
+}
 el('menuConnect').onclick = async () => {
   if (lobby?.state()?.connected) lobby.openLobby()
   else await lobby.openConnect('standalone')
@@ -1505,6 +1814,7 @@ el('menuCompanion').onclick = async () => {
 el('menuPractice').onclick = () => el('importDeck').click()
 el('menuDisconnect').onclick = () => lobby.disconnect()
 el('menuHelp').onclick = () => el('guide').showModal()
+el('menuFeedback').onclick = el('feedbackBtn').onclick = openFeedback
 el('menuFull').onclick = () => window.trice.fullscreen()
 el('privacy').onclick = () => {
   privateHand = !privateHand

@@ -1,0 +1,636 @@
+// Browser-native Match and Feed state engine (matches app/feed.cjs).
+
+const many = (value) => (value == null ? [] : Array.isArray(value) ? value : [value])
+const zones = ['hand', 'table', 'stack', 'grave', 'rfg', 'sb']
+const COMMANDER_TYPE_RE = /commander|edh|brawl|oathbreaker/i
+const COMMANDER_DESC_RE = /\b(commander|c?edh|brawl|oathbreaker)\b/i
+const PHASE_NAMES = [
+  'Untap',
+  'Upkeep',
+  'Draw',
+  'Main 1',
+  'Start of Combat',
+  'Declare Attackers',
+  'Declare Blockers',
+  'Combat Damage',
+  'End of Combat',
+  'Main 2',
+  'End',
+]
+const sum = (value, max = 4096) => Math.min(max, Math.max(0, Number(value) || 0))
+const color = (c) =>
+  c ? '#' + [c.r, c.g, c.b].map((n) => sum(n, 255).toString(16).padStart(2, '0')).join('') : '#f49c51'
+function bytesToBase64(bytes) {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+  return btoa(bin)
+}
+function avatarDataUrl(raw) {
+  if (!raw || raw.length < 8 || raw.length > 2 * 1024 * 1024) return ''
+  const b = raw instanceof Uint8Array ? raw : new Uint8Array(raw)
+  let mime = ''
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) mime = 'image/png'
+  else if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) mime = 'image/jpeg'
+  else if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) mime = 'image/gif'
+  else if (b[0] === 0x42 && b[1] === 0x4d) mime = 'image/bmp'
+  else if (
+    b.length >= 12 &&
+    b[0] === 0x52 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x46 &&
+    b[8] === 0x57 &&
+    b[9] === 0x45 &&
+    b[10] === 0x42 &&
+    b[11] === 0x50
+  )
+    mime = 'image/webp'
+  return mime ? `data:${mime};base64,${bytesToBase64(b)}` : ''
+}
+
+export class Match {
+  constructor(packet) {
+    this.key = packet.key
+    this.id = packet.id
+    this.client = packet.client
+    this.me = packet.join?.spectator ? null : (packet.join?.player_id ?? null)
+    const typeIds = new Set(many(packet.join?.game_info?.game_types).map(Number))
+    const joinTypes = many(packet.join?.game_types)
+      .filter((t) => typeIds.has(Number(t.game_type_id)))
+      .map((t) => t.description || '')
+    const typeNames = [...(Array.isArray(packet.gameTypeNames) ? packet.gameTypeNames : []), ...joinTypes]
+    const desc = String(packet.join?.game_info?.description || '')
+    this.commander =
+      typeNames.some((n) => COMMANDER_TYPE_RE.test(String(n || ''))) || COMMANDER_DESC_RE.test(desc)
+    this.active = -1
+    this.phase = -1
+    this.turn = 0
+    this.serial = 0
+    this.started = false
+    this.players = new Map()
+    this.log = []
+  }
+  zoneLabel(z) {
+    if (z === 'stack') return this.commander ? 'the command zone' : 'the stack'
+    return (
+      {
+        table: 'the battlefield',
+        hand: 'their hand',
+        grave: 'their graveyard',
+        rfg: 'exile',
+        deck: 'their library',
+        sb: 'their sideboard',
+      }[z] || z
+    )
+  }
+  record(entry) {
+    this.log.push({ id: ++this.serial, ...entry })
+    if (this.log.length > 250) this.log.splice(0, this.log.length - 250)
+  }
+  player(id, props = {}) {
+    if (!this.players.has(id)) {
+      this.players.set(id, {
+        id,
+        name: 'Player ' + (id + 1),
+        deck: 0,
+        arrows: new Map(),
+        counters: new Map(),
+        zones: Object.fromEntries(zones.map((name) => [name, []])),
+      })
+    }
+    const p = this.players.get(id)
+    if (props.user_info?.name) p.name = props.user_info.name
+    if (props.user_info?.avatar_bmp?.length) {
+      const url = avatarDataUrl(props.user_info.avatar_bmp)
+      if (url) p.avatar = url
+    }
+    if (props.spectator != null) p.spectator = props.spectator
+    if (props.conceded != null) p.conceded = props.conceded
+    if (props.ready_start != null) p.ready = Boolean(props.ready_start)
+    if (props.deck_hash != null) p.deckLoaded = Boolean(props.deck_hash)
+    return p
+  }
+  card(info = {}) {
+    return {
+      uid: this.key + '-' + ++this.serial,
+      id: info.id ?? -1,
+      name: info.name || '',
+      print: info.provider_id || '',
+      gx: info.x ?? 0,
+      gy: info.y ?? 0,
+      tapped: info.tapped,
+      attacking: info.attacking,
+      down: info.face_down,
+      pt: info.pt,
+      note: info.annotation,
+      locked: info.doesnt_untap,
+      attach: info.attach_card_id != null ? [info.attach_player_id, info.attach_card_id] : null,
+      counters: Object.fromEntries(many(info.counter_list).map((c) => [c.id, c.value])),
+    }
+  }
+  snapshot(e) {
+    if (e.game_started && !this.started) {
+      this.turn = 1
+      this.record({ kind: 'event', who: 'Game', text: 'started' })
+    }
+    this.started = e.game_started ?? this.started
+    if (!this.started) {
+      this.turn = 0
+      this.active = -1
+      this.phase = -1
+      for (const p of this.players.values()) {
+        p.deck = 0
+        p.counters.clear()
+        p.arrows.clear()
+        for (const z of zones) p.zones[z] = []
+      }
+    }
+    this.active = e.active_player_id ?? this.active
+    this.phase = e.active_phase ?? this.phase
+    for (const item of many(e.player_list)) {
+      const props = item.properties
+      const p = this.player(props.player_id, props)
+      if (p.spectator) continue
+      if (item.zone_list) {
+        p.arrows.clear()
+        p.counters.clear()
+        for (const name of zones) p.zones[name] = []
+      }
+      for (const z of many(item.zone_list)) {
+        if (z.name === 'deck') {
+          p.deck = sum(z.card_count)
+          continue
+        }
+        if (!zones.includes(z.name)) continue
+        const cards = many(z.card_list).map((c) => this.card(c))
+        while (cards.length < sum(z.card_count)) cards.push(this.card())
+        p.zones[z.name] = cards
+      }
+      for (const c of many(item.counter_list)) p.counters.set(c.id, c)
+      for (const a of many(item.arrow_list)) p.arrows.set(a.id, a)
+    }
+  }
+  move(e) {
+    const start = this.players.get(e.start_player_id),
+      dest = this.players.get(e.target_player_id)
+    if (!start || !dest) return
+    const src = e.start_zone,
+      tgt = e.target_zone || src
+    const from = start.zones[src],
+      to = dest.zones[tgt]
+    let c
+    if (src === 'deck') start.deck = Math.max(0, start.deck - 1)
+    else if (Array.isArray(from)) {
+      let i = from.findIndex((v) => v.id === e.card_id)
+      if (i < 0 && e.position >= 0) i = e.position
+      if (i < 0) i = from.findIndex((v) => v.id === -1)
+      if (i >= 0) c = from.splice(i, 1)[0]
+    }
+    if (tgt === 'deck') {
+      dest.deck++
+      const label = c?.name && src !== 'hand' && src !== 'sb' && !c.down ? c.name : 'a card'
+      const pos = e.x === 0 ? 'top of ' : e.x === -1 ? 'bottom of ' : ''
+      this.record({
+        kind: 'action',
+        who: start.name,
+        text: `put ${label} onto ${pos}${this.zoneLabel('deck')}`,
+      })
+      return
+    }
+    if (!Array.isArray(to)) return
+    c ??= this.card()
+    if (src !== tgt && tgt !== 'table')
+      Object.assign(c, {
+        tapped: false,
+        attacking: false,
+        pt: '',
+        note: '',
+        counters: {},
+        locked: false,
+        attach: null,
+      })
+    if (e.card_name != null) {
+      c.name = e.card_name
+      c.print = e.new_card_provider_id || ''
+    }
+    c.id = e.new_card_id ?? e.card_id ?? -1
+    c.down = !!e.face_down
+    c.gx = e.x ?? 0
+    c.gy = e.y ?? 0
+    if ((tgt === 'hand' || tgt === 'sb') && dest.id !== this.me) {
+      c.name = ''
+      c.print = ''
+    }
+    to.splice(sum(e.x), 0, c)
+    if (src !== tgt) {
+      const hidden = c.down || !c.name || ((tgt === 'hand' || tgt === 'sb') && dest.id !== this.me)
+      const label = hidden ? (c.down ? 'a face-down card' : 'a card') : c.name
+      const verb =
+        tgt === 'table'
+          ? `played ${label}`
+          : tgt === 'rfg'
+            ? `exiled ${label}`
+            : `moved ${label} to ${this.zoneLabel(tgt)}`
+      this.record({ kind: 'action', who: start.name, text: verb })
+    }
+  }
+  apply(ev) {
+    const ext = Object.keys(ev).find((k) => k.startsWith('[Event_'))
+    if (!ext) return false
+    const e = ev[ext],
+      type = ext.slice(7, -5),
+      id = ev.player_id
+    switch (type) {
+      case 'GameStateChanged':
+        this.snapshot(e)
+        return true
+      case 'Join':
+      case 'PlayerPropertiesChanged': {
+        const props = e.player_properties || {},
+          pid = props.player_id ?? id
+        if (pid == null) return false
+        const prevConceded = this.players.get(pid)?.conceded
+        const player = this.player(pid, props)
+        if (type === 'Join' && !player.spectator) {
+          this.record({ kind: 'event', who: player.name, text: 'joined the game' })
+        } else if (props.conceded != null && Boolean(props.conceded) !== Boolean(prevConceded)) {
+          this.record({
+            kind: 'event',
+            who: player.name,
+            text: props.conceded ? 'conceded the game' : 'unconceded',
+          })
+        }
+        return (
+          type === 'Join' ||
+          props.conceded != null ||
+          props.user_info != null ||
+          props.ready_start != null ||
+          props.deck_hash != null
+        )
+      }
+      case 'Leave': {
+        const who = this.players.get(id)?.name || 'Player'
+        if (id === this.me && e.reason !== 'USER_DISCONNECTED') this.closed = true
+        else if (e.reason !== 'USER_DISCONNECTED') this.players.delete(id)
+        this.record({
+          kind: 'event',
+          who,
+          text: e.reason === 'USER_DISCONNECTED' ? 'disconnected' : 'left the game',
+        })
+        return true
+      }
+      case 'GameClosed':
+      case 'Kicked':
+        this.closed = true
+        return true
+      case 'SetActivePlayer': {
+        if (this.active >= 0 && this.active !== e.active_player_id) this.turn++
+        this.active = e.active_player_id
+        const activeName = this.players.get(this.active)?.name || 'Player'
+        this.record({ kind: 'action', who: 'Turn ' + Math.max(1, this.turn), text: `${activeName}’s turn` })
+        return true
+      }
+      case 'SetActivePhase':
+        this.phase = e.phase
+        if (PHASE_NAMES[e.phase]) {
+          this.record({ kind: 'action', who: 'Phase', text: PHASE_NAMES[e.phase] })
+        }
+        return true
+      case 'GameSay': {
+        const who = this.players.get(id)?.name || 'Table'
+        this.record({ kind: 'chat', who, text: e.message || '' })
+        return true
+      }
+      case 'MoveCard':
+        this.move(e)
+        return true
+    }
+    const p = this.players.get(id)
+    if (!p || p.spectator) return false
+    const list = p.zones[e.zone_name || e.start_zone || 'table']
+    const zone = Array.isArray(list) ? list : []
+    const card = zone.find((c) => c.id === e.card_id)
+    switch (type) {
+      case 'DrawCards': {
+        const drawn = many(e.cards),
+          n = sum(e.number ?? drawn.length)
+        p.deck = Math.max(0, p.deck - n)
+        for (let i = 0; i < n; i++) p.zones.hand.push(this.card(id === this.me ? drawn[i] : {}))
+        if (n) this.record({ kind: 'action', who: p.name, text: `drew ${n} card${n === 1 ? '' : 's'}` })
+        break
+      }
+      case 'SetCounter': {
+        const c = p.counters.get(e.counter_id) ?? { id: e.counter_id }
+        const prev = c.count
+        c.count = e.value
+        p.counters.set(c.id, c)
+        const label =
+          c.name === 'life' || c.id === 0
+            ? 'life'
+            : this.commander && c.name === 'storm'
+              ? 'Commander Tax'
+              : c.name || `counter #${c.id}`
+        const diff = typeof prev === 'number' ? e.value - prev : 0
+        const deltaText = diff ? ` (${diff > 0 ? '+' : ''}${diff})` : ''
+        this.record({ kind: 'action', who: p.name, text: `${label} is now ${e.value}${deltaText}` })
+        break
+      }
+      case 'CreateCounter':
+        p.counters.set(e.counter_info.id, e.counter_info)
+        break
+      case 'DelCounter':
+        p.counters.delete(e.counter_id)
+        break
+      case 'CreateToken':
+        zone.push({
+          ...this.card({ ...e, id: e.card_id, name: e.card_name, provider_id: e.card_provider_id }),
+          type: 'Token',
+        })
+        this.record({
+          kind: 'action',
+          who: p.name,
+          text: `created token ${e.card_name || 'Token'}${e.pt ? ` (${e.pt})` : ''}`,
+        })
+        break
+      case 'DestroyCard':
+        if (card) {
+          zone.splice(zone.indexOf(card), 1)
+          this.record({ kind: 'action', who: p.name, text: `destroyed ${card.name || 'a card'}` })
+        }
+        break
+      case 'SetCardCounter':
+        if (card) {
+          card.counters[e.counter_id] = e.counter_value
+          this.record({
+            kind: 'action',
+            who: p.name,
+            text: `set counters on ${card.name || 'a card'} to ${e.counter_value}`,
+          })
+        }
+        break
+      case 'SetCardAttr': {
+        for (const c of e.card_id == null ? zone : card ? [card] : []) {
+          const on = e.attr_value === '1'
+          switch (e.attribute) {
+            case 'AttrTapped':
+              if (e.card_id != null || !c.locked || on) c.tapped = on
+              break
+            case 'AttrAttacking':
+              c.attacking = on
+              break
+            case 'AttrDoesntUntap':
+              c.locked = on
+              break
+            case 'AttrPT':
+              c.pt = e.attr_value
+              break
+            case 'AttrAnnotation':
+              c.note = e.attr_value
+              break
+            case 'AttrFaceDown':
+              c.down = on
+              break
+          }
+        }
+        const on = e.attr_value === '1'
+        if (e.card_id == null && e.attribute === 'AttrTapped') {
+          this.record({
+            kind: 'action',
+            who: p.name,
+            text: on ? 'tapped all permanents' : 'untapped all permanents',
+          })
+        } else if (card) {
+          const label = card.down ? 'a face-down card' : card.name || 'a card'
+          if (e.attribute === 'AttrTapped')
+            this.record({ kind: 'action', who: p.name, text: `${on ? 'tapped' : 'untapped'} ${label}` })
+          else if (e.attribute === 'AttrAttacking')
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: on ? `declared ${label} as attacker` : `removed ${label} from combat`,
+            })
+          else if (e.attribute === 'AttrPT')
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: `set P/T of ${label} to ${e.attr_value || 'default'}`,
+            })
+          else if (e.attribute === 'AttrAnnotation')
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: e.attr_value ? `annotated ${label}: ${e.attr_value}` : `cleared annotation on ${label}`,
+            })
+          else if (e.attribute === 'AttrDoesntUntap')
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: on ? `set ${label} to not untap` : `allowed ${label} to untap`,
+            })
+        }
+        break
+      }
+      case 'FlipCard':
+        if (card) {
+          card.down = e.face_down
+          card.name = e.card_name ?? card.name
+          card.print = e.card_provider_id ?? card.print
+          this.record({
+            kind: 'action',
+            who: p.name,
+            text: e.face_down
+              ? `flipped ${card.name || 'a card'} face down`
+              : `flipped ${card.name || 'a card'} face up`,
+          })
+        }
+        break
+      case 'AttachCard':
+        if (card) {
+          card.attach = e.target_card_id != null ? [e.target_player_id, e.target_card_id] : null
+          const tgt =
+            e.target_card_id != null
+              ? this.players.get(e.target_player_id)?.zones.table?.find((c) => c.id === e.target_card_id)
+                  ?.name || 'a card'
+              : null
+          this.record({
+            kind: 'action',
+            who: p.name,
+            text: tgt ? `attached ${card.name || 'a card'} to ${tgt}` : `unattached ${card.name || 'a card'}`,
+          })
+        }
+        break
+      case 'CreateArrow':
+        p.arrows.set(e.arrow_info.id, e.arrow_info)
+        break
+      case 'DeleteArrow':
+        p.arrows.delete(e.arrow_id)
+        break
+      case 'RollDie': {
+        const vals = many(e.values)
+        const rolled = vals.length ? vals.join(', ') : e.value != null ? String(e.value) : '?'
+        this.record({ kind: 'event', who: p.name, text: `rolled ${rolled} (d${e.sides || 20})` })
+        break
+      }
+      case 'Shuffle':
+        this.record({ kind: 'event', who: p.name, text: 'shuffled their library' })
+        break
+      default:
+        return false
+    }
+    return true
+  }
+  applyDump({ playerId, zoneName, cards }) {
+    const p = this.players.get(playerId)
+    if (!p || !Array.isArray(p.zones[zoneName])) return false
+    p.zones[zoneName] = many(cards).map((c) => this.card(c))
+    return true
+  }
+  view() {
+    const seats = [...this.players.values()].filter((p) => !p.spectator)
+    const me = seats.findIndex((p) => p.id === this.me)
+    if (me > 0) seats.unshift(...seats.splice(me, 1))
+    const players = [],
+      cards = [],
+      arrows = []
+    const ref = (pid, z, id) => this.players.get(pid)?.zones[z]?.find?.((c) => c.id === id)?.uid
+    for (const [side, p] of seats.entries()) {
+      const life = [...p.counters.values()].find((c) => c.name === 'life') || p.counters.get(0)
+      players.push({
+        id: p.id,
+        name: p.name,
+        avatar: p.avatar || '',
+        life: life?.count ?? '–',
+        lifeId: life?.id ?? 0,
+        deck: p.deck,
+        grave: p.zones.grave.length,
+        rfg: p.zones.rfg.length,
+        sb: p.zones.sb.length,
+        counters: [...p.counters.values()]
+          .filter((c) => c.name !== 'life' && c.id !== 0)
+          .sort((a, b) => a.id - b.id)
+          .map((c) => ({
+            id: c.id,
+            name: c.name || '',
+            count: c.count ?? 0,
+            color: c.counter_color ? color(c.counter_color) : '',
+          })),
+        conceded: p.conceded,
+        ready: !!p.ready,
+        deckLoaded: !!p.deckLoaded,
+      })
+      for (const zone of zones) {
+        for (const c of p.zones[zone]) {
+          const hidden = c.down || !c.name || ((zone === 'hand' || zone === 'sb') && p.id !== this.me)
+          const base = {
+            uid: c.uid,
+            cardId: c.id,
+            ownerId: p.id,
+            zone,
+            side,
+            gx: c.gx,
+            gy: c.gy,
+            tapped: c.tapped,
+            attacking: c.attacking,
+            locked: !!c.locked,
+            faceDown: !!c.down,
+            hidden,
+            parent: c.attach ? ref(c.attach[0], 'table', c.attach[1]) : null,
+          }
+          cards.push(
+            hidden
+              ? base
+              : {
+                  ...base,
+                  name: c.name,
+                  print: c.print,
+                  type: c.type,
+                  pt: c.pt,
+                  note: c.note,
+                  counters: c.counters,
+                },
+          )
+        }
+      }
+      for (const a of p.arrows.values()) {
+        const from = ref(a.start_player_id, a.start_zone, a.start_card_id)
+        const to = a.target_zone
+          ? ref(a.target_player_id, a.target_zone, a.target_card_id)
+          : 'player' + seats.findIndex((s) => s.id === a.target_player_id)
+        if (from && to) {
+          arrows.push({ id: a.id, ownerId: p.id, from, to, color: color(a.arrow_color) })
+        }
+      }
+    }
+    return {
+      players,
+      cards,
+      arrows,
+      log: this.log.slice(-200),
+      phase: this.phase,
+      turn: this.turn,
+      active: seats.findIndex((p) => p.id === this.active),
+      started: this.started,
+      key: this.key,
+      gameId: this.id,
+      meId: this.me,
+      commander: this.commander,
+      interactive: true,
+      spectating: me === -1,
+    }
+  }
+}
+
+export class Feed {
+  constructor() {
+    this.matches = new Map()
+    this.errors = 0
+    this.selected = null
+  }
+  packet(packet) {
+    if (!packet) return false
+    const { client, key, join, event, dump } = packet
+    let match = this.matches.get(key)
+    if (match && match.client !== client) return false
+    if (join) {
+      this.matches.set(key, new Match(packet))
+      this.selected = key
+      return true
+    }
+    if (!match) return false
+    let changed = false
+    if (dump) {
+      changed = match.applyDump(dump) || changed
+    }
+    for (const ev of many(event?.event_list)) changed = match.apply(ev) || changed
+    if (match.closed) {
+      this.matches.delete(key)
+      if (this.selected === key) this.selected = this.matches.keys().next().value || null
+    }
+    return changed
+  }
+  remove(key) {
+    if (!this.matches.delete(key)) return false
+    if (this.selected === key) this.selected = this.matches.keys().next().value || null
+    return true
+  }
+  clearClient(clientName) {
+    let changed = false
+    for (const [key, match] of [...this.matches.entries()]) {
+      if (match.client === clientName) {
+        this.matches.delete(key)
+        changed = true
+      }
+    }
+    if (changed && (!this.selected || !this.matches.has(this.selected))) {
+      this.selected = this.matches.keys().next().value || null
+    }
+    return changed
+  }
+  state() {
+    return {
+      current: this.matches.get(this.selected)?.view(),
+      games: [...this.matches.keys()],
+      errors: this.errors,
+    }
+  }
+}

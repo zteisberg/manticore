@@ -1,6 +1,7 @@
 node_modules/
 art/
 dist/
+dist-web/
 builds/
 *.log
 *.tmp

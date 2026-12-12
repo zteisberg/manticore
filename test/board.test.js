@@ -73,3 +73,27 @@ test('hand drop zone cleanly separates seat 0 hand cards from battlefield rows a
     assert.equal(dropZoneAt(game, { x: 0, z: 0 }, { side: 0, zone: 'rfg' }), 'rfg')
   }
 })
+test('commander layout places command zone far left, graveyard above exile, and supports command zone drops', () => {
+  for (const seats of [2, 3, 4]) {
+    const game = {
+      commander: true,
+      players: Array.from({ length: seats }, () => ({ deck: 99, grave: 1, rfg: 1 })),
+      cards: [
+        { uid: 'cmd', side: 0, zone: 'stack', name: 'Atraxa' },
+        { uid: 'g0', side: 0, zone: 'grave', name: 'Swords' },
+        { uid: 'e0', side: 0, zone: 'rfg', name: 'Path' },
+      ],
+    }
+    const { positions } = layout(game)
+    const cmd = positions.find((p) => p.card.uid === 'cmd')
+    const grave = positions.find((p) => p.card.uid === 'g0')
+    const rfg = positions.find((p) => p.card.uid === 'e0')
+    assert.ok(cmd.x < grave.x, `command zone should be left of graveyard in ${seats}p`)
+    assert.equal(grave.x, rfg.x, `graveyard and exile should share left column in ${seats}p`)
+    assert.ok(grave.z < rfg.z, `exile should sit below graveyard in ${seats}p`)
+    for (const pile of seatPileSpots(game, 0)) {
+      assert.equal(dropZoneAt(game, pile), pile.zone, `drop onto ${pile.zone} in ${seats}p`)
+    }
+    assert.equal(dropZoneAt(game, { x: 0, z: 0 }, { side: 0, zone: 'stack' }), 'stack')
+  }
+})

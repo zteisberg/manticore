@@ -1,0 +1,536 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import * as webProto from '../src/web/proto.js'
+import * as webAuth from '../src/web/auth.js'
+import { Feed as WebFeed } from '../src/web/feed.js'
+import { WebStandaloneClient, resolveWebTransport } from '../src/web/client.js'
+import { createWebArtResolver } from '../src/web/art.js'
+import { createWebBridge } from '../src/web/bridge.js'
+
+const require = createRequire(import.meta.url)
+const nodeProto = require('../app/proto.cjs')
+const nodeAuth = require('../app/auth.cjs')
+
+test('web proto matches Node proto wire encoding and decoding', () => {
+  const container = {
+    cmd_id: 7,
+    game_id: 42,
+    game_command: [
+      {
+        move_card: {
+          start_player_id: 0,
+          start_zone: 'hand',
+          cards_to_move: { card: [{ card_id: 11, tapped: true }] },
+          target_player_id: 0,
+          target_zone: 'table',
+          x: 2,
+          y: 1,
+        },
+      },
+    ],
+  }
+  const webBytes = webProto.encode('CommandContainer', container)
+  const nodeBytes = nodeProto.encode('CommandContainer', container)
+  assert.deepEqual(Buffer.from(webBytes), nodeBytes)
+
+  const serverMsg = {
+    message_type: webProto.Enums.MessageType.RESPONSE,
+    response: {
+      cmd_id: 7,
+      response_code: webProto.Enums.ResponseCode.RespOk,
+      dump_zone: {
+        zone_info: {
+          name: 'deck',
+          card_count: 1,
+          card_list: [{ id: 5, name: 'Sol Ring', provider_id: 'abc-123' }],
+        },
+      },
+    },
+  }
+  const encodedByNode = nodeProto.encode('ServerMessage', serverMsg)
+  const decodedByWeb = webProto.decode('ServerMessage', new Uint8Array(encodedByNode))
+  assert.equal(decodedByWeb.response.cmd_id, 7)
+  assert.equal(decodedByWeb.response.response_code, webProto.Enums.ResponseCode.RespOk)
+  assert.equal(decodedByWeb.response.dump_zone.zone_info.card_list[0].name, 'Sol Ring')
+})
+
+test('web auth crypto matches Node OpenSSL byte-for-byte (legacy, clientId, HMAC, scrypt)', async () => {
+  const baseId = '0123456789abcdef0123456789abcdef'
+  assert.equal(
+    await webAuth.computeClientId(baseId, 'server.cockatrice.us'),
+    nodeAuth.computeClientId(baseId, 'server.cockatrice.us'),
+  )
+
+  assert.equal(
+    await webAuth.computeLegacyHash('hunter2', 'Salt1234567890ab'),
+    nodeAuth.computeLegacyHash('hunter2', 'Salt1234567890ab'),
+  )
+
+  const salt = Buffer.from('0123456789abcdef', 'utf8')
+  const fastWeb = await webAuth.deriveScryptKey(
+    'correct horse battery staple',
+    new Uint8Array(salt),
+    1024,
+    8,
+    1,
+  )
+  const fastNode = nodeAuth.deriveScryptKey('correct horse battery staple', salt, 1024, 8, 1)
+  assert.equal(fastWeb.length, 64)
+  assert.deepEqual(Buffer.from(fastWeb), fastNode)
+
+  // Real Cockatrice 3.1.2 cost parameters (N=32768, r=8, p=1)
+  const fullWeb = await webAuth.deriveScryptKey('TricePass!42', new Uint8Array(salt), 32768, 8, 1)
+  const fullNode = nodeAuth.deriveScryptKey('TricePass!42', salt, 32768, 8, 1)
+  assert.deepEqual(Buffer.from(fullWeb), fullNode)
+
+  const nonce = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+  assert.equal(
+    await webAuth.computeChallengeResponse(fullWeb, nonce),
+    nodeAuth.computeChallengeResponse(fullNode, Buffer.from(nonce)),
+  )
+
+  const verifier = await webAuth.generatePasswordVerifier('MySecret')
+  const parsed = webAuth.parsePasswordVerifier(verifier)
+  assert.equal(parsed.isValid, true)
+  assert.equal(parsed.n, 32768)
+  assert.equal(parsed.verifier.length, 64)
+  assert.equal(nodeAuth.parsePasswordVerifier(verifier).isValid, true)
+})
+
+test('web Feed applies game join, state, sideboard, commander mode, and full action log', () => {
+  const feed = new WebFeed()
+  feed.packet({
+    key: 'standalone-99',
+    client: 'standalone',
+    id: 99,
+    gameTypeNames: ['Commander'],
+    join: {
+      game_info: { game_id: 99, description: 'Web Match' },
+      player_id: 0,
+      host_id: 0,
+      spectator: false,
+    },
+  })
+  feed.packet({
+    key: 'standalone-99',
+    client: 'standalone',
+    id: 99,
+    event: {
+      game_id: 99,
+      event_list: [
+        {
+          '[Event_GameStateChanged.ext]': {
+            game_started: true,
+            active_player_id: 0,
+            active_phase: 3,
+            player_list: [
+              {
+                properties: {
+                  player_id: 0,
+                  user_info: {
+                    name: 'Alice',
+                    avatar_bmp: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]),
+                  },
+                },
+                zone_list: [
+                  { name: 'hand', card_list: [{ id: 1, name: 'Lightning Bolt' }] },
+                  { name: 'sb', card_list: [{ id: 2, name: 'Sol Ring' }] },
+                  { name: 'table', card_list: [] },
+                ],
+                counter_list: [
+                  { id: 0, name: 'life', count: 40 },
+                  { id: 1, name: 'w', count: 2 },
+                  { id: 2, name: 'u', count: 0 },
+                ],
+              },
+              {
+                properties: { player_id: 1, user_info: { name: 'Bob' } },
+                zone_list: [{ name: 'sb', card_list: [{ id: 3, name: 'Secret Commander' }] }],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+            ],
+          },
+        },
+        {
+          player_id: 0,
+          '[Event_SetCounter.ext]': { counter_id: 0, value: 37 },
+        },
+        {
+          player_id: 0,
+          '[Event_RollDie.ext]': { sides: 20, values: [17] },
+        },
+      ],
+    },
+  })
+  const st = feed.state()
+  assert.equal(st.current.key, 'standalone-99')
+  assert.equal(st.current.started, true)
+  assert.equal(st.current.commander, true)
+  assert.match(st.current.players[0].avatar, /^data:image\/png;base64,/)
+  assert.equal(st.current.players[1].avatar, '')
+  assert.equal(st.current.players[0].counters.find((c) => c.name === 'w')?.count, 2)
+  assert.equal(st.current.cards.find((c) => c.zone === 'sb' && c.side === 0)?.name, 'Sol Ring')
+  assert.equal(st.current.cards.find((c) => c.zone === 'sb' && c.side === 1)?.hidden, true)
+  assert.ok(st.current.log.some((l) => /life is now 37 \(-3\)/.test(l.text)))
+  assert.ok(st.current.log.some((l) => /rolled 17 \(d20\)/.test(l.text)))
+
+  // Server sends sideboard as HiddenZone placeholders initially; applyDump reveals real cards.
+  feed.packet({
+    key: 'standalone-99',
+    client: 'standalone',
+    id: 99,
+    dump: {
+      playerId: 0,
+      zoneName: 'sb',
+      cards: [
+        { id: 101, name: 'Atraxa, Praetors’ Voice', provider_id: 'abc-123' },
+        { id: 102, name: 'Arcane Signet' },
+      ],
+    },
+  })
+  const afterDump = feed.state().current
+  const sbCards = afterDump.cards.filter((c) => c.zone === 'sb' && c.side === 0)
+  assert.equal(sbCards.length, 2)
+  assert.equal(sbCards[0].name, 'Atraxa, Praetors’ Voice')
+  assert.equal(sbCards[0].hidden, false)
+})
+
+test('WebStandaloneClient completes scrypt WSS auth + room + game command and rejects TCP', async () => {
+  assert.equal(resolveWebTransport(4747, 'auto'), null)
+  assert.equal(resolveWebTransport(443, 'auto'), 'wss')
+  assert.equal(resolveWebTransport(4748, 'auto'), 'ws')
+
+  const clientReject = new WebStandaloneClient({ pingIntervalMs: 0 })
+  await assert.rejects(
+    clientReject.connect({ host: 'server.cockatrice.us', port: 4747, username: 'Alice' }),
+    /WebSocket/,
+  )
+
+  const saltB64 = Buffer.from('0123456789abcdef', 'utf8').toString('base64')
+  const nonce = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 11, 12, 13, 14, 15, 16])
+  const expectedKey = nodeAuth.deriveScryptKey('pass123', Buffer.from(saltB64, 'base64'), 1024, 8, 1)
+  const expectedChallenge = nodeAuth.computeChallengeResponse(expectedKey, Buffer.from(nonce))
+  let receivedChallenge = ''
+  let receivedDraw = 0
+
+  class MockWS {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.listeners = new Map()
+      queueMicrotask(() => {
+        this.readyState = 1
+        this._emit('open', {})
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.SESSION_EVENT,
+          session_event: {
+            server_identification: {
+              server_name: 'Mock WSS',
+              server_version: '3.2.0',
+              protocol_version: 14,
+              server_options: 1,
+              supports_challenge_response: true,
+            },
+          },
+        })
+      })
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, [])
+      this.listeners.get(type).push(fn)
+    }
+    _emit(type, ev) {
+      for (const fn of this.listeners.get(type) || []) fn(ev)
+    }
+    _sendServer(msg) {
+      const bytes = webProto.encode('ServerMessage', msg)
+      this._emit('message', {
+        data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      })
+    }
+    send(payload) {
+      const container = webProto.decode('CommandContainer', payload)
+      const cmdId = container.cmd_id
+      const sess = container.session_command?.[0]
+      if (sess?.request_password_salt) {
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: {
+            cmd_id: cmdId,
+            response_code: webProto.Enums.ResponseCode.RespOk,
+            password_salt: {
+              password_salt: saltB64,
+              scrypt_salt: saltB64,
+              n: 1024,
+              r: 8,
+              p: 1,
+              nonce,
+            },
+          },
+        })
+      } else if (sess?.login) {
+        receivedChallenge = sess.login.hashed_password || ''
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: {
+            cmd_id: cmdId,
+            response_code: webProto.Enums.ResponseCode.RespOk,
+            login: { user_info: { name: sess.login.user_name, id: 1 } },
+          },
+        })
+      } else if (sess?.list_rooms) {
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: { cmd_id: cmdId, response_code: webProto.Enums.ResponseCode.RespOk },
+        })
+      } else if (container.game_command?.[0]?.draw_cards) {
+        receivedDraw = container.game_command[0].draw_cards.number
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: { cmd_id: cmdId, response_code: webProto.Enums.ResponseCode.RespOk },
+        })
+      }
+    }
+    close() {
+      this.readyState = 3
+    }
+  }
+
+  const client = new WebStandaloneClient({ pingIntervalMs: 0, WebSocket: MockWS })
+  const res = await client.connect({
+    host: 'server.cockatrice.us',
+    port: 443,
+    username: 'Alice',
+    password: 'pass123',
+  })
+  assert.equal(res.state.connected, true)
+  assert.equal(res.state.server.transport, 'wss')
+  assert.equal(receivedChallenge, expectedChallenge)
+
+  await client.drawCards(12, 3)
+  assert.equal(receivedDraw, 3)
+  client.disconnect('', false)
+})
+
+test('web art resolver fetches blob URLs, batches Scryfall cardMeta, and searches tokens', async () => {
+  const calls = []
+  const art = createWebArtResolver({
+    minGapMs: 0,
+    createObjectURL: () => 'blob:mock-card-art',
+    fetcher: async (url, init) => {
+      calls.push({ url, method: init?.method || 'GET' })
+      if (url.startsWith('https://cards.scryfall.io/normal/front/')) {
+        return { ok: true, blob: async () => ({ size: 128 }) }
+      }
+      if (url === 'https://api.scryfall.com/cards/collection') {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                name: 'Sol Ring',
+                type_line: 'Artifact',
+                mana_cost: '{1}',
+                oracle_text: '{T}: Add {C}{C}.',
+                colors: [],
+                cmc: 1,
+              },
+              {
+                name: 'Delver of Secrets // Insectile Aberration',
+                cmc: 1,
+                card_faces: [
+                  {
+                    name: 'Delver of Secrets',
+                    type_line: 'Creature — Human Wizard',
+                    mana_cost: '{U}',
+                    oracle_text: 'At the beginning of your upkeep...',
+                    colors: ['U'],
+                    power: '1',
+                    toughness: '1',
+                  },
+                  {
+                    name: 'Insectile Aberration',
+                    type_line: 'Creature — Human Insect',
+                    oracle_text: 'Flying',
+                    power: '3',
+                    toughness: '2',
+                  },
+                ],
+              },
+            ],
+          }),
+        }
+      }
+      if (url.startsWith('https://api.scryfall.com/cards/search')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              {
+                id: '11111111-1111-1111-1111-111111111111',
+                name: 'Eldrazi Scion',
+                type_line: 'Token Creature — Eldrazi Scion',
+                power: '1',
+                toughness: '1',
+                colors: [],
+              },
+            ],
+          }),
+        }
+      }
+      return { ok: false }
+    },
+  })
+
+  const blobUrl = await art.picture('Sol Ring', '11111111-2222-3333-4444-555555555555')
+  assert.equal(blobUrl, 'blob:mock-card-art')
+  assert.equal(
+    calls[0].url,
+    'https://cards.scryfall.io/normal/front/1/1/11111111-2222-3333-4444-555555555555.jpg',
+  )
+
+  const meta = await art.cardMeta(['Sol Ring', 'Delver of Secrets'])
+  assert.equal(meta['Sol Ring'].maintype, 'Artifact')
+  assert.equal(meta['Sol Ring'].manacost, '{1}')
+  assert.equal(meta['Delver of Secrets'].pt, '1/1')
+  assert.match(meta['Delver of Secrets'].text, /Flying/)
+
+  const tokens = await art.searchTokens('eldrazi', 20)
+  assert.equal(
+    tokens.some((t) => t.name === 'Eldrazi Scion'),
+    true,
+  )
+})
+
+test('web art resolver batches UUID-less cards via /cards/collection and reuses persistent cache', async () => {
+  const diskBlobs = new Map()
+  const diskMeta = new Map()
+  const artCache = {
+    async get(k) {
+      return diskBlobs.get(k) || null
+    },
+    async put(k, b) {
+      diskBlobs.set(k, b)
+    },
+  }
+  const metaStore = {
+    async getMany(keys) {
+      const m = new Map()
+      for (const k of keys) if (diskMeta.has(k)) m.set(k, diskMeta.get(k))
+      return m
+    },
+    async putMany(entries) {
+      for (const e of entries) diskMeta.set(e.key, e)
+    },
+  }
+
+  let networkCalls = 0
+  const calls = []
+  const fetcher = async (url, init) => {
+    networkCalls++
+    calls.push(url)
+    if (url === 'https://api.scryfall.com/cards/collection') {
+      const body = JSON.parse(init.body)
+      assert.equal(body.identifiers.length, 2)
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          data: [
+            {
+              id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+              name: 'Lightning Bolt',
+              type_line: 'Instant',
+              mana_cost: '{R}',
+              oracle_text: 'Lightning Bolt deals 3 damage to any target.',
+              colors: ['R'],
+              cmc: 1,
+              image_uris: { normal: 'https://cards.scryfall.io/normal/front/a/a/bolt.jpg' },
+            },
+            {
+              id: '11111111-2222-3333-4444-555555555555',
+              name: 'Counterspell',
+              type_line: 'Instant',
+              mana_cost: '{U}{U}',
+              oracle_text: 'Counter target spell.',
+              colors: ['U'],
+              cmc: 2,
+              image_uris: { normal: 'https://cards.scryfall.io/normal/front/1/1/counter.jpg' },
+            },
+          ],
+        }),
+      }
+    }
+    if (url.startsWith('https://cards.scryfall.io/')) {
+      return { ok: true, status: 200, blob: async () => ({ size: 256, type: 'image/jpeg' }) }
+    }
+    return { ok: false, status: 404 }
+  }
+
+  const art1 = createWebArtResolver({
+    fetcher,
+    createObjectURL: () => 'blob:first',
+    cdnGapMs: 0,
+    apiGapMs: 0,
+    batchWindowMs: 5,
+    artCache,
+    metaStore,
+  })
+  const [u1, u2] = await Promise.all([art1.picture('Lightning Bolt', ''), art1.picture('Counterspell', '')])
+  assert.equal(u1, 'blob:first')
+  assert.equal(u2, 'blob:first')
+  assert.equal(calls.filter((u) => u.includes('api.scryfall.com')).length, 1)
+  assert.equal(calls.filter((u) => u.includes('cards.scryfall.io')).length, 2)
+  const meta1 = await art1.cardMeta(['Lightning Bolt', 'Counterspell'])
+  assert.equal(meta1['Lightning Bolt'].manacost, '{R}')
+  assert.equal(networkCalls, 3)
+
+  const art2 = createWebArtResolver({
+    fetcher,
+    createObjectURL: () => 'blob:cached',
+    cdnGapMs: 0,
+    apiGapMs: 0,
+    batchWindowMs: 5,
+    artCache,
+    metaStore,
+  })
+  assert.equal(await art2.picture('Lightning Bolt', ''), 'blob:cached')
+  const meta2 = await art2.cardMeta(['Counterspell'])
+  assert.equal(meta2['Counterspell'].manacost, '{U}{U}')
+  assert.equal(networkCalls, 3)
+  assert.equal(art2.stats().byKind['disk-cache-hit'], 1)
+  assert.equal(art2.stats().byKind['idb-hit'], 1)
+})
+
+test('createWebBridge marks isWeb=true, disables secret storage, and persists profiles without passwords', async () => {
+  const mem = new Map()
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  }
+  const bridge = createWebBridge({ storage })
+  assert.equal(bridge.isWeb, true)
+
+  const initial = await bridge.server.profiles()
+  assert.equal(initial.canSaveSecrets, false)
+  assert.equal(
+    initial.presets.every((p) => p.port !== 4747),
+    true,
+  )
+
+  const saved = await bridge.server.saveProfile({
+    name: 'My Server',
+    host: 'play.example.com',
+    port: 443,
+    transport: 'wss',
+    username: 'Planeswalker',
+    password: 'should-never-be-stored',
+    rememberSecret: true,
+  })
+  assert.equal(saved.ok, true)
+  const rawStored = [...mem.values()].join('')
+  assert.equal(rawStored.includes('should-never-be-stored'), false)
+  assert.equal(saved.profiles.saved[0].username, 'Planeswalker')
+  assert.equal(saved.profiles.saved[0].hasSecret, false)
+})

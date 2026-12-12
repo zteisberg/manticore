@@ -7,7 +7,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob:; font-src 'self'"
     />
-    <title>3Dtrice</title>
+    <title>Manticore</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -27,10 +27,11 @@
             <path d="M24 2 27 16 43 9 32 22 45 26 30 28 24 45 18 28 3 26 16 22 5 9 21 16Z" />
             <path d="m24 10 3 11 9 3-9 2-3 11-3-11-9-2 9-3Z" fill="currentColor" />
             <path d="M11 33q13 15 26 0M12 10q12-8 24 0" /></svg
-          >3Dtrice
+          >Manticore
         </div>
         <p id="menuSubtitle">3D tabletop client for Cockatrice</p>
         <div class="menu-actions">
+          <button type="button" class="action primary" id="menuResume" hidden>Return to game</button>
           <button type="button" class="action primary" id="menuConnect">Connect to server</button>
           <button type="button" class="action" id="menuPractice">Open deck (Practice)</button>
           <button type="button" class="action" id="menuCompanion">Watch Cockatrice</button>
@@ -41,6 +42,7 @@
         </div>
         <div class="menu-foot">
           <button type="button" class="link-btn" id="menuHelp">Controls</button>
+          <button type="button" class="link-btn" id="menuFeedback">Suggestions</button>
           <button type="button" class="link-btn" id="menuFull">Fullscreen</button>
         </div>
       </div>
@@ -59,7 +61,7 @@
             <path d="M24 2 27 16 43 9 32 22 45 26 30 28 24 45 18 28 3 26 16 22 5 9 21 16Z" />
             <path d="m24 10 3 11 9 3-9 2-3 11-3-11-9-2 9-3Z" fill="currentColor" />
             <path d="M11 33q13 15 26 0M12 10q12-8 24 0" /></svg
-          >3Dtrice
+          >Manticore
         </div>
         <div class="phase">
           <div class="turn"><i></i><span id="turn"></span><i></i></div>
@@ -69,6 +71,7 @@
         <nav>
           <button id="lobbyBtn" hidden><span id="lobbyBtnText">Lobby</span></button
           ><button id="source" hidden><span id="sourceText">Connect</span></button
+          ><button id="feedbackBtn" title="Share feedback or suggestions"><span>Suggestions</span></button
           ><button id="cardDrawerBtn" title="Toggle card preview drawer (I)" aria-pressed="false"></button
           ><button id="zones" title="Browse zones (G)"></button
           ><button id="sound" title="Toggle sound (M)"></button
@@ -182,7 +185,7 @@
     </dialog>
     <dialog id="guide" class="panel">
       <button class="close" title="Close (Esc)"></button>
-      <small>3Dtrice</small>
+      <small>Manticore</small>
       <h2>Table controls</h2>
       <dl>
         <dt>Focus a seat</dt>
@@ -210,18 +213,22 @@
         <dd>Double-click or drag to board</dd>
         <dt>Return card to hand</dt>
         <dd>Drag to hand area</dd>
-        <dt>Draw / toggle target arrow</dt>
-        <dd>Click deck / Shift + drag</dd>
+        <dt>Draw / target arrow</dt>
+        <dd>Click deck / Right-drag card (Red · Shift Green · Alt Blue · Ctrl Yellow)</dd>
+        <dt>Clear all your arrows</dt>
+        <dd>Ctrl+R</dd>
+        <dt>Mana / Storm counters</dt>
+        <dd>Left +1 · Right −1 · Middle modify</dd>
         <dt>Untap all / Draw / Draw N / Undo draw</dt>
         <dd>Ctrl+U / Ctrl+D / Ctrl+E / Ctrl+Shift+D</dd>
         <dt>Shuffle / Mulligan / Token / Roll dice</dt>
         <dd>Ctrl+S / Ctrl+M / Ctrl+T / Ctrl+I</dd>
-        <dt>Library / Top N / Graveyard / Chat</dt>
-        <dd>F3 / Ctrl+W / F4 / Shift+Enter</dd>
+        <dt>Library / Sideboard / Top N / Graveyard / Chat</dt>
+        <dd>F3 / Ctrl+F3 / Ctrl+W / F4 / Shift+Enter</dd>
         <dt>Phases (Untap…End) / Next / Pass</dt>
         <dd>F5–F10 / Tab or Ctrl+Space / Ctrl+Enter</dd>
-        <dt>Life −1 / +1</dt>
-        <dd>F11 / F12</dd>
+        <dt>Life −1 / +1 / Modify life</dt>
+        <dd>F11 / F12 / Middle-click or Ctrl+L</dd>
         <dt>Hovered card: Grave / Bottom / ±Counter / Clone / Edit</dt>
         <dd>Ctrl+Del / Ctrl+B / Ctrl+. , / Ctrl+J / Ctrl+P</dd>
       </dl>
@@ -357,7 +364,7 @@
         <div id="connection"></div>
         <div id="launchOptions">
           <p>
-            Close Cockatrice first. Launch it here, then start a local game or join a table. 3Dtrice follows
+            Close Cockatrice first. Launch it here, then start a local game or join a table. Manticore follows
             your seat in read-only mode.
           </p>
           <label class="check"><input type="checkbox" id="online" /> Include online games</label>
@@ -606,6 +613,35 @@
       <form id="gameChatForm" class="chat-form">
         <input id="gameChatInput" type="text" placeholder="Say something to the table…" autocomplete="off" />
         <button type="submit" class="action">Send</button>
+      </form>
+    </dialog>
+
+    <dialog id="lifeDialog" class="panel compact-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small id="lifeDialogMeta">Current life: 20</small>
+      <h2 id="lifeDialogTitle">Modify life</h2>
+      <form id="lifeForm">
+        <div class="dice-presets" id="lifePresets">
+          <button type="button" class="action" data-delta="-20">−20</button>
+          <button type="button" class="action" data-delta="-10">−10</button>
+          <button type="button" class="action" data-delta="-5">−5</button>
+          <button type="button" class="action" data-delta="-1">−1</button>
+          <button type="button" class="action" data-delta="1">+1</button>
+          <button type="button" class="action" data-delta="5">+5</button>
+          <button type="button" class="action" data-delta="10">+10</button>
+          <button type="button" class="action" data-delta="20">+20</button>
+        </div>
+        <div class="field-grid two-col">
+          <label class="field">
+            <span id="lifeValueLabel">New total</span>
+            <input id="lifeValue" type="number" min="-9999" max="9999" required />
+          </label>
+          <label class="field">
+            <span>Change (±)</span>
+            <input id="lifeDelta" type="number" min="-9999" max="9999" placeholder="0" />
+          </label>
+        </div>
+        <button type="submit" class="action primary" id="lifeSubmit">Apply</button>
       </form>
     </dialog>
 

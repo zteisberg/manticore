@@ -722,10 +722,11 @@ test('standalone client sends all basic gameplay commands with valid protobuf pa
 
     const view = feed.state().current
     assert.equal(view.meId, 7)
-    assert.equal(view.log.length, 3)
-    assert.match(view.log[0].text, /shuffled/)
-    assert.match(view.log[1].text, /rolled 19 \(d20\)/)
-    assert.equal(view.log[2].text, 'Good game!')
+    assert.equal(view.log.length, 4)
+    assert.equal(view.log[0].text, 'started')
+    assert.match(view.log[1].text, /shuffled/)
+    assert.match(view.log[2].text, /rolled 19 \(d20\)/)
+    assert.equal(view.log[3].text, 'Good game!')
   } finally {
     client.disconnect('', false)
     await mock.close()

@@ -93,6 +93,7 @@ export async function tabletop(canvas, events) {
   let mode = 0,
     hover,
     drag,
+    previewArc = null,
     clickTimer,
     lastClickUid = null,
     lastClickTime = 0,
@@ -100,6 +101,25 @@ export async function tabletop(canvas, events) {
     game,
     frameTime = performance.now(),
     now = 0
+  function clearPreviewArc() {
+    if (previewArc) {
+      discard(previewArc)
+      previewArc = null
+    }
+  }
+  function arrowColorFor(e) {
+    if (e.ctrlKey || e.metaKey) return { r: 245, g: 205, b: 54, hex: '#f5cd36' }
+    if (e.altKey) return { r: 64, g: 165, b: 255, hex: '#40a5ff' }
+    if (e.shiftKey) return { r: 64, g: 215, b: 105, hex: '#40d769' }
+    return { r: 235, g: 64, b: 64, hex: '#eb4040' }
+  }
+  function playerSideAt(x, y) {
+    for (const el of document.elementsFromPoint(x, y)) {
+      const box = el.closest?.('.player[data-side]')
+      if (box) return Number(box.dataset.side)
+    }
+    return null
+  }
   const setHover = (node) => {
     if (hover === node) return
     hover = node
@@ -409,6 +429,32 @@ export async function tabletop(canvas, events) {
       dy = e.clientY - drag.y
     if (Math.hypot(dx, dy) > 10) drag.moved = true
     if (!drag.moved) return
+    const isArrowDrag =
+      drag.node &&
+      events.editable() &&
+      drag.node.card.zone !== 'deck' &&
+      (drag.button === 2 || (drag.button === 0 && drag.shift))
+    if (isArrowDrag) {
+      canvas.style.cursor = 'crosshair'
+      const start = drag.node.group.position.clone()
+      let endPos = null
+      if (hit && hit !== drag.node) {
+        endPos = hit.group.position.clone()
+      } else {
+        const side = playerSideAt(e.clientX, e.clientY)
+        if (side != null && seats[side]) {
+          const s = seats[side]
+          endPos = new T.Vector3(s.x + s.edge * 6 * s.scale, 0.46, s.z)
+        } else {
+          endPos = ray.ray.intersectPlane(tablePlane, new T.Vector3())
+        }
+      }
+      clearPreviewArc()
+      if (endPos && start.distanceTo(endPos) > 0.35) {
+        previewArc = targeting(scene, start, endPos, arrowColorFor(e).hex)
+      }
+      return
+    }
     canvas.style.cursor = 'grabbing'
     if (drag.node && events.editable() && drag.button === 0 && interactive(drag.node.card) && !drag.shift) {
       const p = ray.ray.intersectPlane(tablePlane, new T.Vector3())
@@ -428,10 +474,20 @@ export async function tabletop(canvas, events) {
     if (!drag) return
     const { node, moved, point, button, shift } = drag
     drag = null
+    clearPreviewArc()
     const end = pointer(e)
     if (node) {
-      if (shift && end && node !== end) events.arrow(node.card, end.card)
-      else if (point) {
+      const isArrowDrop =
+        moved && events.editable() && node.card.zone !== 'deck' && (button === 2 || (button === 0 && shift))
+      if (isArrowDrop) {
+        const col = arrowColorFor(e)
+        if (end && end !== node) {
+          events.arrow(node.card, { card: end.card }, col)
+        } else {
+          const side = playerSideAt(e.clientX, e.clientY)
+          if (side != null) events.arrow(node.card, { playerSide: side }, col)
+        }
+      } else if (point) {
         const under = pointer(e, node)?.card || null
         events.move(node.card, point, under)
       } else if (!moved) {
@@ -451,7 +507,7 @@ export async function tabletop(canvas, events) {
             events.dblclick &&
             events.editable() &&
             node.card.side === 0 &&
-            (node.card.zone === 'table' || node.card.zone === 'hand')
+            (node.card.zone === 'table' || node.card.zone === 'hand' || node.card.zone === 'stack')
           if (canDbl) {
             const t = performance.now()
             if (lastClickUid === node.card.uid && t - lastClickTime < 260) {
@@ -482,6 +538,7 @@ export async function tabletop(canvas, events) {
   canvas.onpointerleave = () => setHover(null)
   canvas.onpointercancel = () => {
     drag = null
+    clearPreviewArc()
     setHover(null)
   }
   canvas.oncontextmenu = (e) => e.preventDefault()
@@ -532,6 +589,7 @@ export async function tabletop(canvas, events) {
       n.shadow.material.opacity = 0.95 / (1 + g.position.y)
     }
     for (const a of arcs.values()) a.userData.animate(now)
+    if (previewArc) previewArc.userData.animate(now)
     updateRoom(now, dt)
     renderer.render(scene, camera)
   }
