@@ -127,13 +127,14 @@ export async function tabletop(canvas, events) {
     if (additive && baseSet) {
       for (const uid of baseSet) selectedUids.add(uid)
     }
+    const rect = canvas.getBoundingClientRect()
     const proj = new T.Vector3()
     for (const [uid, n] of cards) {
       if (!selectable(n.card)) continue
       proj.copy(n.group.position).project(camera)
       if (proj.z < -1 || proj.z > 1) continue
-      const sx = (proj.x * 0.5 + 0.5) * innerWidth
-      const sy = (-proj.y * 0.5 + 0.5) * innerHeight
+      const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width
+      const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height
       if (sx >= left && sx <= right && sy >= top && sy <= bottom) {
         selectedUids.add(uid)
       }
@@ -182,13 +183,16 @@ export async function tabletop(canvas, events) {
     events.hover?.(node?.card || null)
   }
   const mouse = new T.Vector2()
+  // Header, footer and preview can resize the canvas without a window resize.
   const resize = () => {
-    camera.aspect = innerWidth / innerHeight
-    renderer.setSize(innerWidth, innerHeight, false)
+    const { clientWidth: width, clientHeight: height } = canvas
+    if (!width || !height) return
+    camera.aspect = width / height
+    renderer.setSize(width, height, false)
     camera.updateProjectionMatrix()
   }
   resize()
-  window.addEventListener('resize', resize)
+  new ResizeObserver(resize).observe(canvas)
   function reset(preset = 0) {
     mode = preset % cameraModes.length
     const [name, pitch, yaw] = cameraModes[mode]
@@ -686,7 +690,8 @@ export async function tabletop(canvas, events) {
     hasScene = true
   }
   function pointer(e, exclude = null) {
-    mouse.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
+    const rect = canvas.getBoundingClientRect()
+    mouse.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2)
     ray.setFromCamera(mouse, camera)
     const list = []
     for (const n of cards.values()) if (n !== exclude) list.push(n.front)
@@ -760,8 +765,8 @@ export async function tabletop(canvas, events) {
       if (p) drag.point = p
     } else if (!drag.shift) {
       if (drag.button === 2 || drag.button === 1) {
-        goal.x = clamp(drag.base.x - ((dx / innerHeight) * 13) / goal.zoom, -12, 12)
-        goal.z = clamp(drag.base.z - ((dy / innerHeight) * 13) / goal.zoom, -8, 8)
+        goal.x = clamp(drag.base.x - ((dx / canvas.clientHeight) * 13) / goal.zoom, -12, 12)
+        goal.z = clamp(drag.base.z - ((dy / canvas.clientHeight) * 13) / goal.zoom, -8, 8)
       } else {
         goal.yaw = drag.base.yaw - dx * 0.004
         goal.pitch = clamp(drag.base.pitch + dy * 0.004, 0.012, 1.18)
@@ -882,7 +887,7 @@ export async function tabletop(canvas, events) {
     const k = 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     const { pitch, yaw, zoom, x, z } = cameraState
-    const distance = (26.2 / zoom) * Math.max(1, 1.56 / camera.aspect)
+    const distance = (27.6 / zoom) * Math.max(1, 1.56 / camera.aspect)
     origin.set(x, 0, z + 0.32)
     camera.position.setFromSphericalCoords(distance, pitch, yaw).add(origin)
     camera.lookAt(origin)

@@ -22,13 +22,37 @@ import {
   PanelRight,
   MessageSquarePlus,
   Settings,
+  Keyboard,
+  ChevronRight,
+  Radio,
+  FolderOpen,
+  LogOut,
+  Menu,
+  RotateCw,
+  SquareStack,
+  Shuffle,
+  Hexagon,
+  Dices,
+  Ellipsis,
+  MessageSquare,
+  FilePlus2,
+  ClipboardPaste,
+  Save,
+  Search,
+  Pencil,
+  LayoutGrid,
+  List,
+  RefreshCw,
+  Plus,
 } from 'lucide'
+import { version } from '../package.json'
 import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
 import { pod } from './pods.js'
 import { layout, seatAt, accents, worldToGrid, dropZoneAt } from './layout.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
+import { showCost } from './mana.js'
 import { createDeckEditor } from './deck.js'
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
@@ -46,12 +70,53 @@ for (const [id, shape] of Object.entries({
   sound: VolumeX,
   cardDrawerBtn: PanelRight,
   closeCardDrawer: X,
+  gameChatBtn: MessageSquare,
+  deGridBtn: LayoutGrid,
+  deListBtn: List,
 }))
   icon(id, shape)
-el('camera').prepend(createElement(Video))
-el('source').prepend(createElement(Plug))
-el('lobbyBtn').prepend(createElement(Globe))
-el('feedbackBtn').prepend(createElement(MessageSquarePlus))
+const menuIcons = {
+  menuResume: Play,
+  menuConnect: Globe,
+  menuDeckEditor: Layers,
+  menuPractice: FolderOpen,
+  menuCompanion: Radio,
+  menuDemo: Play,
+  menuDisconnect: LogOut,
+}
+for (const [id, shape] of Object.entries({
+  ...menuIcons,
+  menuSettings: Settings,
+  menuHelp: Keyboard,
+  menuFeedback: MessageSquarePlus,
+  menuFull: Maximize,
+  camera: Video,
+  source: Plug,
+  lobbyBtn: Globe,
+  feedbackBtn: MessageSquarePlus,
+  back: Menu,
+  untapBtn: RotateCcw,
+  drawBtn: SquareStack,
+  shuffleBtn: Shuffle,
+  tokenBtn: Hexagon,
+  rollBtn: Dices,
+  moreActionsBtn: Ellipsis,
+  redeal: RotateCw,
+  deNewBtn: FilePlus2,
+  deOpenBtn: FolderOpen,
+  deImportTextBtn: ClipboardPaste,
+  deSaveBtn: Save,
+  dePracticeBtn: Play,
+  deSearchForm: Search,
+  openCreateGame: Plus,
+  lobbyRefresh: RefreshCw,
+})) {
+  el(id).prepend(createElement(shape))
+}
+for (const id of Object.keys(menuIcons)) el(id).append(createElement(ChevronRight))
+el('menuVersion').textContent = 'v' + version
+document.querySelector('.de-header').prepend(document.querySelector('.menu-crest svg').cloneNode(true))
+document.querySelector('.de-title-row').append(createElement(Pencil))
 const FEEDBACK_URL =
   'https://docs.google.com/document/d/1IuqEsI9Zu330-lhz7-2HRsKBvO14NAGPVxkeLLzgvhY/edit?usp=sharing'
 function openFeedback() {
@@ -158,16 +223,16 @@ function syncDrawerVisibility() {
     btn.setAttribute('aria-pressed', String(btn.dataset.mode === drawerMode))
   }
 }
+function clearPreview() {
+  hoveredCard = null
+  previewCard = null
+  el('drawerEmpty').hidden = false
+  el('drawerContent').hidden = true
+}
 async function renderDrawer(card = previewCard) {
   syncDrawerVisibility()
   if (!drawerOpen) return
-  if (!card || card.hidden || (card.zone === 'hand' && privateHand)) {
-    if (!previewCard || previewCard.hidden || (previewCard.zone === 'hand' && privateHand)) {
-      el('drawerEmpty').hidden = false
-      el('drawerContent').hidden = true
-    }
-    return
-  }
+  if (!card || card.hidden || (card.zone === 'hand' && privateHand)) return
   previewCard = card
   el('drawerEmpty').hidden = true
   el('drawerContent').hidden = false
@@ -177,7 +242,7 @@ async function renderDrawer(card = previewCard) {
     el('drawerArt').alt = card.name || 'Card'
   }
   el('drawerName').textContent = card.name || 'Unknown card'
-  el('drawerCost').textContent = ''
+  showCost(el('drawerCost'))
   el('drawerType').textContent = card.type || card.zone || ''
   el('drawerPt').textContent = card.pt || ''
   const counts = Object.values(card.counters || {}).filter(Boolean)
@@ -186,21 +251,20 @@ async function renderDrawer(card = previewCard) {
     card.attacking ? 'Attacking' : '',
     card.locked ? 'Doesn’t untap' : '',
     counts.length ? 'Counters: ' + counts.join(' / ') : '',
-    card.note ? `Note: ${card.note}` : '',
+    card.note && card.art == null ? `Note: ${card.note}` : '',
   ].filter(Boolean)
   el('drawerStatus').hidden = !badges.length
   el('drawerStatus').textContent = badges.join(' · ')
-  el('drawerText').textContent = card.note && !window.trice?.cardMeta ? card.note : ''
+  el('drawerText').textContent = card.art != null ? card.note || '' : ''
+  if (card.art != null) return
 
   const meta = await getCardMetaOne(card.name)
   if (previewCard !== card) return
   if (meta) {
-    el('drawerCost').textContent = meta.manacost || ''
+    showCost(el('drawerCost'), meta.manacost || '')
     el('drawerType').textContent = meta.type || meta.maintype || card.type || ''
     el('drawerPt').textContent = card.pt || meta.pt || ''
     el('drawerText').textContent = meta.text || ''
-  } else {
-    el('drawerText').textContent = card.note || ''
   }
 }
 function toggleDrawer(force) {
@@ -221,6 +285,35 @@ el('drawerModes').onclick = (e) => {
   } catch {}
   syncDrawerVisibility()
 }
+const phaseLabels = [
+  'Untap',
+  'Upkeep',
+  'Draw',
+  'Main I',
+  'Combat',
+  'Attack',
+  'Block',
+  'Damage',
+  'End combat',
+  'Main II',
+  'Cleanup',
+]
+const phaseKeys = { f5: 0, f6: 2, f7: 3, f8: 4, f9: 9, f10: 10 }
+const phaseHints = { 0: ' · Double-click to untap all', 2: ' · Double-click to draw a card' }
+// Keep each target mounted across server updates between clicks.
+const phaseButtons = phases.map((phase, i) => {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.textContent = phaseLabels[i]
+  b.setAttribute('aria-label', phase)
+  const key = Object.keys(phaseKeys)
+    .find((k) => phaseKeys[k] === i)
+    ?.toUpperCase()
+  if (key) b.setAttribute('aria-keyshortcuts', key)
+  b.onclick = () => onPhaseClick(i)
+  el('phaseButtons').append(b)
+  return b
+})
 let lastPhaseClick = { phase: -1, at: 0 }
 function onPhaseClick(i) {
   if (!canPlay()) return
@@ -301,11 +394,11 @@ function updateMenu() {
   el('menuResume').hidden = !activeSession
   el('menuConnect').classList.toggle('primary', !activeSession)
   el('menuCompanion').hidden = Boolean(window.trice?.isWeb)
-  el('menuConnect').textContent = connected ? 'Open server lobby' : 'Connect to server'
+  el('menuConnectLabel').textContent = connected ? 'Open server lobby' : 'Connect to server'
   el('menuDisconnect').hidden = !connected
   el('menuSubtitle').textContent = connected
     ? `Connected to ${s.server?.name || s.server?.host} as ${s.user?.name || 'Player'}`
-    : '3D tabletop client for Cockatrice'
+    : '3D tabletop for Cockatrice'
 }
 function openMenu() {
   pause()
@@ -327,7 +420,7 @@ function menu() {
   inMenu = true
   stock = []
   privateHand = false
-  previewCard = null
+  clearPreview()
   game = emptyTable()
   el('connect').close()
   updateMenu()
@@ -346,7 +439,7 @@ function render(instant = false) {
       : null
     const readyCount = game.players.filter((p) => p.ready).length
     el('phase').textContent = game.players.length
-      ? game.interactive && joinedMeta
+      ? game.interactive && joinedMeta?.maxPlayers
         ? `${game.players.length}/${joinedMeta.maxPlayers} seats · ${readyCount} ready`
         : 'Preparing decks'
       : 'Waiting for game'
@@ -355,60 +448,18 @@ function render(instant = false) {
     el('phase').textContent = phases[game.phase] || 'Waiting for play'
     el('turn').textContent = game.turn ? 'Turn ' + String(game.turn).padStart(2, '0') : 'Cockatrice'
   }
-  const shortPhases = [
-    'Untap',
-    'Upkeep',
-    'Draw',
-    'Main 1',
-    'Combat',
-    'Attack',
-    'Block',
-    'Damage',
-    'End Cbt',
-    'Main 2',
-    'End',
-  ]
-  const phaseKeys = { 0: 'F5', 2: 'F6', 3: 'F7', 4: 'F8', 9: 'F9', 10: 'F10' }
-  const phaseHints = { 0: ' · Double-click to untap all', 2: ' · Double-click to draw a card' }
   const playable = canPlay()
-  el('hud').classList.toggle('has-phase-rail', playable)
-  el('phaseRail').hidden = !playable
-  el('progress').classList.toggle('interactive', playable)
-  if (!el('progress').childElementCount) {
-    el('progress').replaceChildren(
-      ...phases.map((_, i) => {
-        const b = document.createElement('b')
-        b.onclick = () => onPhaseClick(i)
-        return b
-      }),
-    )
-  }
-  for (let i = 0; i < phases.length; i++) {
-    const b = el('progress').children[i]
-    if (!b) continue
-    b.title = playable ? `Set phase: ${phases[i]}${phaseHints[i] || ''}` : phases[i]
-    b.className = i === game.phase ? 'current' : i < game.phase ? 'past' : ''
-  }
-  if (!el('phaseButtons').childElementCount) {
-    el('phaseButtons').replaceChildren(
-      ...shortPhases.map((label, i) => {
-        const b = document.createElement('button')
-        b.type = 'button'
-        b.textContent = label
-        b.title = phases[i] + (phaseKeys[i] ? ` (${phaseKeys[i]})` : '') + (phaseHints[i] || '')
-        b.onclick = () => onPhaseClick(i)
-        return b
-      }),
-    )
-  }
-  if (playable) {
-    for (let i = 0; i < shortPhases.length; i++) {
-      const b = el('phaseButtons').children[i]
-      if (!b) continue
-      if (i === game.phase) b.setAttribute('aria-current', 'step')
-      else b.removeAttribute('aria-current')
-      b.className = i < game.phase ? 'past' : ''
-    }
+  const showPhases = (!live || game.started) && game.phase >= 0
+  el('phaseButtons').hidden = !showPhases
+  el('phaseActions').hidden = !playable
+  el('hud').classList.toggle('playable', playable)
+  for (const [i, b] of phaseButtons.entries()) {
+    b.disabled = !playable
+    const key = b.getAttribute('aria-keyshortcuts')
+    b.title = playable ? phases[i] + (key ? ` (${key})` : '') + (phaseHints[i] || '') : phases[i]
+    if (i === game.phase) b.setAttribute('aria-current', 'step')
+    else b.removeAttribute('aria-current')
+    b.classList.toggle('past', i < game.phase)
   }
   const total = game.players.length
   el('players').replaceChildren()
@@ -448,15 +499,7 @@ function render(instant = false) {
       pop.style.color = delta > 0 ? '#92ffd0' : '#ff9974'
       portrait.append(pop)
     }
-    const pregameTag =
-      live && !game.started && game.interactive
-        ? p.ready
-          ? ' · Ready'
-          : p.deckLoaded
-            ? ' · Deck'
-            : ' · No deck'
-        : ''
-    box.querySelector('.name').textContent = p.name + (p.conceded ? ' · Out' : pregameTag)
+    box.querySelector('.name').textContent = p.name
     box.querySelector('.life').textContent = p.life
     if (playable && idx === 0) {
       portrait.title = p.name + ' · Click to focus · Middle-click to modify life (Ctrl+L)'
@@ -494,6 +537,15 @@ function render(instant = false) {
     const numbers = box.querySelector('.numbers')
     numbers.title = 'Browse zones'
     numbers.onclick = () => browse(idx, 'table')
+    if (live && !game.started && game.interactive) {
+      numbers.textContent = p.ready ? 'Ready' : p.deckLoaded ? 'Loaded' : 'No deck'
+      numbers.classList.toggle('ready', Boolean(p.ready))
+      continue
+    }
+    if (p.conceded) {
+      numbers.textContent = 'Out'
+      continue
+    }
     for (const [shape, num] of [
       [GalleryHorizontalEnd, game.cards.filter((c) => c.zone === 'hand' && c.side === idx).length],
       [Layers, p.deck],
@@ -535,7 +587,11 @@ function render(instant = false) {
           (c.count ? ' nonzero' : '') +
           (playable && idx === 0 ? '' : ' readonly')
         if (!info.cls && c.color) pill.style.borderColor = c.color
-        pill.innerHTML = `<em>${info.badge}</em><span>${c.count}</span>`
+        const badge = document.createElement('em')
+        badge.textContent = info.badge
+        pill.append(badge, String(c.count))
+        pill.disabled = !playable || idx !== 0
+        pill.setAttribute('aria-label', `${info.label} · ${c.count}`)
         if (playable && idx === 0) {
           pill.title = `${info.label}: ${c.count} · Left +1 · Right −1 (Shift ±5) · Middle modify`
           pill.onclick = (e) => {
@@ -1345,6 +1401,7 @@ el('prev').onclick = () => {
 }
 el('reset').onclick = () => {
   pause()
+  clearPreview()
   step = 0
   game = showcase(0)
   table.reset()
@@ -1544,7 +1601,7 @@ window.onkeydown = (e) => {
   }
 
   if (canPlay()) {
-    const phaseKey = { f5: 0, f6: 2, f7: 3, f8: 4, f9: 9, f10: 10 }[key]
+    const phaseKey = phaseKeys[key]
     if (phaseKey != null) {
       e.preventDefault()
       runGameCmd(window.trice.game.setActivePhase(game.gameId, phaseKey))
@@ -1624,6 +1681,7 @@ function updateSources() {
         ? 'Sources'
         : 'Connect'
   el('source').classList.toggle('ready', !!(running || connected))
+  el('source').title = el('sourceText').textContent + ' · Table source'
   el('connection').textContent = !status.found
     ? 'Cockatrice was not found in Program Files.'
     : status.notice || ''
@@ -1662,6 +1720,7 @@ function follow(data, reset = false) {
     return
   }
   game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [] }
+  if (reset || last.key !== game.key || (last.started && !game.started)) clearPreview()
   if (reset || last.key !== game.key) {
     table.reset()
     lastLogId = game.log?.at(-1)?.id || 0
@@ -1706,6 +1765,7 @@ function demo() {
 }
 function practice() {
   pause()
+  clearPreview()
   live = false
   inMenu = false
   activeSession = true
@@ -2005,7 +2065,7 @@ el('launch').onclick = async () => {
 el('games').onchange = async () => follow(await window.trice.choose(el('games').value), true)
 el('watch').onclick = () => watch(status)
 el('demoMode').onclick = el('menuDemo').onclick = demo
-el('back').onclick = el('demoMenu').onclick = openMenu
+el('back').onclick = openMenu
 el('menuResume').onclick = resumeGame
 el('mainMenu').onclick = (e) => {
   if (activeSession && e.target === el('mainMenu')) resumeGame()
@@ -2038,10 +2098,7 @@ el('menuFeedback').onclick = el('feedbackBtn').onclick = openFeedback
 el('menuFull').onclick = () => window.trice.fullscreen()
 el('privacy').onclick = () => {
   privateHand = !privateHand
-  if (privateHand && previewCard?.zone === 'hand') {
-    previewCard = null
-    renderDrawer(null)
-  }
+  if (privateHand && previewCard?.zone === 'hand') clearPreview()
   render(true)
   toast(privateHand ? 'Hand hidden' : 'Hand visible')
 }
@@ -2137,7 +2194,7 @@ async function start() {
       if (live && game.interactive) menu()
     },
     onStateChange: () => {
-      updateMenu()
+      if (inMenu) updateMenu()
       if (!inMenu && live && game.interactive && !game.started) render(false)
     },
   })

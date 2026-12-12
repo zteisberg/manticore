@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Astrolabe interface
+
+- Applied the approved Astrolabe styling with Vector's labeled phase controls and shortcut hints to the menu, tabletop, deck editor, lobby, and dialogs. The table now resizes around the preview drawer, with picking and box selection using the same canvas bounds.
+- Added deck zone tabs, gallery and list views, collapsible type groups, and mana symbols. Visible thumbnails share artwork requests with the preview and printing picker.
+- Verified all 33 tests, both builds, and the Electron smoke check (`Table ready`). Checked the offline web demo with 2–8 seats and exercised deck editing, shortcuts, and box selection in Electron with simulated match data. Checked layouts from 840 × 555 to 2560 × 1440. Built from `75071d6` at `0.5.0` without creating a new Windows package.
+
 ### 2026-12-12 — Manticore UI theme studies
 
 - Added a [local comparison gallery](docs/theme-study/index.html) with Astrolabe, Vector, and Vellum mockups of the main menu, two-player table, and deck editor. The studies use Manticore's own artwork and demo board. The app remains at `0.5.0` with no runtime changes.
@@ -149,7 +155,7 @@
 
 ## 1. Current State Summary
 
-The UI redesign is awaiting a theme choice. Open `docs/theme-study/index.html` locally to compare the three options. Only the gallery controls are interactive.
+The Electron and web builds use Astrolabe with Vector's labeled phase strip and shortcut hints. The [original design studies](docs/theme-study/index.html) remain available for reference.
 
 We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standalone Cockatrice v14 client** capable of full two-way interactions.
 
@@ -193,7 +199,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
-- The current deck editor toolbar wraps across three rows at 1440 × 900. The concepts show a single row at that size. Smaller windows and 3–8 seat layouts still need design checks after selection.
+- The deck editor toolbar fits one row at 1440 × 900. UI checks used sample cards and simulated server data. Long names, dense counters, and large decks with uncached art still need a live playtest.
 - **Live public server verification**: Rooster Ranges (`server.cockatrice.us:443` WSS) login, auto-join room, and game list verified live. Joining/creating a match and playing a full round live is next to exercise.
 - **WebSocket automated test**: `openWebSocket()` is now verified live against Rooster Ranges over WSS, though `test/client.test.cjs` still tests TCP only.
 - **Git commit**: The Phase 1 standalone client work (`0.5.0`) is currently uncommitted in the working tree so the user can test `3Dtrice-0.5.0` first before committing/tagging `v0.2`.
@@ -205,7 +211,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-**UI review** — Wait for the user's theme choice before restyling the app. Apply the selected direction to the menu, table, and editor first, then carry it through the lobby and dialogs.
+**UI playtest** — Check a live multiplayer table with the preview open, including readable seat labels, phase changes, and card selection. Try the editor with a large deck containing several printings of one card.
 
 The transport, auth, lobby, and generic `client.sendGameCommand(gameId, cmd)` pipeline are already in place. To make live standalone games fully playable on the 3D table:
 

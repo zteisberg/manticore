@@ -16,7 +16,7 @@
     <div class="shade"></div>
     <main id="mainMenu" aria-label="Main menu">
       <div class="menu-card">
-        <div class="brand menu-brand">
+        <div class="menu-crest">
           <svg
             width="44"
             height="44"
@@ -27,27 +27,32 @@
           >
             <path d="M24 2 27 16 43 9 32 22 45 26 30 28 24 45 18 28 3 26 16 22 5 9 21 16Z" />
             <path d="m24 10 3 11 9 3-9 2-3 11-3-11-9-2 9-3Z" fill="currentColor" />
-            <path d="M11 33q13 15 26 0M12 10q12-8 24 0" /></svg
-          >Manticore
+            <path d="M11 33q13 15 26 0M12 10q12-8 24 0" />
+          </svg>
         </div>
-        <p id="menuSubtitle">3D tabletop client for Cockatrice</p>
+        <h1>Manticore</h1>
+        <p id="menuSubtitle">3D tabletop for Cockatrice</p>
         <div class="menu-actions">
           <button type="button" class="action primary" id="menuResume" hidden>Return to game</button>
-          <button type="button" class="action primary" id="menuConnect">Connect to server</button>
+          <button type="button" class="action primary" id="menuConnect">
+            <span id="menuConnectLabel">Connect to server</span>
+          </button>
           <button type="button" class="action" id="menuDeckEditor">Deck editor</button>
-          <button type="button" class="action" id="menuPractice">Open deck (Practice)</button>
+          <button type="button" class="action" id="menuPractice">Practice with a deck</button>
           <button type="button" class="action" id="menuCompanion">Watch Cockatrice</button>
           <button type="button" class="action" id="menuDemo">Demo match</button>
           <button type="button" class="action danger" id="menuDisconnect" hidden>
             Disconnect from server
           </button>
         </div>
-        <div class="menu-foot">
-          <button type="button" class="link-btn" id="menuSettings">Settings</button>
-          <button type="button" class="link-btn" id="menuHelp">Controls</button>
-          <button type="button" class="link-btn" id="menuFeedback">Suggestions</button>
-          <button type="button" class="link-btn" id="menuFull">Fullscreen</button>
-        </div>
+        <div class="menu-ornament" aria-hidden="true"><i></i></div>
+      </div>
+      <div class="menu-foot">
+        <button type="button" class="link-btn" id="menuSettings">Settings</button>
+        <button type="button" class="link-btn" id="menuHelp">Controls</button>
+        <button type="button" class="link-btn" id="menuFeedback">Suggestions</button>
+        <button type="button" class="link-btn" id="menuFull">Fullscreen</button>
+        <span id="menuVersion"></span>
       </div>
     </main>
     <div id="hud" hidden>
@@ -67,28 +72,23 @@
           >Manticore
         </div>
         <div class="phase">
-          <div class="turn"><i></i><span id="turn"></span><i></i></div>
+          <div id="turn"></div>
           <div id="phase"></div>
-          <div id="progress"></div>
         </div>
+        <div id="phaseButtons" class="phase-buttons" role="group" aria-label="Turn phases" hidden></div>
         <nav>
-          <button id="lobbyBtn" hidden><span id="lobbyBtnText">Lobby</span></button
-          ><button id="source" hidden><span id="sourceText">Connect</span></button
+          <button id="lobbyBtn" title="Server lobby" hidden><span id="lobbyBtnText">Lobby</span></button
+          ><button id="source" title="Table source" hidden><span id="sourceText">Connect</span></button
           ><button id="feedbackBtn" title="Share feedback or suggestions"><span>Suggestions</span></button
           ><button id="cardDrawerBtn" title="Toggle card preview drawer (I)" aria-pressed="false"></button
           ><button id="zones" title="Browse zones (G)"></button
           ><button id="sound" title="Toggle sound (M)"></button
           ><button id="settingsBtn" title="Settings"></button><button id="help" title="Controls (?)"></button>
+          <button id="gameChatBtn" title="Table chat and game log (Shift+Enter)" hidden></button>
+          <button id="back" title="Main menu"><span>Menu</span></button>
         </nav>
       </header>
       <div id="players"></div>
-      <aside id="phaseRail" class="phase-rail" aria-label="Phases and turn" hidden>
-        <div id="phaseButtons" class="phase-buttons"></div>
-        <div class="phase-turn-actions">
-          <button type="button" id="nextPhaseBtn" title="Next phase (Tab / Ctrl+Space)">Next</button>
-          <button type="button" id="nextTurnBtn" class="pass-btn" title="Pass turn (Ctrl+Enter)">Pass</button>
-        </div>
-      </aside>
       <aside id="cardDrawer" class="card-drawer" aria-label="Hovered card preview" hidden>
         <div class="drawer-head">
           <small>Card preview</small>
@@ -134,8 +134,7 @@
             <button id="prev" title="Previous moment (Left)"></button
             ><button id="play" title="Play or pause (Space)"></button
             ><button id="next" title="Next moment (Right)"></button><span id="steps"></span
-            ><button id="reset" title="Restart demo (R)"></button
-            ><button id="demoMenu" title="Back to main menu">Menu</button>
+            ><button id="reset" title="Restart demo (R)"></button>
           </div>
         </div>
         <div id="liveInfo" class="rail" hidden>
@@ -148,21 +147,25 @@
             hidden
           >
             Start now</button
-          ><button id="untapBtn" title="Untap all permanents (Ctrl+U)" hidden>Untap</button
-          ><button id="drawBtn" title="Draw a card (Ctrl+D)" hidden>Draw</button
-          ><button id="shuffleBtn" title="Shuffle library (Ctrl+S)" hidden>Shuffle</button
-          ><button id="tokenBtn" title="Create token (Ctrl+T)" hidden>Token</button
-          ><button id="rollBtn" title="Roll dice (Ctrl+I)" hidden>Roll dice</button
-          ><button id="gameChatBtn" title="In-game chat and log (Shift+Enter)" hidden>Chat</button
-          ><button id="moreActionsBtn" title="Mulligan, draw multiple, undo draw, concede" hidden>More</button
+          ><button id="untapBtn" title="Untap all permanents (Ctrl+U)" hidden>Untap <kbd>Ctrl U</kbd></button>
+          <button id="drawBtn" title="Draw a card (Ctrl+D)" hidden>Draw <kbd>Ctrl D</kbd></button>
+          <button id="shuffleBtn" title="Shuffle library (Ctrl+S)" hidden>Shuffle <kbd>Ctrl S</kbd></button>
+          <button id="tokenBtn" title="Create token (Ctrl+T)" hidden>Token <kbd>Ctrl T</kbd></button>
+          <button id="rollBtn" title="Roll dice (Ctrl+I)" hidden>Roll dice <kbd>Ctrl I</kbd></button>
+          <button id="moreActionsBtn" title="Mulligan, draw multiple, undo draw, concede" hidden>More</button
           ><button id="leaveGameBtn" title="Leave this server game" hidden>Leave</button
-          ><button id="redeal" title="Reshuffle practice deck" hidden>Redeal</button
-          ><button id="back" title="Back to main menu">Menu</button>
+          ><button id="redeal" title="Reshuffle practice deck" hidden>Redeal</button>
         </div>
         <div class="rail view">
           <button id="camera" title="Cycle camera (C)"><span>Table</span></button
           ><button id="home" title="Reset view (Home)"></button
           ><button id="full" title="Fullscreen (F)"></button>
+        </div>
+        <div class="phase-turn-actions" id="phaseActions" hidden>
+          <button id="nextTurnBtn" title="Pass turn (Ctrl+Enter)">Pass turn <kbd>Ctrl ↵</kbd></button>
+          <button id="nextPhaseBtn" class="action primary" title="Next phase (Tab / Ctrl+Space)">
+            Next phase <kbd>Tab</kbd>
+          </button>
         </div>
       </footer>
     </div>
@@ -190,22 +193,23 @@
       <button class="close" title="Close (Esc)"></button>
       <div class="de-header">
         <div class="de-title-block">
-          <small>Deck editor · .cod</small>
-          <div class="de-title-row">
-            <input
+          <small>Deck editor</small>
+          <label class="de-title-row"
+            ><input
               id="deName"
               type="text"
               value="Untitled Deck"
               placeholder="Deck name…"
+              aria-label="Deck name"
               autocomplete="off"
-            />
-            <span id="deCounts" class="de-counts">Main 0 · Side 0 · Total 0</span>
-          </div>
+          /></label>
         </div>
         <div class="de-actions">
           <button type="button" class="action" id="deNewBtn">New</button>
           <button type="button" class="action" id="deOpenBtn">Open .cod</button>
-          <button type="button" class="action" id="deImportTextBtn">Text / Import</button>
+          <button type="button" class="action" id="deImportTextBtn" title="Import or export a text decklist">
+            Import text
+          </button>
           <button type="button" class="action primary" id="deSaveBtn">Save .cod</button>
           <button type="button" class="action" id="dePracticeBtn" disabled>Practice</button>
           <button type="button" class="action primary" id="deSubmitServerBtn" hidden>Use in game</button>
@@ -217,13 +221,26 @@
             <input
               id="deSearch"
               type="search"
-              placeholder="Search cards (e.g. Sol Ring or t:dragon c:r)…"
+              placeholder="Search cards…"
+              aria-label="Search cards"
               autocomplete="off"
             />
           </form>
+          <div class="de-search-head">
+            <small id="deResultsTitle">Card search</small>
+            <button id="deGridBtn" title="Card gallery" aria-pressed="true"></button>
+            <button id="deListBtn" title="List view" aria-pressed="false"></button>
+          </div>
           <div id="deSearchResults" class="de-scroll"></div>
         </section>
         <section class="de-col de-list-col">
+          <div class="de-tabs" role="group" aria-label="Deck zone">
+            <button id="deMainTab" aria-pressed="true">Mainboard <span id="deMainCount">0</span></button>
+            <button id="deSideTab" aria-pressed="false" title="Sideboard / Commander">
+              Sideboard <span id="deSideCount">0</span>
+            </button>
+            <span id="deCounts"></span>
+          </div>
           <div class="de-list-bar">
             <label class="check compact">
               <input type="checkbox" id="deGroupToggle" checked /> Group by type
@@ -232,7 +249,8 @@
               id="deComments"
               type="text"
               class="de-comments"
-              placeholder="Deck notes / comments…"
+              placeholder="Deck notes…"
+              aria-label="Deck notes"
               autocomplete="off"
             />
           </div>
@@ -276,7 +294,7 @@
           <input type="checkbox" id="printSplitOne" /> Apply to 1 copy only (split)
         </label>
       </div>
-      <div id="printGrid" class="card-grid print-grid"></div>
+      <div id="printGrid" class="print-grid"></div>
     </dialog>
 
     <dialog id="deckTextDialog" class="panel compact-panel">
@@ -362,7 +380,7 @@
         <dd>Ctrl+S / Ctrl+M / Ctrl+T / Ctrl+I</dd>
         <dt>Library / Sideboard / Top N / Graveyard / Chat</dt>
         <dd>F3 / Ctrl+F3 / Ctrl+W / F4 / Shift+Enter</dd>
-        <dt>Phases (Untap…End) / Next / Pass</dt>
+        <dt>Phases (Untap…Cleanup) / Next / Pass</dt>
         <dd>F5–F10 / Tab or Ctrl+Space / Ctrl+Enter</dd>
         <dt>Life −1 / +1 / Modify life</dt>
         <dd>F11 / F12 / Middle-click or Ctrl+L</dd>
