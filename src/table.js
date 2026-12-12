@@ -37,7 +37,6 @@ export async function tabletop(canvas, events) {
     alpha: false,
     powerPreference: 'high-performance',
   })
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio * 1.24))
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const scene = new T.Scene(),
@@ -183,12 +182,13 @@ export async function tabletop(canvas, events) {
     events.hover?.(node?.card || null)
   }
   const mouse = new T.Vector2()
+  const renderScale = () => Math.min(2, window.devicePixelRatio * 1.24)
   // Header, footer and preview can resize the canvas without a window resize.
   const resize = () => {
     const { clientWidth: width, clientHeight: height } = canvas
     if (!width || !height) return
     camera.aspect = width / height
-    renderer.setSize(width, height, false)
+    renderer.setDrawingBufferSize(width, height, renderScale())
     camera.updateProjectionMatrix()
   }
   resize()
@@ -881,6 +881,8 @@ export async function tabletop(canvas, events) {
     { passive: false },
   )
   function frame(time) {
+    // Moving between displays can change pixel density without changing the CSS box.
+    if (renderer.getPixelRatio() !== renderScale()) resize()
     const dt = Math.min(0.067, (time - frameTime) / 1000)
     now += dt
     frameTime = time

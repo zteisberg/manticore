@@ -18,7 +18,7 @@ await build({
   legalComments: 'eof',
 })
 for (const file of ['index.html', 'style.css']) fs.copyFileSync('src/' + file, 'dist/' + file)
-for (const name of ['board', 'portraits', 'atlas', 'seats'])
+for (const name of ['board', 'portraits', 'atlas', 'seats', 'menu-portrait'])
   fs.copyFileSync('assets/' + name + '.webp', 'dist/' + name + '.webp')
 for (const [family, file] of [
   ['@fontsource/cinzel', 'cinzel-latin-600-normal'],

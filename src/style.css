@@ -1616,9 +1616,9 @@ button.action {
   z-index: -2;
   right: -1.5vw;
   top: 0;
-  width: max(66vw, 100vh);
+  width: max(63vw, 100vh);
   aspect-ratio: 1;
-  background: url(portraits.webp) 0 0 /200% 200%;
+  background: url(menu-portrait.webp) center / cover no-repeat;
   transform: scaleX(-1);
   mask-image: linear-gradient(to right, black 73%, transparent 100%);
   pointer-events: none;

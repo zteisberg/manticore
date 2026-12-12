@@ -42,7 +42,7 @@ export async function buildWeb(outDir = 'dist-web') {
   fs.writeFileSync(path.join(outDir, 'index.html'), webHtml, 'utf8')
   fs.copyFileSync('src/style.css', path.join(outDir, 'style.css'))
 
-  for (const name of ['board', 'portraits', 'atlas', 'seats']) {
+  for (const name of ['board', 'portraits', 'atlas', 'seats', 'menu-portrait']) {
     fs.copyFileSync('assets/' + name + '.webp', path.join(outDir, name + '.webp'))
   }
   for (const [family, file] of [
