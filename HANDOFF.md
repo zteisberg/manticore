@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Main menu background motion
+
+- Added a slow zoom, shifting forest light, drifting gold specks, and reflections on the crown and earring. The menu controls and frame stay still. CSS pauses the effects behind dialogs and honors reduced motion.
+- Verified 36 tests, both builds, and Electron `Table ready` on the `d8c1fd8` baseline at `0.5.0`. Checked both bundles in Electron at sizes from 390 × 844 to 1920 × 800, including still frames with reduced motion, dialog pause, and demo resume by button and backdrop. No new package.
+
 ### 2026-12-12 — Related Card & Token Context Menu Actions (Desktop XML + Web Scryfall)
 
 - **Related card/token resolution (`app/cache.cjs`, `app/bridge.cjs`, `app/preload.cjs`, `src/web/art.js`, `src/web/bridge.js`):**
@@ -176,7 +181,7 @@
 
 ## 1. Current State Summary
 
-The Electron and web builds use Astrolabe with Vector's labeled phase strip and shortcut hints. Both use a dedicated [menu portrait](assets/menu-portrait.webp) and adapt board rendering to the current display density. The [original design studies](docs/theme-study/index.html) remain available for reference.
+The Electron and web builds use Astrolabe with Vector's labeled phase strip and shortcut hints. Both animate the [menu portrait](assets/menu-portrait.webp) when motion is allowed and adapt board rendering to the current display density. The [original design studies](docs/theme-study/index.html) remain available for reference.
 
 We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standalone Cockatrice v14 client** capable of full two-way interactions.
 
@@ -220,7 +225,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
-- Very large displays still enlarge the 1254 px portrait. Display changes were emulated in Chromium. A physical mixed-DPI monitor check remains useful.
+- Very large displays still enlarge the 1254 px portrait. Display changes were emulated in Chromium. Check menu motion and portrait sharpness on physical mixed-DPI monitors.
 - The deck editor toolbar fits one row at 1440 × 900. UI checks used sample cards and simulated server data. Long names, dense counters, and large decks with uncached art still need a live playtest.
 - **Live public server verification**: Rooster Ranges (`server.cockatrice.us:443` WSS) login, auto-join room, and game list verified live. Joining/creating a match and playing a full round live is next to exercise.
 - **WebSocket automated test**: `openWebSocket()` is now verified live against Rooster Ranges over WSS, though `test/client.test.cjs` still tests TCP only.
@@ -233,7 +238,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-**UI playtest** — Check a live multiplayer table with the preview open, including readable seat labels, phase changes, and card selection after moving between displays. Try the editor with a large deck containing several printings of one card.
+**UI playtest** — Check a live multiplayer table with the preview open, including readable seat labels, phase changes, and card selection after moving between displays. Reopen the menu and resume the live game on the second display. Try the editor with a large deck containing several printings of one card.
 
 The transport, auth, lobby, and generic `client.sendGameCommand(gameId, cmd)` pipeline are already in place. To make live standalone games fully playable on the 3D table:
 

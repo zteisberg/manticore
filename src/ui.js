@@ -117,6 +117,26 @@ for (const id of Object.keys(menuIcons)) el(id).append(createElement(ChevronRigh
 el('menuVersion').textContent = 'v' + version
 document.querySelector('.de-header').prepend(document.querySelector('.menu-crest svg').cloneNode(true))
 document.querySelector('.de-title-row').append(createElement(Pencil))
+
+// Scatter lights at the edges and along the forest silhouette. CSS handles all motion after setup.
+const motes = document.querySelector('.menu-motes')
+for (const [left, right, count] of [
+  [0, 11, 9],
+  [39, 51, 16],
+  [78, 100, 18],
+]) {
+  for (let i = 0; i < count; i++) {
+    const mote = document.createElement('i')
+    const duration = 9 + Math.random() * 10
+    mote.style.left = `${left + Math.random() * (right - left)}%`
+    mote.style.top = `${((i + Math.random()) / count) * 100}%`
+    mote.style.fontSize = `${0.1 + Math.random() * 0.2}rem`
+    mote.style.animationDuration = `${duration}s`
+    mote.style.animationDelay = `${-Math.random() * duration}s`
+    motes.append(mote)
+  }
+}
+
 const FEEDBACK_URL =
   'https://docs.google.com/document/d/1IuqEsI9Zu330-lhz7-2HRsKBvO14NAGPVxkeLLzgvhY/edit?usp=sharing'
 function openFeedback() {
