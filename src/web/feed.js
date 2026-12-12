@@ -553,9 +553,13 @@ export class Match {
       }
       for (const a of p.arrows.values()) {
         const from = ref(a.start_player_id, a.start_zone, a.start_card_id)
-        const to = a.target_zone
-          ? ref(a.target_player_id, a.target_zone, a.target_card_id)
-          : 'player' + seats.findIndex((s) => s.id === a.target_player_id)
+        const targetSeat = seats.findIndex((s) => s.id === a.target_player_id)
+        const to =
+          a.target_zone && a.target_card_id !== -1
+            ? ref(a.target_player_id, a.target_zone, a.target_card_id)
+            : targetSeat >= 0
+              ? 'player' + targetSeat
+              : null
         if (from && to) {
           arrows.push({ id: a.id, ownerId: p.id, from, to, color: color(a.arrow_color) })
         }

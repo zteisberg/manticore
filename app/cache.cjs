@@ -66,6 +66,76 @@ function normalizeName(name) {
     .toLowerCase()
 }
 
+function foldName(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim()
+    .toLowerCase()
+}
+
+function isRetryableStatus(status) {
+  return (
+    status === 429 || status === 408 || status === 500 || status === 502 || status === 503 || status === 504
+  )
+}
+
+function parseRetryAfterMs(resp, fallbackMs) {
+  try {
+    const raw = resp?.headers?.get?.('retry-after')
+    if (raw) {
+      const secs = Number(raw)
+      if (Number.isFinite(secs) && secs >= 0) return Math.min(15000, Math.max(fallbackMs, secs * 1000))
+    }
+  } catch {}
+  return fallbackMs
+}
+
+const waitMs = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve())
+
+function createQueue(maxConcurrent, minGapMs) {
+  const pending = []
+  let active = 0
+  let lastStart = 0
+  let pauseUntil = 0
+  let pumpTimer = null
+
+  function pump() {
+    pumpTimer = null
+    while (active < maxConcurrent && pending.length) {
+      const now = Date.now()
+      const wait = Math.max(0, Math.max(lastStart + minGapMs, pauseUntil) - now)
+      if (wait > 0) {
+        if (!pumpTimer) pumpTimer = setTimeout(pump, wait)
+        return
+      }
+      const next = pending.shift()
+      active++
+      lastStart = Date.now()
+      Promise.resolve()
+        .then(next.fn)
+        .then(next.resolve, () => next.resolve(null))
+        .finally(() => {
+          active--
+          pump()
+        })
+    }
+  }
+
+  return {
+    run(fn) {
+      return new Promise((resolve) => {
+        pending.push({ fn, resolve })
+        pump()
+      })
+    },
+    backoff(ms) {
+      if (ms > 0) pauseUntil = Math.max(pauseUntil, Date.now() + ms)
+    },
+  }
+}
+
 function stripTokenSuffix(lower) {
   return lower.endsWith(' token') ? lower.slice(0, -6).trim() : lower
 }
@@ -126,23 +196,34 @@ class Cache {
     this.artDir = options.artDir || (indexFile ? path.join(path.dirname(indexFile), 'art-cache') : null)
     this.allowDownload = options.allowDownload !== false
     this.fetcher = options.fetcher || globalThis.fetch
-    this.minGapMs = options.minGapMs ?? 75
-    this.maxConcurrent = options.maxConcurrent ?? 3
+    this.minGapMs = options.apiGapMs ?? options.minGapMs ?? 110
+    this.maxConcurrent = options.maxConcurrent ?? 6
+    this.batchWindowMs = options.batchWindowMs ?? 100
+    this.batchMaxWaitMs =
+      options.batchMaxWaitMs ?? Math.max(this.batchWindowMs * 3, 300 * (this.batchWindowMs / 100))
+    this.maxRetries = options.maxRetries ?? 3
+    this.retryBaseMs = options.retryBaseMs ?? 1000
+    this.failTtlMs = options.failTtlMs ?? 5 * 60 * 1000
+    this.transientFailTtlMs = options.transientFailTtlMs ?? 15 * 1000
 
     this.meta = new Map() // normalizedName -> { name, side, ids: [], idSet: Set, picUrls: Map<id,url>, urls: [], urlSet: Set, type, pt }
     this.aliases = new Map() // strippedTokenName -> normalizedName
     this.tokens = []
     this.related = new Map() // normalizedCardName -> Array<RelatedCard>
     this.relatedCache = new Map() // normalizedCardName -> Array<RelatedCard> (Scryfall fallback cache)
+    this.resolvedImageUrls = new Map() // normalized/folded name -> imageUrl
+    this.pendingNameLookups = new Map() // lowName -> { name, resolvers: [] }
+    this.nameBatchTimer = null
+    this.nameBatchFirstAt = 0
+    this.nameBatchRunning = false
     this.files = new Map() // `${uuid}/${side}` -> { file, size }
     this.urlFiles = new Map() // normalizedUrl -> file
     this.customPics = new Map() // normalizedName -> file
     this.localArt = new Map() // cacheKey -> file
     this.inFlight = new Map() // reqKey -> Promise<string|null>
-    this.failed = new Map() // reqKey -> timestamp
-    this.queue = []
-    this.activeDownloads = 0
-    this.lastDownloadAt = 0
+    this.failed = new Map() // reqKey -> expiresAt timestamp
+    this.cdnQueue = createQueue(this.maxConcurrent, options.cdnGapMs ?? 0)
+    this.apiQueue = createQueue(1, this.minGapMs)
     this.indexFile = indexFile
 
     this.scan()
@@ -555,77 +636,210 @@ class Cache {
       }
     }
 
-    const trimmed = String(name || '').trim()
-    if (trimmed && !list.length) {
-      const cleanName = trimmed.replace(/\s+token$/i, '')
-      add(
-        `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(cleanName)}&format=image&version=normal`,
-        'n-' + safeFileKey(normalizeName(trimmed)),
-      )
-    }
-
     return list
   }
 
   scheduleFetch(fn) {
+    return this.apiQueue.run(fn)
+  }
+
+  async fetchCollectionNames(names) {
+    if (!this.fetcher || !names.length) return { ok: false }
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      const outcome = await this.apiQueue.run(async () => {
+        const remaining = names.filter((n) => {
+          const front = n.split(' // ')[0].trim()
+          return (
+            !this.resolvedImageUrls.has(normalizeName(front)) && !this.resolvedImageUrls.has(foldName(front))
+          )
+        })
+        if (!remaining.length) return { ok: true, retry: false, delay: 0 }
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 12000)
+        try {
+          const resp = await this.fetcher('https://api.scryfall.com/cards/collection', {
+            method: 'POST',
+            signal: ctrl.signal,
+            headers: {
+              'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)',
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({
+              identifiers: remaining.map((n) => ({ name: n.split(' // ')[0].trim() })),
+            }),
+          })
+          const status = resp?.status ?? (resp?.ok ? 200 : 0)
+          if (status === 429) {
+            const delay = parseRetryAfterMs(resp, this.retryBaseMs * Math.pow(2, attempt))
+            this.apiQueue.backoff(delay)
+            return { ok: false, retry: true, delay }
+          }
+          if (!resp || !resp.ok) {
+            return {
+              ok: false,
+              retry: isRetryableStatus(status),
+              delay: this.retryBaseMs * Math.pow(2, attempt),
+            }
+          }
+          const json = await resp.json()
+          for (const card of json.data || []) {
+            const faces = Array.isArray(card.card_faces) && card.card_faces.length ? card.card_faces : null
+            const img =
+              card.image_uris?.normal ||
+              faces?.[0]?.image_uris?.normal ||
+              (UUID_RE.test(String(card.id || '')) ? scryfallImageUrl(card.id, 'front') : '')
+            const addUrl = (raw, url) => {
+              if (!raw || !url) return
+              const low = normalizeName(raw)
+              const folded = foldName(raw)
+              if (low) this.resolvedImageUrls.set(low, url)
+              if (folded) this.resolvedImageUrls.set(folded, url)
+            }
+            if (img) {
+              addUrl(card.name, img)
+              if (faces?.[0]?.name) addUrl(faces[0].name, img)
+            }
+            if (faces?.[1]?.name) {
+              const backImg =
+                faces[1].image_uris?.normal ||
+                (UUID_RE.test(String(card.id || '')) ? scryfallImageUrl(card.id, 'back') : img)
+              addUrl(faces[1].name, backImg)
+            }
+          }
+          return { ok: true, retry: false, delay: 0 }
+        } catch {
+          return { ok: false, retry: true, delay: this.retryBaseMs * Math.pow(2, attempt) }
+        } finally {
+          clearTimeout(timer)
+        }
+      })
+      if (outcome?.ok) return { ok: true }
+      if (!outcome?.retry || attempt >= this.maxRetries) break
+      if (outcome.delay > 0) await waitMs(outcome.delay)
+    }
+    return { ok: false }
+  }
+
+  scheduleNameBatch() {
+    if (this.nameBatchRunning || !this.pendingNameLookups.size) return
+    if (this.pendingNameLookups.size >= 75) {
+      clearTimeout(this.nameBatchTimer)
+      this.nameBatchTimer = null
+      this.nameBatchFirstAt = 0
+      this.flushNameBatch()
+      return
+    }
+    const now = Date.now()
+    if (!this.nameBatchFirstAt) this.nameBatchFirstAt = now
+    const remaining = Math.max(0, this.batchMaxWaitMs - (now - this.nameBatchFirstAt))
+    const delay = Math.min(this.batchWindowMs, remaining)
+    clearTimeout(this.nameBatchTimer)
+    this.nameBatchTimer = setTimeout(() => {
+      this.nameBatchTimer = null
+      this.nameBatchFirstAt = 0
+      this.flushNameBatch()
+    }, delay)
+  }
+
+  flushNameBatch() {
+    if (this.nameBatchRunning || !this.pendingNameLookups.size) return
+    this.nameBatchRunning = true
+    clearTimeout(this.nameBatchTimer)
+    this.nameBatchTimer = null
+    this.nameBatchFirstAt = 0
+
+    ;(async () => {
+      try {
+        const items = [...this.pendingNameLookups.entries()].slice(0, 75)
+        for (const [low] of items) this.pendingNameLookups.delete(low)
+        const { ok: lookupOk } = await this.fetchCollectionNames(items.map(([, e]) => e.name))
+        for (const [low, entry] of items) {
+          const hit =
+            this.resolvedImageUrls.get(low) || this.resolvedImageUrls.get(foldName(entry.name)) || null
+          for (const res of entry.resolvers) res({ url: hit, lookupOk })
+        }
+      } finally {
+        this.nameBatchRunning = false
+        if (this.pendingNameLookups.size) this.scheduleNameBatch()
+      }
+    })()
+  }
+
+  resolveNameImageUrl(cleanName) {
+    const low = normalizeName(cleanName)
+    const folded = foldName(cleanName)
+    const hit = this.resolvedImageUrls.get(low) || this.resolvedImageUrls.get(folded)
+    if (hit) return Promise.resolve({ url: hit, lookupOk: true })
     return new Promise((resolve) => {
-      this.queue.push({ fn, resolve })
-      this.drainQueue()
+      let entry = this.pendingNameLookups.get(low)
+      if (!entry) {
+        entry = { name: cleanName, resolvers: [] }
+        this.pendingNameLookups.set(low, entry)
+      }
+      entry.resolvers.push(resolve)
+      this.scheduleNameBatch()
     })
   }
 
-  drainQueue() {
-    while (this.activeDownloads < this.maxConcurrent && this.queue.length) {
-      const wait = Math.max(0, this.lastDownloadAt + this.minGapMs - Date.now())
-      if (wait > 0) {
-        setTimeout(() => this.drainQueue(), wait)
-        return
-      }
-      const task = this.queue.shift()
-      this.activeDownloads++
-      this.lastDownloadAt = Date.now()
-      Promise.resolve()
-        .then(task.fn)
-        .then(task.resolve, () => task.resolve(null))
-        .finally(() => {
-          this.activeDownloads--
-          this.drainQueue()
-        })
-    }
-  }
-
-  async downloadUrl(url, saveKey) {
-    if (!this.fetcher) return null
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 12000)
-    try {
-      const res = await this.fetcher(url, {
-        signal: ctrl.signal,
-        headers: {
-          'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)',
-          Accept: 'image/webp,image/jpeg,image/png,*/*',
-        },
-      })
-      if (!res || !res.ok) return null
-      const buf = Buffer.from(await res.arrayBuffer())
-      if (!buf.length || buf.length > MAX_IMAGE_BYTES) return null
-      const img = detectImage(buf)
-      if (!img) return null
-      const cleanBytes = img.offset ? buf.subarray(img.offset) : buf
-      if (this.artDir && saveKey) {
+  async downloadUrl(url, saveKey, queue = this.cdnQueue) {
+    if (!this.fetcher) return { dataUrl: null, transient: false }
+    let lastTransient = false
+    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
+      const outcome = await queue.run(async () => {
+        const ctrl = new AbortController()
+        const timer = setTimeout(() => ctrl.abort(), 12000)
         try {
-          fs.mkdirSync(this.artDir, { recursive: true })
-          const filePath = path.join(this.artDir, saveKey + img.ext)
-          fs.writeFileSync(filePath, cleanBytes)
-          this.localArt.set(saveKey, filePath)
-        } catch {}
-      }
-      return 'data:image/' + img.mime + ';base64,' + cleanBytes.toString('base64')
-    } catch {
-      return null
-    } finally {
-      clearTimeout(timer)
+          const res = await this.fetcher(url, {
+            signal: ctrl.signal,
+            headers: {
+              'User-Agent': 'Manticore/0.5 (Cockatrice 3D Client)',
+              Accept: 'image/webp,image/jpeg,image/png,*/*',
+            },
+          })
+          const status = res?.status ?? (res?.ok ? 200 : 0)
+          if (status === 429) {
+            const delay = parseRetryAfterMs(res, this.retryBaseMs * Math.pow(2, attempt))
+            queue.backoff(delay)
+            return { dataUrl: null, retry: true, delay }
+          }
+          if (!res || !res.ok) {
+            return {
+              dataUrl: null,
+              retry: isRetryableStatus(status),
+              delay: this.retryBaseMs * Math.pow(2, attempt),
+            }
+          }
+          const buf = Buffer.from(await res.arrayBuffer())
+          if (!buf.length || buf.length > MAX_IMAGE_BYTES) return { dataUrl: null, retry: false, delay: 0 }
+          const img = detectImage(buf)
+          if (!img) return { dataUrl: null, retry: false, delay: 0 }
+          const cleanBytes = img.offset ? buf.subarray(img.offset) : buf
+          if (this.artDir && saveKey) {
+            try {
+              fs.mkdirSync(this.artDir, { recursive: true })
+              const filePath = path.join(this.artDir, saveKey + img.ext)
+              fs.writeFileSync(filePath, cleanBytes)
+              this.localArt.set(saveKey, filePath)
+            } catch {}
+          }
+          return {
+            dataUrl: 'data:image/' + img.mime + ';base64,' + cleanBytes.toString('base64'),
+            retry: false,
+            delay: 0,
+          }
+        } catch {
+          return { dataUrl: null, retry: true, delay: this.retryBaseMs * Math.pow(2, attempt) }
+        } finally {
+          clearTimeout(timer)
+        }
+      })
+      if (outcome?.dataUrl) return { dataUrl: outcome.dataUrl, transient: false }
+      lastTransient = Boolean(outcome?.retry)
+      if (!lastTransient || attempt >= this.maxRetries) break
+      if (outcome.delay > 0) await waitMs(outcome.delay)
     }
+    return { dataUrl: null, transient: lastTransient }
   }
 
   async pictureAsync(name, print) {
@@ -634,21 +848,58 @@ class Cache {
     if (!this.allowDownload || !this.fetcher) return null
 
     const reqKey = normalizeName(name) + '|' + String(print || '').toLowerCase()
-    const lastFail = this.failed.get(reqKey)
-    if (lastFail && Date.now() - lastFail < 5 * 60 * 1000) return null
+    const failedUntil = this.failed.get(reqKey)
+    if (failedUntil && Date.now() < failedUntil) return null
     if (this.inFlight.has(reqKey)) return this.inFlight.get(reqKey)
 
     const candidates = this.buildDownloadCandidates(name, print)
-    if (!candidates.length) return null
+    const trimmed = String(name || '').trim()
+    if (!candidates.length && !trimmed) return null
 
-    const work = this.scheduleFetch(async () => {
+    const work = (async () => {
+      let transient = false
       for (const c of candidates) {
-        const dataUrl = await this.downloadUrl(c.url, c.saveKey)
-        if (dataUrl) return dataUrl
+        const res = await this.downloadUrl(c.url, c.saveKey, this.cdnQueue)
+        if (res.dataUrl) {
+          this.failed.delete(reqKey)
+          return res.dataUrl
+        }
+        if (res.transient) transient = true
       }
-      this.failed.set(reqKey, Date.now())
+
+      if (!candidates.length && trimmed) {
+        const saveKey = 'n-' + safeFileKey(normalizeName(trimmed))
+        const cleanName = trimmed
+          .split(' // ')[0]
+          .replace(/\s+token$/i, '')
+          .trim()
+        if (cleanName) {
+          const { url: resolvedUrl, lookupOk } = await this.resolveNameImageUrl(cleanName)
+          if (resolvedUrl) {
+            const res = await this.downloadUrl(resolvedUrl, saveKey, this.cdnQueue)
+            if (res.dataUrl) {
+              this.failed.delete(reqKey)
+              return res.dataUrl
+            }
+            if (res.transient) transient = true
+          } else if (!lookupOk) {
+            transient = true
+          } else {
+            // Only fall back to /cards/named if /cards/collection succeeded and genuinely missed this card.
+            const namedUrl = `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(cleanName)}&format=image&version=normal`
+            const res = await this.downloadUrl(namedUrl, saveKey, this.apiQueue)
+            if (res.dataUrl) {
+              this.failed.delete(reqKey)
+              return res.dataUrl
+            }
+            if (res.transient) transient = true
+          }
+        }
+      }
+
+      this.failed.set(reqKey, Date.now() + (transient ? this.transientFailTtlMs : this.failTtlMs))
       return null
-    }).finally(() => {
+    })().finally(() => {
       this.inFlight.delete(reqKey)
     })
 

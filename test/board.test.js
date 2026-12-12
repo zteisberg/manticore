@@ -10,6 +10,7 @@ import {
   seatAt,
   boardCenterZ,
 } from '../src/layout.js'
+import { playerArrowCurve, quadPoint, parseHexColor } from '../src/arrows.js'
 test('each demo beat has distinct seats, unique ids and valid targets across 2–8 players', () => {
   for (let seats = 2; seats <= 8; seats++)
     for (let step = 0; step < 12; step++) {
@@ -104,6 +105,30 @@ test('commander layout places command zone far left, graveyard above exile, and 
     }
     assert.equal(dropZoneAt(game, { x: 0, z: 0 }, { side: 0, zone: 'stack' }), 'stack')
   }
+})
+test('playerArrowCurve lands cleanly on the portrait outer rim pointing straight at center', () => {
+  const leftPortrait = { cx: 120, cy: 200, r: 54, rightEdge: false }
+  const curve = playerArrowCurve({ x: 540, y: 420 }, leftPortrait, { px: 1 })
+  assert.ok(curve)
+  const tipDist = Math.hypot(curve.tipX - leftPortrait.cx, curve.tipY - leftPortrait.cy)
+  assert.ok(Math.abs(tipDist - (leftPortrait.r + 6)) < 0.01, `tip sits on outer ring (${tipDist})`)
+  const toCenterAngle = Math.atan2(leftPortrait.cy - curve.tipY, leftPortrait.cx - curve.tipX)
+  assert.ok(Math.abs(curve.angle - toCenterAngle) < 0.001, 'arrowhead aims directly at portrait center')
+  assert.ok(curve.tipX > leftPortrait.cx, 'left-side portrait is approached from the board side')
+  assert.ok(curve.my < (420 + 200) * 0.5, 'curve arches upward cleanly')
+
+  const rightPortrait = { cx: 1380, cy: 200, r: 44, rightEdge: true }
+  const rightCurve = playerArrowCurve({ x: 540, y: 420 }, rightPortrait, { px: 1 })
+  assert.ok(rightCurve)
+  assert.ok(rightCurve.tipX < rightPortrait.cx, 'right-side portrait is approached from the board side')
+  const rightTipDist = Math.hypot(rightCurve.tipX - rightPortrait.cx, rightCurve.tipY - rightPortrait.cy)
+  assert.ok(Math.abs(rightTipDist - (rightPortrait.r + 6)) < 0.01)
+
+  const mid = quadPoint(curve, 0.5)
+  assert.ok(Number.isFinite(mid.x) && Number.isFinite(mid.y))
+  assert.deepEqual(parseHexColor('#6affdf'), { r: 106, g: 255, b: 223 })
+  assert.deepEqual(parseHexColor('#f0a'), { r: 255, g: 0, b: 170 })
+  assert.equal(playerArrowCurve({ x: 120, y: 200 }, leftPortrait), null)
 })
 test('boardCenterZ sits symmetrically between top and bottom players across 2–8 seats', () => {
   for (let total = 2; total <= 8; total++) {

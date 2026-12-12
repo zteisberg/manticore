@@ -843,3 +843,148 @@ test('cockatriceTokenName matches Cockatrice tokens.xml naming rule for subtype 
     "Elspeth, Sun's Champion Emblem",
   )
 })
+
+test('web art resolver coalesces sequential draws across in-flight batches and retries 429s without /cards/named fan-out', async () => {
+  const collectionBatches = []
+  let namedFallbackCalls = 0
+  let collectionCalls = 0
+  let cdnCalls = 0
+  let releaseFirstBatch
+  const firstBatchGate = new Promise((resolve) => {
+    releaseFirstBatch = resolve
+  })
+
+  const art = createWebArtResolver({
+    cdnGapMs: 0,
+    apiGapMs: 0,
+    batchWindowMs: 15,
+    batchMaxWaitMs: 45,
+    retryBaseMs: 5,
+    maxRetries: 2,
+    artCache: null,
+    metaStore: null,
+    createObjectURL: (b) => `blob:${b.label}`,
+    fetcher: async (url, init) => {
+      if (url === 'https://api.scryfall.com/cards/collection') {
+        collectionCalls++
+        const names = JSON.parse(init.body).identifiers.map((x) => x.name)
+        if (collectionCalls === 1) {
+          collectionBatches.push(names)
+          await firstBatchGate
+          // Simulate a 429 on first attempt -> must retry cleanly instead of falling back to /cards/named
+          return { ok: false, status: 429 }
+        }
+        collectionBatches.push(names)
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: names.map((name, idx) => ({
+              id: `00000000-0000-0000-0000-${String(idx + 1).padStart(12, '0')}`,
+              name: name === 'Lorien Revealed' ? 'Lórien Revealed' : name,
+              type_line: 'Instant',
+              image_uris: {
+                normal: `https://cards.scryfall.io/normal/front/0/0/${encodeURIComponent(name)}.jpg`,
+              },
+            })),
+          }),
+        }
+      }
+      if (url.startsWith('https://api.scryfall.com/cards/named')) {
+        namedFallbackCalls++
+        return { ok: false, status: 429 }
+      }
+      if (url.startsWith('https://cards.scryfall.io/')) {
+        cdnCalls++
+        // Simulate a transient 503 on the first CDN fetch -> must retry and succeed
+        if (cdnCalls === 1) return { ok: false, status: 503 }
+        const label = decodeURIComponent(url.split('/').pop().replace('.jpg', ''))
+        return { ok: true, status: 200, blob: async () => ({ size: 128, label }) }
+      }
+      return { ok: false, status: 404 }
+    },
+  })
+
+  // Draw 1 triggers the first batch; wait for it to enter the in-flight gate.
+  const p1 = art.picture('Vineglimmer Snarl', '')
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal(collectionCalls, 1)
+
+  // While batch 1 is in flight, draw 8 more cards sequentially (spaced out, simulating rapid Ctrl+D).
+  const sequential = []
+  const names = [
+    'Lorien Revealed',
+    'Rampant Growth',
+    'Cultivate',
+    'Kodama Reach',
+    'Arcane Signet',
+    'Brainstorm',
+    'Ponder',
+    'Opt',
+  ]
+  for (const name of names) {
+    sequential.push(art.picture(name, ''))
+    await new Promise((r) => setTimeout(r, 8))
+  }
+
+  // Release batch 1 (which 429s and retries) — all 8 sequential draws should have coalesced into ONE batch!
+  releaseFirstBatch()
+  const results = await Promise.all([p1, ...sequential])
+  assert.equal(results[0], 'blob:Vineglimmer Snarl')
+  assert.equal(results[1], 'blob:Lorien Revealed')
+  assert.equal(
+    results.every((r) => typeof r === 'string' && r.startsWith('blob:')),
+    true,
+  )
+  assert.equal(namedFallbackCalls, 0)
+  // Batch 1 (429) + Batch 1 retry (1 card) + Batch 2 (all 8 coalesced cards) = 3 total API calls, not 9+
+  assert.equal(collectionBatches.length, 3)
+  assert.equal(collectionBatches[2].length, 8)
+})
+
+test('web art resolver uses short transient cooldown when /cards/collection fails after retries', async () => {
+  let failMode = true
+  let namedCalls = 0
+  const art = createWebArtResolver({
+    cdnGapMs: 0,
+    apiGapMs: 0,
+    batchWindowMs: 5,
+    retryBaseMs: 1,
+    maxRetries: 1,
+    transientFailTtlMs: 25,
+    failTtlMs: 60000,
+    artCache: null,
+    metaStore: null,
+    createObjectURL: () => 'blob:recovered',
+    fetcher: async (url) => {
+      if (url === 'https://api.scryfall.com/cards/collection') {
+        if (failMode) return { ok: false, status: 429 }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              {
+                id: '11111111-1111-1111-1111-111111111111',
+                name: 'Vineglimmer Snarl',
+                type_line: 'Land',
+                image_uris: { normal: 'https://cards.scryfall.io/normal/front/1/1/snarl.jpg' },
+              },
+            ],
+          }),
+        }
+      }
+      if (url.startsWith('https://api.scryfall.com/cards/named')) {
+        namedCalls++
+        return { ok: false, status: 429 }
+      }
+      return { ok: true, status: 200, blob: async () => ({ size: 128 }) }
+    },
+  })
+
+  assert.equal(await art.picture('Vineglimmer Snarl', ''), null)
+  assert.equal(namedCalls, 0)
+  failMode = false
+  await new Promise((r) => setTimeout(r, 35))
+  assert.equal(await art.picture('Vineglimmer Snarl', ''), 'blob:recovered')
+})

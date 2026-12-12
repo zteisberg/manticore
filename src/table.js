@@ -3,6 +3,7 @@ import { layout, accents, seatAt, seatPileSpots, handDropZ, boardCenterZ } from 
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { cardBack, face, image, label, texture, halo, surface } from './paint.js'
 import { mesh, radiance, sceneSetting, targeting, discard } from './setting.js'
+import { playerArrowCurve, drawPlayerArrow } from './arrows.js'
 
 const W = 1.62,
   H = 2.265,
@@ -88,6 +89,15 @@ export async function tabletop(canvas, events) {
     selectedUids = new Set(),
     ray = new T.Raycaster()
   const selectionBoxEl = document.getElementById('selectionBox')
+  const playersEl = document.getElementById('players')
+  const arrowOverlay = document.getElementById('arrowOverlay')
+  const arrowCtx = arrowOverlay?.getContext('2d') || null
+  const arrowProj = new T.Vector3()
+  let playerArrows = []
+  let previewPlayerArrow = null
+  let arrowHoverSide = null
+  let arrowHoverColor = ''
+  let overlayHasContent = false
   const selectable = (card) =>
     Boolean(
       events.editable() &&
@@ -157,11 +167,40 @@ export async function tabletop(canvas, events) {
     game,
     frameTime = performance.now(),
     now = 0
+  function setArrowHoverPlayer(side, colorHex = '') {
+    if (arrowHoverSide === side && arrowHoverColor === colorHex) {
+      if (side != null && playersEl) {
+        const box = playersEl.querySelector(`.player[data-side="${side}"]`)
+        if (box && !box.classList.contains('arrow-target')) {
+          box.classList.add('arrow-target')
+          box.style.setProperty('--arrow-color', colorHex || '#eb4040')
+        }
+      }
+      return
+    }
+    if (playersEl) {
+      for (const box of playersEl.querySelectorAll('.player.arrow-target')) {
+        box.classList.remove('arrow-target')
+        box.style.removeProperty('--arrow-color')
+      }
+      if (side != null) {
+        const box = playersEl.querySelector(`.player[data-side="${side}"]`)
+        if (box) {
+          box.classList.add('arrow-target')
+          box.style.setProperty('--arrow-color', colorHex || '#eb4040')
+        }
+      }
+    }
+    arrowHoverSide = side
+    arrowHoverColor = colorHex
+  }
   function clearPreviewArc() {
     if (previewArc) {
       discard(previewArc)
       previewArc = null
     }
+    previewPlayerArrow = null
+    setArrowHoverPlayer(null)
   }
   function arrowColorFor(e) {
     if (e.ctrlKey || e.metaKey) return { r: 245, g: 205, b: 54, hex: '#f5cd36' }
@@ -169,12 +208,124 @@ export async function tabletop(canvas, events) {
     if (e.shiftKey) return { r: 64, g: 215, b: 105, hex: '#40d769' }
     return { r: 235, g: 64, b: 64, hex: '#eb4040' }
   }
+  function inRect(rect, x, y, pad = 0) {
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      x >= rect.left - pad &&
+      x <= rect.right + pad &&
+      y >= rect.top - pad &&
+      y <= rect.bottom + pad
+    )
+  }
   function playerSideAt(x, y) {
+    if (playersEl) {
+      for (const box of playersEl.children) {
+        if (!box.matches?.('.player[data-side]')) continue
+        const portrait = box.querySelector('.portrait')
+        if (portrait && inRect(portrait.getBoundingClientRect(), x, y, 10)) return Number(box.dataset.side)
+        const name = box.querySelector('.name')
+        if (name && inRect(name.getBoundingClientRect(), x, y, 4)) return Number(box.dataset.side)
+        const nums = box.querySelector('.numbers')
+        if (nums && inRect(nums.getBoundingClientRect(), x, y, 4)) return Number(box.dataset.side)
+      }
+    }
     for (const el of document.elementsFromPoint(x, y)) {
       const box = el.closest?.('.player[data-side]')
       if (box) return Number(box.dataset.side)
     }
     return null
+  }
+  function syncOverlaySize() {
+    if (!arrowOverlay || !arrowCtx) return null
+    const width = arrowOverlay.clientWidth
+    const height = arrowOverlay.clientHeight
+    if (!width || !height) return null
+    const scale = renderScale()
+    const targetW = Math.max(1, Math.round(width * scale))
+    const targetH = Math.max(1, Math.round(height * scale))
+    if (arrowOverlay.width !== targetW || arrowOverlay.height !== targetH) {
+      arrowOverlay.width = targetW
+      arrowOverlay.height = targetH
+    }
+    arrowCtx.setTransform(scale, 0, 0, scale, 0, 0)
+    return { width, height }
+  }
+  function drawPlayerArrows() {
+    if (!arrowOverlay || !arrowCtx) return
+    const hasArrows = playerArrows.length > 0 || Boolean(previewPlayerArrow)
+    if (!hasArrows) {
+      if (overlayHasContent) {
+        arrowCtx.setTransform(1, 0, 0, 1, 0, 0)
+        arrowCtx.clearRect(0, 0, arrowOverlay.width, arrowOverlay.height)
+        overlayHasContent = false
+      }
+      return
+    }
+    const size = syncOverlaySize()
+    if (!size) return
+    arrowCtx.clearRect(0, 0, size.width, size.height)
+    const overlayRect = arrowOverlay.getBoundingClientRect()
+    const canvasRect = canvas.getBoundingClientRect()
+    if (!canvasRect.width || !canvasRect.height) return
+    const px = clamp(size.height / 860, 0.68, 1.32)
+    const portraitCache = new Map()
+    const getPortrait = (side) => {
+      if (portraitCache.has(side)) return portraitCache.get(side)
+      const box = playersEl?.querySelector(`.player[data-side="${side}"]`)
+      const el = box?.querySelector('.portrait')
+      if (!box || !el) {
+        portraitCache.set(side, null)
+        return null
+      }
+      const r = el.getBoundingClientRect()
+      if (!r.width || !r.height) {
+        portraitCache.set(side, null)
+        return null
+      }
+      const info = {
+        cx: r.left - overlayRect.left + r.width * 0.5,
+        cy: r.top - overlayRect.top + r.height * 0.5,
+        r: Math.max(r.width, r.height) * 0.5,
+        rightEdge: box.classList.contains('right') || (seats[side]?.edge ?? -1) > 0,
+      }
+      portraitCache.set(side, info)
+      return info
+    }
+    const projectNode = (node) => {
+      if (!node) return null
+      arrowProj.copy(node.group.position)
+      arrowProj.y += 0.22
+      arrowProj.project(camera)
+      if (arrowProj.z > 1) return null
+      return {
+        x: canvasRect.left - overlayRect.left + (arrowProj.x * 0.5 + 0.5) * canvasRect.width,
+        y: canvasRect.top - overlayRect.top + (-arrowProj.y * 0.5 + 0.5) * canvasRect.height,
+      }
+    }
+    let drew = false
+    for (const a of playerArrows) {
+      const start = projectNode(cards.get(a.from))
+      const portrait = getPortrait(a.side)
+      if (!start || !portrait) continue
+      const curve = playerArrowCurve(start, portrait, { px })
+      if (!curve) continue
+      drawPlayerArrow(arrowCtx, curve, a.color, now, px)
+      drew = true
+    }
+    if (previewPlayerArrow) {
+      setArrowHoverPlayer(previewPlayerArrow.side, previewPlayerArrow.color)
+      const start = projectNode(previewPlayerArrow.node)
+      const portrait = getPortrait(previewPlayerArrow.side)
+      if (start && portrait) {
+        const curve = playerArrowCurve(start, portrait, { px })
+        if (curve) {
+          drawPlayerArrow(arrowCtx, curve, previewPlayerArrow.color, now, px)
+          drew = true
+        }
+      }
+    }
+    overlayHasContent = drew
   }
   const setHover = (node) => {
     if (hover === node) return
@@ -190,6 +341,7 @@ export async function tabletop(canvas, events) {
     camera.aspect = width / height
     renderer.setDrawingBufferSize(width, height, renderScale())
     camera.updateProjectionMatrix()
+    syncOverlaySize()
   }
   resize()
   new ResizeObserver(resize).observe(canvas)
@@ -200,27 +352,55 @@ export async function tabletop(canvas, events) {
     events.camera(name)
   }
   const unresolved = new Map()
-  function requestPicture(id, card, map) {
+  function schedulePictureRetry(id, card, map, attempt) {
+    const entry = unresolved.get(id)
+    if (!entry || entry.map !== map || maps.get(id) !== map || attempt >= 2) return
+    clearTimeout(entry.retryTimer)
+    entry.retryTimer = setTimeout(
+      () => {
+        const cur = unresolved.get(id)
+        if (!cur || cur.map !== map || maps.get(id) !== map) return
+        unresolved.delete(id)
+        requestPicture(id, card, map, attempt + 1)
+      },
+      16000 * (attempt + 1),
+    )
+  }
+  function requestPicture(id, card, map, attempt = 0) {
     if (unresolved.has(id)) return
-    unresolved.set(id, { card, map })
+    unresolved.set(id, { card, map, retryTimer: null })
     window.trice
       .picture(card.name, card.print || '')
       .then(async (url) => {
-        if (!url || maps.get(id) !== map) return
+        if (maps.get(id) !== map) {
+          const cur = unresolved.get(id)
+          if (cur) clearTimeout(cur.retryTimer)
+          unresolved.delete(id)
+          return
+        }
+        if (!url) {
+          schedulePictureRetry(id, card, map, attempt)
+          return
+        }
         const img = await image(url)
         if (maps.get(id) !== map) return
+        const cur = unresolved.get(id)
+        if (cur) clearTimeout(cur.retryTimer)
         map.dispose()
         map.image = img
         map.needsUpdate = true
         unresolved.delete(id)
         events.art?.(card, img)
       })
-      .catch(() => {})
+      .catch(() => {
+        schedulePictureRetry(id, card, map, attempt)
+      })
   }
   window.trice.onRefresh(() => {
-    for (const [id, { card, map }] of [...unresolved]) {
+    for (const [id, entry] of [...unresolved]) {
+      clearTimeout(entry.retryTimer)
       unresolved.delete(id)
-      if (maps.has(id)) requestPicture(id, card, map)
+      if (maps.has(id)) requestPicture(id, entry.card, entry.map)
     }
   })
   function getMap(card) {
@@ -662,7 +842,13 @@ export async function tabletop(canvas, events) {
       }
     }
     const paths = new Set()
+    const nextPlayerArrows = []
     for (const a of game.arrows) {
+      const playerTarget = typeof a.to === 'string' && a.to.startsWith('player') ? Number(a.to.slice(6)) : NaN
+      if (Number.isInteger(playerTarget) && playerTarget >= 0 && playerTarget < seats.length) {
+        if (targets.has(a.from)) nextPlayerArrows.push({ from: a.from, side: playerTarget, color: a.color })
+        continue
+      }
       const start = targets.get(a.from),
         end = targets.get(a.to)
       if (!start || !end || start.distanceTo(end) < 0.38) continue
@@ -670,6 +856,7 @@ export async function tabletop(canvas, events) {
       paths.add(key)
       if (!arcs.has(key)) arcs.set(key, targeting(scene, start, end, a.color))
     }
+    playerArrows = nextPlayerArrows
     for (const [key, obj] of arcs)
       if (!paths.has(key)) {
         discard(obj)
@@ -681,6 +868,8 @@ export async function tabletop(canvas, events) {
         if (!used.has(m)) {
           m.dispose()
           maps.delete(key)
+          const pending = unresolved.get(key)
+          if (pending) clearTimeout(pending.retryTimer)
           unresolved.delete(key)
         }
     }
@@ -735,22 +924,32 @@ export async function tabletop(canvas, events) {
       (drag.button === 2 || (drag.button === 0 && drag.shift))
     if (isArrowDrag) {
       canvas.style.cursor = 'crosshair'
+      const col = arrowColorFor(e)
+      const side = playerSideAt(e.clientX, e.clientY)
+      if (side != null && seats[side]) {
+        if (previewArc) {
+          discard(previewArc)
+          previewArc = null
+        }
+        previewPlayerArrow = { node: drag.node, side, color: col.hex }
+        setArrowHoverPlayer(side, col.hex)
+        return
+      }
+      previewPlayerArrow = null
+      setArrowHoverPlayer(null)
       const start = drag.node.group.position.clone()
       let endPos = null
       if (hit && hit !== drag.node) {
         endPos = hit.group.position.clone()
       } else {
-        const side = playerSideAt(e.clientX, e.clientY)
-        if (side != null && seats[side]) {
-          const s = seats[side]
-          endPos = new T.Vector3(s.x + s.edge * 6 * s.scale, 0.46, s.z)
-        } else {
-          endPos = ray.ray.intersectPlane(tablePlane, new T.Vector3())
-        }
+        endPos = ray.ray.intersectPlane(tablePlane, new T.Vector3())
       }
-      clearPreviewArc()
+      if (previewArc) {
+        discard(previewArc)
+        previewArc = null
+      }
       if (endPos && start.distanceTo(endPos) > 0.35) {
-        previewArc = targeting(scene, start, endPos, arrowColorFor(e).hex)
+        previewArc = targeting(scene, start, endPos, col.hex)
       }
       return
     }
@@ -799,11 +998,11 @@ export async function tabletop(canvas, events) {
         moved && events.editable() && node.card.zone !== 'deck' && (button === 2 || (button === 0 && shift))
       if (isArrowDrop) {
         const col = arrowColorFor(e)
-        if (end && end !== node) {
+        const side = playerSideAt(e.clientX, e.clientY)
+        if (side != null && seats[side]) {
+          events.arrow(node.card, { playerSide: side }, col)
+        } else if (end && end !== node) {
           events.arrow(node.card, { card: end.card }, col)
-        } else {
-          const side = playerSideAt(e.clientX, e.clientY)
-          if (side != null) events.arrow(node.card, { playerSide: side }, col)
         }
       } else if (point) {
         const under = pointer(e, node)?.card || null
@@ -937,6 +1136,7 @@ export async function tabletop(canvas, events) {
     if (previewArc) previewArc.userData.animate(now)
     updateRoom(now, dt)
     renderer.render(scene, camera)
+    drawPlayerArrows()
   }
   renderer.setAnimationLoop(frame)
   function focus(i) {

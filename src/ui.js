@@ -221,6 +221,33 @@ let step = 0,
     }
   })()
 const cardMetaCache = new Map()
+function prewarmCardNames(names) {
+  if (!window.trice?.isWeb || !window.trice?.cardMeta || !Array.isArray(names) || !names.length) return
+  const unique = []
+  const seen = new Set()
+  for (const raw of names) {
+    const n = String(raw || '').trim()
+    if (!n) continue
+    const low = n.toLowerCase()
+    if (seen.has(low)) continue
+    seen.add(low)
+    unique.push(n)
+    if (unique.length >= 250) break
+  }
+  if (unique.length) window.trice.cardMeta(unique).catch(() => {})
+}
+function prewarmDeckXml(xml) {
+  if (!window.trice?.isWeb || !xml || /<!DOCTYPE|<!ENTITY/i.test(xml)) return
+  try {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml')
+    const names = []
+    for (const c of doc.querySelectorAll('cockatrice_deck > zone > card')) {
+      const name = c.getAttribute('name')
+      if (name) names.push(name)
+    }
+    prewarmCardNames(names)
+  } catch {}
+}
 async function getCardMetaOne(name) {
   if (!name) return null
   if (cardMetaCache.has(name)) return cardMetaCache.get(name)
@@ -1126,9 +1153,11 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
   if (!edit()) return
   const toUid = targetCard ? targetCard.uid : targetSide != null ? 'player' + targetSide : null
   if (!toUid) return
+  const hex = color?.hex || '#eb4040'
   const i = game.arrows.findIndex((x) => x.from === a.uid && x.to === toUid)
-  if (i < 0) game.arrows.push({ from: a.uid, to: toUid, color: color?.hex || '#eb4040' })
-  else game.arrows.splice(i, 1)
+  if (i < 0) game.arrows.push({ from: a.uid, to: toUid, color: hex })
+  else if ((game.arrows[i].color || '').toLowerCase() === hex.toLowerCase()) game.arrows.splice(i, 1)
+  else game.arrows[i].color = hex
   render()
   sfx.play(i < 0 ? 'arrow' : 'arrowClear')
 }
@@ -1897,6 +1926,7 @@ el('importDeck').onclick = async () => {
     }
     deck = list
     sideboardDeck = sbList
+    prewarmCardNames([...list, ...sbList].map((c) => c.name))
     practice()
   } catch {
     el('connection').textContent = 'Could not read the main zone of this deck.'
@@ -1917,6 +1947,7 @@ el('loadGameDeck').onclick = async () => {
   const res = await lobby.selectDeck(game.gameId, xml)
   if (!res.ok) toast(res.error || 'Could not submit deck')
   else {
+    prewarmDeckXml(xml)
     toast('Deck submitted to server')
     render(true)
   }
@@ -2297,6 +2328,7 @@ async function start() {
       if (!mainList.length) return
       deck = mainList
       sideboardDeck = sbList
+      prewarmCardNames([...mainList, ...sbList].map((c) => c.name))
       practice()
     },
     onSubmitServerDeck: async (xml) => {
@@ -2306,6 +2338,7 @@ async function start() {
         toast(res.error || 'Could not submit deck')
         return false
       }
+      prewarmDeckXml(xml)
       toast('Deck submitted to server')
       render(true)
       return true

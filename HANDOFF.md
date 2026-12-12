@@ -11,6 +11,25 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Player-Targeted Arrow Overlay & Portrait Rim Alignment
+
+- **Root cause:** Player-targeted arrows (`to: 'player<side>'`) previously resolved to hardcoded 3D coordinates (`s.x + s.edge * 6 * s.scale, 0.46, s.z`), which landed on top of the battlefield/graveyard instead of pointing to the player's HUD portrait, and card raycasts won over `playerSideAt()` during arrow drag-and-drop.
+- **Fix (`src/arrows.js`, `src/table.js`, `src/index.html`, `src/style.css`, `app/feed.cjs`, `src/web/feed.js`, `src/ui.js`):**
+  - Added a HiDPI `#arrowOverlay` canvas above `#players` (sharing the exact `#world`/`#players` bounds) that projects each source card's live 3D position and arcs a glowing beam (matching `targeting()`'s multi-layer additive beam, radiance halos, and 7 traveling sparks) directly to the target `.portrait`'s outer gold ring across 2–8 players, drawer open/closed states, resizes, and all camera angles.
+  - Prioritized player portrait/name/counts hit-testing (`playerSideAt`) before 3D card raycasts during arrow drag preview and drop, added `.player.arrow-target` rim highlight feedback while hovering a player target, hardened `Feed` for `target_card_id === -1` player arrows, and matched Practice arrow color-replacement behavior to live games.
+- **Verified:** `npm test` (48/48 passing, including `playerArrowCurve` rim/tangent geometry and `Feed` player-arrow tests), `npm run build`, `npm run build:web`, `electron . --check-renderer` (`Table ready`), and Electron screenshots across 2p (drawer closed/open, Cinematic camera) and 4p right-side portrait targeting.
+
+### 2026-12-12 — Coalesced Scryfall Art Batching, 429/5xx Retries & Deck Pre-Warming
+
+- **Root cause:** Drawing many cards sequentially (clicking Deck / `Ctrl+D`) bypassed Scryfall batching and stranded cards on placeholders:
+  - In `src/web/art.js`, `flushNameBatch` drained `pendingNameLookups` every 40ms even while a `/cards/collection` request was already in flight, turning rapid draws into N single-card POSTs; HTTP 429/5xx responses were never retried and fell through into per-card `/cards/named` calls, then cached failures for 5 minutes (`failedAt`) with no retry in `src/table.js`.
+  - In `app/cache.cjs`, UUID-less cards missing from local XML had no `/cards/collection` batching at all, firing individual `/cards/named` requests across a shared 3-concurrent / 75ms queue with no 429 backoff or retry.
+- **Fix (`src/web/art.js`, `app/cache.cjs`, `src/table.js`, `src/ui.js`):**
+  - Added in-flight coalescing + debounce/max-wait (`100ms`/`300ms`) `/cards/collection` batching (up to 75 cards/call), split CDN/API queues (`6` concurrent CDN vs `1` concurrent / `110ms` API), `Retry-After`/exponential backoff retries on `429`/`408`/`5xx`/network errors, diacritic-tolerant name matching, and transient vs permanent failure TTLs (`15s` vs `5m`) across both Web and Electron desktop.
+  - Prevented `/cards/collection` transient failures from fanning out into per-card `/cards/named` calls, and deduplicated queued collection slices against already-resolved cache entries.
+  - Added web deck pre-warming (`prewarmCardNames` / `prewarmDeckXml` in `src/ui.js`) on Practice and server deck load to resolve all unique deck cards in 1–2 batched `/cards/collection` calls up front, plus gentle delayed retries for unresolved textures in `src/table.js`.
+- **Verified:** `npm test` (48/48 passing, including new sequential-draw coalescing, 429 retry, transient-cooldown, and desktop batching tests), `npm run build`, `npm run build:web`, and `electron . --check-renderer` (`Table ready`).
+
 ### 2026-12-12 — Playmat Centerline & Multi-Seat Board Alignment (2–8 Players)
 
 - **Root causes:**

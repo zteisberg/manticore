@@ -51,12 +51,16 @@ body:has(#hud:not([hidden]) #cardDrawer:not([hidden])) {
 }
 #world,
 .shade,
-#players {
+#players,
+#arrowOverlay {
   position: fixed;
   left: 0;
   top: var(--top);
   width: calc(100% - var(--drawer));
   height: calc(100% - var(--top) - var(--bottom));
+}
+#arrowOverlay {
+  pointer-events: none;
 }
 #world {
   cursor: grab;
@@ -351,6 +355,15 @@ small,
 .portrait:hover {
   outline-color: #fff;
   filter: brightness(1.12);
+}
+.player.arrow-target .portrait {
+  border-color: var(--arrow-color, #eb4040);
+  outline-color: var(--arrow-color, #eb4040);
+  box-shadow:
+    0 0 0 4px #06111b,
+    0 0 1.8rem color-mix(in srgb, var(--arrow-color, #eb4040) 78%, transparent),
+    inset 0 0 16px #000;
+  filter: brightness(1.14);
 }
 .life {
   position: absolute;

@@ -400,3 +400,82 @@ test('Cache.relatedCards parses XML related/reverse-related tokens, counts, atta
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('Feed resolves player-targeted arrows with omitted target_zone or target_card_id -1', () => {
+  const feed = new Feed()
+  feed.packet({
+    client: 'standalone',
+    key: 'standalone:99',
+    join: {
+      game_info: { game_id: 99, description: 'Arrow test', max_players: 2 },
+      player_id: 0,
+      spectator: false,
+    },
+  })
+  feed.packet({
+    client: 'standalone',
+    key: 'standalone:99',
+    event: {
+      game_id: 99,
+      event_list: [
+        {
+          '[Event_GameStateChanged.ext]': {
+            game_started: true,
+            active_player_id: 0,
+            active_phase: 5,
+            seconds_elapsed: 10,
+            player_list: [
+              {
+                properties: { player_id: 0, user_info: { name: 'OsmoDad' } },
+                zone_list: [
+                  {
+                    name: 'table',
+                    card_list: [{ id: 10, name: 'Salamander Warrior Token', x: 0, y: 1 }],
+                  },
+                ],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+              {
+                properties: { player_id: 1, user_info: { name: 'A4Osmosis' } },
+                zone_list: [{ name: 'table', card_list: [] }],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+            ],
+          },
+        },
+        {
+          player_id: 0,
+          '[Event_CreateArrow.ext]': {
+            arrow_info: {
+              id: 1,
+              start_player_id: 0,
+              start_zone: 'table',
+              start_card_id: 10,
+              target_player_id: 1,
+              arrow_color: { r: 235, g: 64, b: 64 },
+            },
+          },
+        },
+        {
+          player_id: 0,
+          '[Event_CreateArrow.ext]': {
+            arrow_info: {
+              id: 2,
+              start_player_id: 0,
+              start_zone: 'table',
+              start_card_id: 10,
+              target_player_id: 0,
+              target_zone: 'table',
+              target_card_id: -1,
+              arrow_color: { r: 64, g: 215, b: 105 },
+            },
+          },
+        },
+      ],
+    },
+  })
+  const view = feed.state().current
+  assert.equal(view.arrows.length, 2)
+  assert.equal(view.arrows[0].to, 'player1')
+  assert.equal(view.arrows[1].to, 'player0')
+})

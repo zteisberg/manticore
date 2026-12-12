@@ -5,17 +5,49 @@
 // - Uses same-origin blob: URLs so WebGL textures never hit CORS taint.
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const CDN_CONCURRENT = 8
+const CDN_CONCURRENT = 6
 const CDN_GAP_MS = 0
 const API_CONCURRENT = 1
-const API_GAP_MS = 100
-const BATCH_WINDOW_MS = 40
+const API_GAP_MS = 110
+const BATCH_WINDOW_MS = 100
+const BATCH_MAX_WAIT_MS = 300
+const MAX_RETRIES = 3
+const RETRY_BASE_MS = 1000
 const FAIL_TTL_MS = 5 * 60 * 1000
+const TRANSIENT_FAIL_TTL_MS = 15 * 1000
 const SEARCH_TTL_MS = 10 * 60 * 1000
 const META_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const ART_CACHE_NAME = '3dtrice-art-v1'
 const IDB_NAME = '3dtrice-meta-v1'
 const IDB_STORE = 'cards'
+
+function foldName(name) {
+  return String(name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u2018\u2019]/g, "'")
+    .trim()
+    .toLowerCase()
+}
+
+function isRetryableStatus(status) {
+  return (
+    status === 429 || status === 408 || status === 500 || status === 502 || status === 503 || status === 504
+  )
+}
+
+function parseRetryAfterMs(resp, fallbackMs) {
+  try {
+    const raw = resp?.headers?.get?.('retry-after')
+    if (raw) {
+      const secs = Number(raw)
+      if (Number.isFinite(secs) && secs >= 0) return Math.min(15000, Math.max(fallbackMs, secs * 1000))
+    }
+  } catch {}
+  return fallbackMs
+}
+
+const waitMs = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : Promise.resolve())
 
 const MAIN_TYPES = [
   'Land',
@@ -283,13 +315,15 @@ function createQueue(maxConcurrent, minGapMs) {
   let active = 0
   let lastStart = 0
   let pauseUntil = 0
+  let pumpTimer = null
 
   function pump() {
+    pumpTimer = null
     while (active < maxConcurrent && pending.length) {
       const now = Date.now()
       const wait = Math.max(0, Math.max(lastStart + minGapMs, pauseUntil) - now)
       if (wait > 0) {
-        setTimeout(pump, wait)
+        if (!pumpTimer) pumpTimer = setTimeout(pump, wait)
         return
       }
       const next = pending.shift()
@@ -319,7 +353,7 @@ function createQueue(maxConcurrent, minGapMs) {
       })
     },
     backoff(ms) {
-      pauseUntil = Math.max(pauseUntil, Date.now() + ms)
+      if (ms > 0) pauseUntil = Math.max(pauseUntil, Date.now() + ms)
     },
   }
 }
@@ -433,6 +467,13 @@ export function createWebArtResolver(options = {}) {
   const cdnGapMs = options.cdnGapMs ?? CDN_GAP_MS
   const apiGapMs = options.apiGapMs ?? options.minGapMs ?? API_GAP_MS
   const batchWindowMs = options.batchWindowMs ?? BATCH_WINDOW_MS
+  const batchMaxWaitMs =
+    options.batchMaxWaitMs ??
+    Math.max(batchWindowMs * 3, BATCH_MAX_WAIT_MS * (batchWindowMs / BATCH_WINDOW_MS))
+  const maxRetries = options.maxRetries ?? MAX_RETRIES
+  const retryBaseMs = options.retryBaseMs ?? RETRY_BASE_MS
+  const failTtlMs = options.failTtlMs ?? FAIL_TTL_MS
+  const transientFailTtlMs = options.transientFailTtlMs ?? TRANSIENT_FAIL_TTL_MS
   const artDisk = options.artCache !== undefined ? options.artCache : createBrowserArtCache()
   const metaDisk = options.metaStore !== undefined ? options.metaStore : createBrowserMetaStore()
 
@@ -503,164 +544,290 @@ export function createWebArtResolver(options = {}) {
   const cdnQueue = createQueue(CDN_CONCURRENT, cdnGapMs)
   const apiQueue = createQueue(API_CONCURRENT, apiGapMs)
 
-  // Micro-batcher for cards missing UUIDs: collects names over 40ms and resolves up to 75 per /cards/collection call.
+  // Coalescing micro-batcher for cards missing UUIDs (and single-card metadata lookups):
+  // accumulates names across a debounce window (up to batchMaxWaitMs) AND across any in-flight
+  // /cards/collection request so rapid sequential draws coalesce into far fewer API calls (up to 75/call).
   const pendingNameLookups = new Map() // lowName -> { name, resolvers: [] }
   let nameBatchTimer = null
+  let nameBatchFirstAt = 0
+  let nameBatchRunning = false
 
-  async function fetchCollectionChunk(chunk, kind) {
-    const entriesToPersist = []
-    await apiQueue.run(async (ctx) => {
-      const started = Date.now()
-      let status = 0
-      let ok = false
-      let returned = 0
-      try {
-        const resp = await fetcher('https://api.scryfall.com/cards/collection', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            identifiers: chunk.map((n) => ({ name: n.split(' // ')[0].trim() })),
-          }),
-        })
-        status = resp?.status ?? (resp?.ok ? 200 : 0)
-        if (status === 429) apiQueue.backoff(1000)
-        if (!resp || !resp.ok) return
-        const json = await resp.json()
-        ok = true
-        returned = (json.data || []).length
-        for (const card of json.data || []) {
-          const { meta, imageUrl } = mapScryfallCard(card)
-          const keys = new Set()
-          if (card.name) keys.add(card.name.toLowerCase())
-          if (Array.isArray(card.card_faces) && card.card_faces[0]?.name) {
-            keys.add(card.card_faces[0].name.toLowerCase())
-          }
-          for (const k of keys) {
-            metaCache.set(k, meta)
-            if (imageUrl) imageUrlCache.set(k, imageUrl)
-            entriesToPersist.push({ key: k, meta, imageUrl })
-          }
-          if (meta.transformFaces?.[1]?.name) {
-            const back = meta.transformFaces[1]
-            const backKey = back.name.toLowerCase()
-            backFaceNames.add(backKey)
-            metaCache.set(backKey, meta)
-            if (back.imageUrl) imageUrlCache.set(backKey, back.imageUrl)
-            entriesToPersist.push({ key: backKey, meta, imageUrl: back.imageUrl || imageUrl })
-          }
-        }
-      } finally {
-        record({
-          op: kind === 'api-collection-art' ? 'picture' : 'cardMeta',
-          kind,
-          host: 'api.scryfall.com',
-          count: chunk.length,
-          returned,
-          status,
-          ok,
-          queueWaitMs: ctx.queueWaitMs,
-          fetchMs: Math.max(0, Date.now() - started),
-          active: ctx.concurrency,
-        })
+  function storeCardData(card, entriesToPersist) {
+    const { meta, imageUrl } = mapScryfallCard(card)
+    const keys = new Set()
+    const addKey = (raw) => {
+      if (!raw) return
+      const low = String(raw).trim().toLowerCase()
+      const folded = foldName(raw)
+      if (low) keys.add(low)
+      if (folded) keys.add(folded)
+    }
+    addKey(card.name)
+    if (Array.isArray(card.card_faces) && card.card_faces[0]?.name) {
+      addKey(card.card_faces[0].name)
+    }
+    for (const k of keys) {
+      metaCache.set(k, meta)
+      if (imageUrl) imageUrlCache.set(k, imageUrl)
+      entriesToPersist.push({ key: k, meta, imageUrl })
+    }
+    if (meta.transformFaces?.[1]?.name) {
+      const back = meta.transformFaces[1]
+      const backLow = back.name.trim().toLowerCase()
+      const backFolded = foldName(back.name)
+      backFaceNames.add(backLow)
+      if (backFolded) backFaceNames.add(backFolded)
+      metaCache.set(backLow, meta)
+      if (backFolded) metaCache.set(backFolded, meta)
+      if (back.imageUrl) {
+        imageUrlCache.set(backLow, back.imageUrl)
+        if (backFolded) imageUrlCache.set(backFolded, back.imageUrl)
       }
-    })
-    if (entriesToPersist.length && metaDisk) {
-      metaDisk.putMany(entriesToPersist).catch(() => {})
+      entriesToPersist.push({ key: backLow, meta, imageUrl: back.imageUrl || imageUrl })
     }
   }
 
+  async function fetchCollectionChunk(chunk, kind) {
+    const entriesToPersist = []
+    let succeeded = false
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const outcome = await apiQueue.run(async (ctx) => {
+        const remaining =
+          kind === 'api-collection-art'
+            ? chunk.filter((n) => {
+                const front = n.split(' // ')[0].trim()
+                return !imageUrlCache.has(front.toLowerCase()) && !imageUrlCache.has(foldName(front))
+              })
+            : kind === 'api-collection-meta'
+              ? chunk.filter((n) => {
+                  const front = n.split(' // ')[0].trim()
+                  return !metaCache.has(front.toLowerCase()) && !metaCache.has(foldName(front))
+                })
+              : chunk
+        if (!remaining.length) return { ok: true, retry: false, retryDelayMs: 0 }
+        const started = Date.now()
+        let status = 0
+        let ok = false
+        let returned = 0
+        let retryDelayMs = 0
+        try {
+          const resp = await fetcher('https://api.scryfall.com/cards/collection', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              identifiers: remaining.map((n) => ({ name: n.split(' // ')[0].trim() })),
+            }),
+          })
+          status = resp?.status ?? (resp?.ok ? 200 : 0)
+          if (status === 429) {
+            retryDelayMs = parseRetryAfterMs(resp, retryBaseMs * Math.pow(2, attempt))
+            apiQueue.backoff(retryDelayMs)
+          } else if (isRetryableStatus(status)) {
+            retryDelayMs = retryBaseMs * Math.pow(2, attempt)
+          }
+          if (!resp || !resp.ok) return { ok: false, retry: isRetryableStatus(status), retryDelayMs }
+          const json = await resp.json()
+          ok = true
+          returned = (json.data || []).length
+          for (const card of json.data || []) storeCardData(card, entriesToPersist)
+          return { ok: true, retry: false, retryDelayMs: 0 }
+        } catch {
+          retryDelayMs = retryBaseMs * Math.pow(2, attempt)
+          return { ok: false, retry: true, retryDelayMs }
+        } finally {
+          record({
+            op: kind === 'api-collection-art' ? 'picture' : 'cardMeta',
+            kind,
+            host: 'api.scryfall.com',
+            count: remaining.length,
+            returned,
+            status,
+            ok,
+            attempt,
+            queueWaitMs: ctx.queueWaitMs,
+            fetchMs: Math.max(0, Date.now() - started),
+            active: ctx.concurrency,
+          })
+        }
+      })
+      if (outcome?.ok) {
+        succeeded = true
+        break
+      }
+      if (!outcome?.retry || attempt >= maxRetries) break
+      if (outcome.retryDelayMs > 0) await waitMs(outcome.retryDelayMs)
+    }
+    if (entriesToPersist.length && metaDisk) {
+      metaDisk.putMany(entriesToPersist).catch(() => {})
+    }
+    return { ok: succeeded }
+  }
+
+  function scheduleNameBatch() {
+    if (nameBatchRunning || !pendingNameLookups.size) return
+    if (pendingNameLookups.size >= 75) {
+      clearTimeout(nameBatchTimer)
+      nameBatchTimer = null
+      nameBatchFirstAt = 0
+      flushNameBatch()
+      return
+    }
+    const now = Date.now()
+    if (!nameBatchFirstAt) nameBatchFirstAt = now
+    const remaining = Math.max(0, batchMaxWaitMs - (now - nameBatchFirstAt))
+    const delay = Math.min(batchWindowMs, remaining)
+    clearTimeout(nameBatchTimer)
+    nameBatchTimer = setTimeout(() => {
+      nameBatchTimer = null
+      nameBatchFirstAt = 0
+      flushNameBatch()
+    }, delay)
+  }
+
   function flushNameBatch() {
-    nameBatchTimer = null
+    if (nameBatchRunning) return
     if (!pendingNameLookups.size) return
-    const items = [...pendingNameLookups.entries()]
-    pendingNameLookups.clear()
+    nameBatchRunning = true
+    clearTimeout(nameBatchTimer)
+    nameBatchTimer = null
+    nameBatchFirstAt = 0
 
     ;(async () => {
-      const keys = items.map(([low]) => low)
-      if (metaDisk) {
-        const diskHits = await metaDisk.getMany(keys)
-        for (const [k, row] of diskHits.entries()) {
-          if (row.meta) metaCache.set(k, row.meta)
-          if (row.imageUrl) imageUrlCache.set(k, row.imageUrl)
-        }
-      }
+      try {
+        // Take up to 75 queued entries for this pass; any new draws arriving during IDB/network
+        // remain in pendingNameLookups and coalesce into the next scheduled batch.
+        const all = [...pendingNameLookups.entries()]
+        const items = all.slice(0, 75)
+        for (const [low] of items) pendingNameLookups.delete(low)
 
-      const unresolved = []
-      for (const [low, entry] of items) {
-        if (imageUrlCache.has(low)) {
-          record({ op: 'picture', kind: 'idb-hit', host: 'local', name: entry.name, ok: true, fetchMs: 0 })
-          for (const res of entry.resolvers) res(imageUrlCache.get(low))
-        } else {
-          unresolved.push([low, entry])
+        const keys = [...new Set(items.flatMap(([low, e]) => [low, foldName(e.name)].filter(Boolean)))]
+        if (metaDisk && keys.length) {
+          const diskHits = await metaDisk.getMany(keys)
+          for (const [k, row] of diskHits.entries()) {
+            if (row.meta) metaCache.set(k, row.meta)
+            if (row.imageUrl) imageUrlCache.set(k, row.imageUrl)
+          }
         }
-      }
 
-      for (let i = 0; i < unresolved.length; i += 75) {
-        const slice = unresolved.slice(i, i + 75)
-        await fetchCollectionChunk(
-          slice.map(([, e]) => e.name),
-          'api-collection-art',
-        )
-        for (const [low, entry] of slice) {
-          const hit = imageUrlCache.get(low) || null
-          for (const res of entry.resolvers) res(hit)
+        const unresolved = []
+        for (const [low, entry] of items) {
+          const folded = foldName(entry.name)
+          const hit = imageUrlCache.get(low) || imageUrlCache.get(folded)
+          const metaHit = metaCache.get(low) || metaCache.get(folded)
+          if (hit && (!entry.needMeta || metaHit)) {
+            record({ op: 'picture', kind: 'idb-hit', host: 'local', name: entry.name, ok: true, fetchMs: 0 })
+            for (const res of entry.resolvers) res({ url: hit, lookupOk: true })
+          } else {
+            unresolved.push([low, entry])
+          }
         }
+
+        if (unresolved.length) {
+          // If more cards arrived while checking IndexedDB, top up this slice to 75 before calling Scryfall.
+          while (unresolved.length < 75 && pendingNameLookups.size) {
+            const nextEntry = pendingNameLookups.entries().next().value
+            if (!nextEntry) break
+            const [low, entry] = nextEntry
+            pendingNameLookups.delete(low)
+            const folded = foldName(entry.name)
+            const hit = imageUrlCache.get(low) || imageUrlCache.get(folded)
+            const metaHit = metaCache.get(low) || metaCache.get(folded)
+            if (hit && (!entry.needMeta || metaHit)) {
+              for (const res of entry.resolvers) res({ url: hit, lookupOk: true })
+            } else {
+              unresolved.push([low, entry])
+            }
+          }
+
+          const { ok: lookupOk } = await fetchCollectionChunk(
+            unresolved.map(([, e]) => e.name),
+            'api-collection-art',
+          )
+          for (const [low, entry] of unresolved) {
+            const folded = foldName(entry.name)
+            const hit = imageUrlCache.get(low) || imageUrlCache.get(folded) || null
+            for (const res of entry.resolvers) res({ url: hit, lookupOk })
+          }
+        }
+      } finally {
+        nameBatchRunning = false
+        if (pendingNameLookups.size) scheduleNameBatch()
       }
     })()
   }
 
-  function resolveNameImageUrl(cleanName) {
+  function resolveNameImageUrl(cleanName, needMeta = false) {
     const low = cleanName.toLowerCase()
-    if (imageUrlCache.has(low)) return Promise.resolve(imageUrlCache.get(low))
+    const folded = foldName(cleanName)
+    const cached = imageUrlCache.get(low) || imageUrlCache.get(folded)
+    const cachedMeta = metaCache.get(low) || metaCache.get(folded)
+    if (cached && (!needMeta || cachedMeta)) return Promise.resolve({ url: cached, lookupOk: true })
     return new Promise((resolve) => {
       let entry = pendingNameLookups.get(low)
       if (!entry) {
-        entry = { name: cleanName, resolvers: [] }
+        entry = { name: cleanName, needMeta, resolvers: [] }
         pendingNameLookups.set(low, entry)
+      } else if (needMeta) {
+        entry.needMeta = true
       }
       entry.resolvers.push(resolve)
-      if (pendingNameLookups.size >= 75) {
-        clearTimeout(nameBatchTimer)
-        flushNameBatch()
-      } else if (!nameBatchTimer) {
-        nameBatchTimer = setTimeout(flushNameBatch, batchWindowMs)
-      }
+      scheduleNameBatch()
     })
   }
 
   async function fetchBlobUrl(url, queue, meta) {
-    return queue.run(async (ctx) => {
-      const started = Date.now()
-      let status = 0
-      let bytes = 0
-      let ok = false
-      try {
-        const resp = await fetcher(url)
-        status = resp?.status ?? (resp?.ok ? 200 : 0)
-        if (status === 429 && queue === apiQueue) apiQueue.backoff(1000)
-        if (!resp || !resp.ok) return null
-        const blob = await resp.blob()
-        bytes = blob?.size || 0
-        if (!blob || !bytes) return null
-        ok = true
-        if (artDisk) artDisk.put(meta.cacheKey, blob).catch(() => {})
-        return createObjectURL(blob)
-      } finally {
-        record({
-          op: 'picture',
-          kind: meta.kind,
-          host: meta.host,
-          name: meta.name,
-          hasPrint: meta.hasPrint,
-          status,
-          ok,
-          bytes,
-          queueWaitMs: ctx.queueWaitMs,
-          fetchMs: Math.max(0, Date.now() - started),
-          active: ctx.concurrency,
-        })
-      }
-    })
+    let lastTransient = false
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const outcome = await queue.run(async (ctx) => {
+        const started = Date.now()
+        let status = 0
+        let bytes = 0
+        let ok = false
+        let retryDelayMs = 0
+        try {
+          const resp = await fetcher(url)
+          status = resp?.status ?? (resp?.ok ? 200 : 0)
+          if (status === 429) {
+            retryDelayMs = parseRetryAfterMs(resp, retryBaseMs * Math.pow(2, attempt))
+            queue.backoff(retryDelayMs)
+          } else if (isRetryableStatus(status)) {
+            retryDelayMs = retryBaseMs * Math.pow(2, attempt)
+          }
+          if (!resp || !resp.ok) {
+            return { url: null, retry: isRetryableStatus(status), retryDelayMs }
+          }
+          const blob = await resp.blob()
+          bytes = blob?.size || 0
+          if (!blob || !bytes) return { url: null, retry: false, retryDelayMs: 0 }
+          ok = true
+          if (artDisk) artDisk.put(meta.cacheKey, blob).catch(() => {})
+          return { url: createObjectURL(blob), retry: false, retryDelayMs: 0 }
+        } catch {
+          retryDelayMs = retryBaseMs * Math.pow(2, attempt)
+          return { url: null, retry: true, retryDelayMs }
+        } finally {
+          record({
+            op: 'picture',
+            kind: meta.kind,
+            host: meta.host,
+            name: meta.name,
+            hasPrint: meta.hasPrint,
+            status,
+            ok,
+            attempt,
+            bytes,
+            queueWaitMs: ctx.queueWaitMs,
+            fetchMs: Math.max(0, Date.now() - started),
+            active: ctx.concurrency,
+          })
+        }
+      })
+      if (outcome?.url) return { url: outcome.url, transient: false }
+      lastTransient = Boolean(outcome?.retry)
+      if (!lastTransient || attempt >= maxRetries) break
+      if (outcome.retryDelayMs > 0) await waitMs(outcome.retryDelayMs)
+    }
+    return { url: null, transient: lastTransient }
   }
 
   async function resolveArt(key, name, print) {
@@ -679,7 +846,7 @@ export function createWebArtResolver(options = {}) {
           queueWaitMs: 0,
           fetchMs: Math.max(0, Date.now() - started),
         })
-        return createObjectURL(cachedBlob)
+        return { url: createObjectURL(cachedBlob), transient: false }
       }
     }
 
@@ -689,58 +856,60 @@ export function createWebArtResolver(options = {}) {
       .toLowerCase()
     const hasPrint = UUID_RE.test(cleanPrint)
     if (hasPrint) {
-      const side = backFaceNames.has(
-        String(name || '')
-          .trim()
-          .toLowerCase(),
-      )
-        ? 'back'
-        : 'front'
+      const lowName = String(name || '')
+        .trim()
+        .toLowerCase()
+      const side = backFaceNames.has(lowName) || backFaceNames.has(foldName(name)) ? 'back' : 'front'
       const cdn = `https://cards.scryfall.io/normal/${side}/${cleanPrint[0]}/${cleanPrint[1]}/${cleanPrint}.jpg`
-      const url = await fetchBlobUrl(cdn, cdnQueue, {
+      const res = await fetchBlobUrl(cdn, cdnQueue, {
         cacheKey: key,
         kind: 'cdn-uuid',
         host: 'cards.scryfall.io',
         name,
         hasPrint: true,
       })
-      if (url) return url
+      if (res.url) return res
+      // If the CDN failed transiently (429/5xx/network) after retries, don't hammer the API endpoint too.
+      if (res.transient) return res
     }
 
     const cleanName = String(name || '')
       .split(' // ')[0]
       .trim()
-    if (!cleanName) return null
+    if (!cleanName) return { url: null, transient: false }
 
     // 3. Curated staple token UUID -> static CDN directly.
     const staple = stapleByName.get(cleanName.toLowerCase())
     if (staple && UUID_RE.test(staple.providerId)) {
       const id = staple.providerId
       const cdn = `https://cards.scryfall.io/normal/front/${id[0]}/${id[1]}/${id}.jpg`
-      const url = await fetchBlobUrl(cdn, cdnQueue, {
+      const res = await fetchBlobUrl(cdn, cdnQueue, {
         cacheKey: key,
         kind: 'cdn-staple',
         host: 'cards.scryfall.io',
         name: cleanName,
         hasPrint: false,
       })
-      if (url) return url
+      if (res.url || res.transient) return res
     }
 
-    // 4. Micro-batched /cards/collection lookup (up to 75 names per call) -> static CDN fetch.
-    const resolvedCdn = await resolveNameImageUrl(cleanName)
+    // 4. Coalescing micro-batched /cards/collection lookup (up to 75 names per call) -> static CDN fetch.
+    const { url: resolvedCdn, lookupOk } = await resolveNameImageUrl(cleanName)
     if (resolvedCdn) {
-      const url = await fetchBlobUrl(resolvedCdn, cdnQueue, {
+      const res = await fetchBlobUrl(resolvedCdn, cdnQueue, {
         cacheKey: key,
         kind: 'cdn-resolved',
         host: 'cards.scryfall.io',
         name: cleanName,
         hasPrint: false,
       })
-      if (url) return url
+      if (res.url || res.transient) return res
     }
 
-    // 5. Final fallback for unusual names/tokens not matched by /cards/collection.
+    // If /cards/collection failed due to 429/5xx/network error, do NOT fan out into N /cards/named calls.
+    if (!lookupOk) return { url: null, transient: true }
+
+    // 5. Final fallback only for unusual names/tokens genuinely not matched by /cards/collection.
     const namedUrl = `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(cleanName)}&format=image&version=normal`
     return fetchBlobUrl(namedUrl, apiQueue, {
       cacheKey: key,
@@ -759,7 +928,7 @@ export function createWebArtResolver(options = {}) {
       return Promise.resolve(artCache.get(key))
     }
     const failed = failedAt.get(key)
-    if (failed && Date.now() - failed < FAIL_TTL_MS) {
+    if (failed && Date.now() < failed) {
       record({
         op: 'picture',
         kind: 'fail-cache-hit',
@@ -776,10 +945,15 @@ export function createWebArtResolver(options = {}) {
       return inFlight.get(key)
     }
 
-    const promise = resolveArt(key, name, print).then((url) => {
+    const promise = resolveArt(key, name, print).then((res) => {
       inFlight.delete(key)
-      if (url) artCache.set(key, url)
-      else failedAt.set(key, Date.now())
+      const url = res?.url || null
+      if (url) {
+        artCache.set(key, url)
+        failedAt.delete(key)
+      } else {
+        failedAt.set(key, Date.now() + (res?.transient ? transientFailTtlMs : failTtlMs))
+      }
       return url
     })
     inFlight.set(key, promise)
@@ -795,8 +969,13 @@ export function createWebArtResolver(options = {}) {
       const name = String(raw || '').trim()
       if (!name) continue
       const low = name.toLowerCase()
-      const frontLow = name.split(' // ')[0].trim().toLowerCase()
-      const hit = metaCache.get(low) || metaCache.get(frontLow)
+      const front = name.split(' // ')[0].trim()
+      const frontLow = front.toLowerCase()
+      const hit =
+        metaCache.get(low) ||
+        metaCache.get(frontLow) ||
+        metaCache.get(foldName(name)) ||
+        metaCache.get(foldName(front))
       if (hit) {
         out[name] = hit
         memHits++
@@ -854,18 +1033,26 @@ export function createWebArtResolver(options = {}) {
       })
     }
 
-    for (let i = 0; i < missing.length; i += 75) {
-      const chunk = missing.slice(i, i + 75)
-      try {
-        await fetchCollectionChunk(chunk, 'api-collection-meta')
-      } catch {}
+    if (missing.length > 0 && missing.length < 16) {
+      await Promise.all(missing.map((n) => resolveNameImageUrl(n.split(' // ')[0].trim(), true)))
+    } else {
+      for (let i = 0; i < missing.length; i += 75) {
+        const chunk = missing.slice(i, i + 75)
+        try {
+          await fetchCollectionChunk(chunk, 'api-collection-meta')
+        } catch {}
+      }
     }
 
     for (const raw of Array.isArray(names) ? names : []) {
       const name = String(raw || '').trim()
       if (!name || out[name]) continue
+      const front = name.split(' // ')[0].trim()
       const hit =
-        metaCache.get(name.toLowerCase()) || metaCache.get(name.split(' // ')[0].trim().toLowerCase())
+        metaCache.get(name.toLowerCase()) ||
+        metaCache.get(front.toLowerCase()) ||
+        metaCache.get(foldName(name)) ||
+        metaCache.get(foldName(front))
       if (hit) out[name] = hit
     }
     return out

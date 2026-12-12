@@ -816,3 +816,70 @@ test('cache merges XML/customsets, resolves token aliases, searches tokens, and 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('cache batches UUID-less cards via /cards/collection and retries 429 on API and CDN', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), '3dtrice-batch-'))
+  const artDir = path.join(root, 'art-cache')
+  const sampleJpeg = Buffer.from([255, 216, 255, 224, 0, 16, 74, 70, 73, 70])
+  let collectionCalls = 0
+  let namedCalls = 0
+  let cdnCalls = 0
+
+  const cache = new Cache(root, path.join(root, 'cache'), null, {
+    artDir,
+    allowDownload: true,
+    apiGapMs: 0,
+    cdnGapMs: 0,
+    batchWindowMs: 10,
+    retryBaseMs: 2,
+    maxRetries: 2,
+    fetcher: async (url, init) => {
+      if (url === 'https://api.scryfall.com/cards/collection') {
+        collectionCalls++
+        if (collectionCalls === 1) return { ok: false, status: 429 }
+        const names = JSON.parse(init.body).identifiers.map((x) => x.name)
+        assert.equal(names.length, 3)
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: names.map((name, i) => ({
+              id: `aaaaaaaa-0000-0000-0000-00000000000${i + 1}`,
+              name,
+              image_uris: { normal: `https://cards.scryfall.io/normal/front/a/a/${i + 1}.jpg` },
+            })),
+          }),
+        }
+      }
+      if (url.startsWith('https://api.scryfall.com/cards/named')) {
+        namedCalls++
+        return { ok: false, status: 429 }
+      }
+      if (url.startsWith('https://cards.scryfall.io/')) {
+        cdnCalls++
+        if (cdnCalls === 1) return { ok: false, status: 429 }
+        return { ok: true, status: 200, arrayBuffer: async () => sampleJpeg }
+      }
+      return { ok: false, status: 404 }
+    },
+  })
+
+  try {
+    const results = await Promise.all([
+      cache.pictureAsync('Vineglimmer Snarl', ''),
+      cache.pictureAsync('Rampant Growth', ''),
+      cache.pictureAsync('Cultivate', ''),
+    ])
+    assert.equal(
+      results.every((r) => typeof r === 'string' && r.startsWith('data:image/jpeg;base64,')),
+      true,
+    )
+    // 1 initial 429 + 1 successful batched retry for all 3 cards
+    assert.equal(collectionCalls, 2)
+    assert.equal(namedCalls, 0)
+    // 1 initial CDN 429 + 3 successful CDN downloads
+    assert.equal(cdnCalls, 4)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
