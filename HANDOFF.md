@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Prevent phone double-tap zoom across UI
+
+- Applied `touch-action: manipulation` globally (`*` and `::backdrop`) in `src/style.css` so double-tapping any menu, HUD control, life/mana counter, phase button, dialog, or backdrop on phones no longer triggers browser double-tap-to-zoom while keeping scrolling and accessibility pinch-zoom intact.
+- Preserved direct `touch-action: none` handling on `#world` and `#boardGrid` (including `#boardGrid *`), removed redundant per-control `touch-action: manipulation` rules, and added regression coverage in `test/table-input.test.js`.
+- Verified `34c08ef` merged with `2a88438` on `0.5.1`. All 107 tests, desktop and web builds, and Electron `Table ready` passed. No physical phone test or new Windows package.
+
 ### 2026-12-13 — Include viewed player in compact player summary
 
 - Kept all seats (including the currently viewed seat) inside the upper-right `.seat-summary` whenever the camera crops the table (`src/ui.js`, `src/style.css`, `src/layout.js`, `README.md`, `test/board.test.js`), removing the full-size left-side portrait in cropped views and highlighting the currently viewed row with a 2 px gold inset border (`.viewed`, combined with the active-turn `--tint` accent stripe when both apply) while preserving scroll position and row width across seat switches.

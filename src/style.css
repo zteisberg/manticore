@@ -31,8 +31,12 @@
 * {
   box-sizing: border-box;
   user-select: none;
+  touch-action: manipulation;
   scrollbar-width: thin;
   scrollbar-color: #836b48 transparent;
+}
+::backdrop {
+  touch-action: manipulation;
 }
 [hidden] {
   display: none !important;
@@ -900,7 +904,6 @@ footer svg {
     display: inline-flex;
     height: 44px;
     border: 1px solid var(--edge);
-    touch-action: manipulation;
   }
   #touchSelect[aria-pressed='true'] {
     background: var(--brass);
@@ -2562,6 +2565,9 @@ button.action {
   margin-top: 1.2rem;
   touch-action: none;
   -webkit-touch-callout: none;
+}
+#boardGrid * {
+  touch-action: none;
 }
 #boardGrid button {
   flex-direction: column;
@@ -4551,7 +4557,6 @@ details[open] > .de-group-head:before {
   .web #brewBody .brew-flow :is(button, input[type='number']) {
     min-width: 44px;
     min-height: 44px;
-    touch-action: manipulation;
   }
   .web #deList .de-mini,
   .web #deSearchResults .de-mini {
@@ -4645,7 +4650,6 @@ details[open] > .de-group-head:before {
   .web #hud :is(header, footer) button {
     min-width: 44px;
     min-height: 44px;
-    touch-action: manipulation;
   }
   .web footer {
     padding-bottom: env(safe-area-inset-bottom);
