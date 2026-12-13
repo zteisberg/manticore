@@ -305,6 +305,13 @@
           </button>
         </div>
       </footer>
+      <div role="status" aria-atomic="true">
+        <div id="turnNotice" hidden>
+          <div id="noticeSeal" aria-hidden="true"></div>
+          <small></small>
+          <strong><bdi></bdi><span>’s turn</span></strong>
+        </div>
+      </div>
     </div>
     <div id="toast"></div>
     <dialog id="library" class="panel">
@@ -727,7 +734,7 @@
           <label class="setting-row">
             <span class="setting-copy">
               <strong>Turn &amp; chat alerts</strong>
-              <span>Turn transitions, combat phases, table chat, and player join or leave.</span>
+              <span>Turns, phases, combat, table chat, and player join or leave.</span>
             </span>
             <input type="checkbox" id="optSoundAlerts" class="toggle-switch" />
           </label>

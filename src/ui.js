@@ -47,6 +47,15 @@ import {
   RefreshCw,
   Plus,
   ArrowUpDown,
+  Crown,
+  Sunrise,
+  Sun,
+  SunMoon,
+  Moon,
+  Swords,
+  Shield,
+  Sparkles,
+  Sunset,
 } from 'lucide'
 import { version } from '../package.json'
 import { tabletop } from './table.js'
@@ -63,12 +72,29 @@ import { startPractice, rotatePractice, castCommander } from './practice.js'
 import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
+import { createTurnNotice, tableTransition } from './turn-notice.js'
 import { loadHandSortSettings, saveHandSortSettings, sortHandCards, applyHandSort } from './hand-sort.js'
 import { installTooltips } from './tooltips.js'
 const sfx = createSfx()
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
+const phaseIcons = [
+  RotateCcw,
+  Sunrise,
+  GalleryHorizontalEnd,
+  Sun,
+  Swords,
+  Swords,
+  Shield,
+  Sparkles,
+  Sunset,
+  SunMoon,
+  Moon,
+]
 const icon = (id, shape) => el(id).replaceChildren(createElement(shape))
+const turnNotice = createTurnNotice(el('turnNotice'), (turn, phase) =>
+  icon('noticeSeal', turn ? Crown : phaseIcons[phase]),
+)
 for (const [id, shape] of Object.entries({
   zones: BookOpen,
   prev: StepBack,
@@ -681,6 +707,7 @@ function toast(message) {
   timer = setTimeout(() => el('toast').classList.remove('visible'), 1900)
 }
 function updateMenu() {
+  if (inMenu) turnNotice.clear()
   const s = lobby?.state()
   const connected = !!s?.connected
   const busy = ['connecting', 'identifying', 'authenticating', 'registering', 'activating'].includes(
@@ -1047,7 +1074,9 @@ function advance(by) {
   step = (step + by + beats.length) % beats.length
   game = showcase(step)
   render()
-  sfx.play(game.phase === 5 ? 'combat' : prev.active !== game.active ? 'turn' : 'play')
+  const change = tableTransition(prev, game)
+  if (change) turnNotice.show(game, change)
+  sfx.play(change?.cue ?? 'play')
   toast(beats[step])
 }
 function edit() {
@@ -1826,6 +1855,7 @@ el('prev').onclick = () => {
 }
 el('reset').onclick = () => {
   pause()
+  turnNotice.clear()
   clearPreview()
   resetHandManualOrder()
   step = 0
@@ -2247,7 +2277,12 @@ function follow(data, reset = false) {
       if (el('gameChatDialog').open) refreshGameChat()
     }
   }
-  if (!reset && last.key === game.key) sfx.playMatchDiff(last, game, fresh)
+  if (!reset && last.key === game.key) {
+    sfx.playMatchDiff(last, game, fresh)
+    const change = tableTransition(last, game)
+    if (!inMenu && change) turnNotice.show(game, change)
+    else if (!game.started || game.active < 0 || game.phase < 0) turnNotice.clear()
+  } else turnNotice.clear()
   render(reset || last.key !== game.key)
 }
 function watch(data) {
@@ -2277,6 +2312,7 @@ function demo() {
 function practice() {
   if (!deck) return
   pause()
+  turnNotice.clear()
   clearPreview()
   live = false
   inMenu = false
@@ -2304,11 +2340,14 @@ el('practiceSeat').onclick = () => {
   if (!deck || deck.length < 2) return
   clearPreview()
   resetHandManualOrder()
+  const prev = { ...game }
   rotatePractice(game)
   stock = game.players[0].stock
   table.reset()
   render(true)
-  toast(game.players[0].name)
+  const change = tableTransition(prev, game)
+  turnNotice.show(game, change)
+  sfx.play(change.cue)
 }
 el('practiceEdit').onclick = () => {
   deckEditor.open(practiceFromFile ? deck[0] : null)

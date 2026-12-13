@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Phase and turn announcements
+
+- Added a gold-trimmed tabletop notice with phase icons and a crown for the active player's turn. Rapid changes replace the animation and chime immediately. Demo and Practice seat rotation use the same notices. Added original phase and turn chimes and retained the existing personal turn alert and audio preferences.
+- Verified `612e964` merged with `7814702` on 0.5.1. All 89 tests, both builds and Electron `Table ready` passed. Checked Demo and simulated live updates in Electron, including rapid changes, long names, preview drawer sizing and menu dismissal. No public match or new Windows package.
+
 ### 2026-12-12 — Styled tooltip system and UI-wide button tooltip sweep
 
 - Added an Astrolabe-styled top-layer tooltip controller (`src/tooltips.js`, `src/style.css`) wired into `src/ui.js` that replaces slow native OS `title` popups with responsive hover and `:focus-visible` tooltips (warm sibling handoff, viewport clamping, disabled-button detection, modal `<dialog>` top-layer reparenting, live `title` mutation syncing, ancestor native-title suppression, and touch pointer suppression).
@@ -312,6 +317,8 @@
 
 ## 1. Current State Summary
 
+The [turn notice](src/turn-notice.js) and [match sounds](src/sfx.js) share turn and phase detection. A combined change prioritizes the player's name and shows the phase above it. The notice respects reduced motion and leaves the table clickable.
+
 The [landscape iPad controls](README.md#landscape-ipad) use touch capability even when a trackpad is attached. F toggles fullscreen or fit mode when the browser cannot enter fullscreen. One finger pans empty space unless Select is on. Mouse and trackpad drags still box-select. A half-second hold opens the tabletop menu. Two fingers take over camera control until both lift.
 
 Commander is the only supported deck format. See [the deck guide](README.md#build-a-commander-deck). The [library](src/deck-library.js) uses profile-local IndexedDB. Cockatrice files and server submissions keep the main and side zones for playable cards and commanders. Card tags and Considering stay in local storage and text exports. Use Ctrl+F3 to move reserved commanders to the shared command zone in live play.
@@ -386,7 +393,7 @@ Prioritize Commander playtesting with real partner decks, long names and 2–8 s
 
 For the next independent task, fetch `origin/master` before editing and reuse the worktree assigned to that task.
 
-During the next live playtest, check first-tap playback and volume on mobile and confirm music pauses when joining a live table.
+During the next live playtest, check first-tap playback and volume on mobile, confirm music pauses when joining a live table, and check the timing of turn and phase notices when passing quickly.
 
 **UI playtest** — Check a live multiplayer table with the preview open, including readable seat labels, phase changes, and card selection after moving between displays. Reopen the menu and resume the live game on the second display. Try the editor with a large deck containing several printings of one card.
 

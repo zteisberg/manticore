@@ -1,0 +1,72 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createTurnNotice, tableTransition } from '../src/turn-notice.js'
+import { rotatePractice, startPractice } from '../src/practice.js'
+
+const players = [
+  { id: 12, name: 'Rin' },
+  { id: 7, name: 'Veyr' },
+]
+const game = { key: 'a', started: true, players, active: 1, turn: 4, phase: 10 }
+
+test('turn notices ignore snapshots, seat renumbering, pregame and table switches', () => {
+  assert.equal(tableTransition(null, game), null)
+  assert.equal(tableTransition(game, { ...game }), null)
+  assert.equal(tableTransition(game, { ...game, active: 0, players: [players[1]] }), null)
+  assert.equal(tableTransition(game, { ...game, active: 0, started: false }), null)
+  assert.equal(tableTransition(game, { ...game, active: 0, key: 'b' }), null)
+  assert.deepEqual(tableTransition(game, { ...game, turn: 5 }), { turn: true, cue: 'turn' })
+  assert.deepEqual(tableTransition({ ...game, started: false }, game), { turn: true, cue: 'gameStart' })
+})
+
+test('Practice rotation announces a new turn even when the seat index stays zero', () => {
+  const decks = players.map(({ name }) => ({ name, main: [], side: [] }))
+  const practice = startPractice(decks, () => 'card')
+  const prev = { ...practice }
+  rotatePractice(practice)
+  assert.equal(practice.players[practice.active].name, 'Veyr')
+  assert.deepEqual(tableTransition(prev, practice), { turn: true, cue: 'turn' })
+})
+
+test('a simultaneous turn and phase change shows the player, then rapid phases take over immediately', (t) => {
+  let reduced = false
+  globalThis.window = { matchMedia: () => ({ matches: reduced }) }
+  t.after(() => delete globalThis.window)
+  const nodes = { small: {}, bdi: {}, span: {} }
+  const animations = []
+  const element = {
+    querySelector: (key) => nodes[key],
+    animate(frames) {
+      const animation = {
+        frames,
+        cancel() {
+          this.cancelled = true
+        },
+      }
+      animations.push(animation)
+      return animation
+    },
+  }
+  const notice = createTurnNotice(element, () => {})
+  const untap = { ...game, active: 0, phase: 0, turn: 5 }
+  const change = tableTransition(game, untap)
+  assert.deepEqual(change, { turn: true, cue: 'myTurn' })
+  notice.show(untap, change)
+  assert.equal(nodes.small.textContent, 'Turn 05 · Untap')
+  assert.equal(nodes.bdi.textContent, 'Rin')
+  assert.equal(nodes.span.hidden, false)
+  const draw = { ...untap, phase: 2 }
+  notice.show(draw, tableTransition(untap, draw))
+  assert.equal(animations[0].cancelled, true)
+  assert.equal(animations[1].frames[0].opacity, 1)
+  assert.equal(nodes.small.textContent, 'Turn 05 · Rin')
+  assert.equal(nodes.bdi.textContent, 'Draw')
+  assert.equal(nodes.span.hidden, true)
+  animations[0].onfinish()
+  assert.equal(element.hidden, false)
+  reduced = true
+  notice.show(game, tableTransition(draw, game))
+  assert.ok(animations[2].frames.every((frame) => !frame.transform && frame.opacity === 1))
+  animations[2].onfinish()
+  assert.equal(element.hidden, true)
+})

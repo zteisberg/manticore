@@ -1,6 +1,7 @@
 // Sample-based tabletop foley & match alert engine for Manticore.
-// Plays curated CC0 recorded clips from `sfx/*.mp3` via pooled HTMLAudioElement
+// Plays bundled clips from `sfx/*.mp3` via pooled HTMLAudioElement
 // instances so it works identically on Electron `file://` and static web builds.
+import { tableTransition } from './turn-notice.js'
 
 export const AUDIO_STORAGE_KEY = 'manticore:audio'
 
@@ -74,7 +75,7 @@ export const CUE_BANK = Object.freeze({
   leave: { files: ['sfx/leave.mp3'], gain: 0.68, pitch: 0 },
 })
 
-const PRELOAD_CUES = ['play', 'draw', 'tap', 'untap', 'phase', 'myTurn', 'shuffle', 'dice']
+const PRELOAD_CUES = ['play', 'draw', 'tap', 'untap', 'phase', 'turn', 'myTurn', 'combat', 'shuffle', 'dice']
 
 const COOLDOWN_MS = {
   draw: 45,
@@ -167,14 +168,8 @@ export function deriveMatchCues(prev, next, freshLog = []) {
   const isMeName = (who) => Boolean(myName && who === myName)
 
   // 1. Match start / turn / phase state transitions (authoritative for all modes)
-  if (!prev.started && next.started) {
-    push('gameStart')
-  } else if (prev.active !== next.active && next.active >= 0) {
-    if (next.active === 0 && !next.spectating) push('myTurn')
-    else push('turn')
-  } else if (prev.phase !== next.phase && next.phase >= 0) {
-    push(next.phase === 5 ? 'combat' : 'phase')
-  }
+  const change = tableTransition(prev, next)
+  if (change) push(change.cue)
 
   // 2. Arrows diff (not recorded in game.log)
   const prevArrows = prev.arrows || []
@@ -358,6 +353,7 @@ export function createSfx({
 } = {}) {
   let settings = loadAudioSettings(storage)
   let preloaded = false
+  let transitionVoice
   const pools = new Map()
   const lastFileIndex = new Map()
   const lastPlayed = new Map()
@@ -394,8 +390,11 @@ export function createSfx({
 
   function fireOne(name, spec, gainScale = 1, pitchBias = 1) {
     const src = pickFile(name, spec.files)
+    const transition = ['phase', 'combat', 'turn', 'myTurn', 'gameStart'].includes(name)
+    if (transition) transitionVoice?.pause()
     const voice = getVoice(src)
     if (!voice) return
+    if (transition) transitionVoice = voice
     const vol = Math.min(1, Math.max(0, settings.volume * (spec.gain ?? 0.85) * gainScale))
     voice.volume = vol
     const rate = Math.min(1.35, Math.max(0.7, jitter(pitchBias, spec.pitch ?? 0)))
