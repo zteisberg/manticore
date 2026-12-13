@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import * as T from 'three'
 import { playmats, loadPlaymat } from '../src/playmats.js'
 import { sceneSetting } from '../src/setting.js'
+import { playmatGeometry } from '../src/playmat-geometry.js'
 
 test('playmat settings whitelist bundled art and fall back to Astrolabe without storage', () => {
   assert.equal(new Set(playmats.map((mat) => mat.id)).size, playmats.length)
@@ -98,4 +99,69 @@ test('stale or failed image decodes cannot replace the current playmat', async (
   globalThis.Image.prototype.decode = () => Promise.reject(new Error('missing asset'))
   await assert.rejects(room.select(playmats[1]), /missing asset/)
   assert.equal(surface.material.map, felt)
+})
+
+test('playmat shoulders stay outside the playing plane and meet the side wall without folds', () => {
+  for (const theme of playmats) {
+    const { face, wall, depth } = playmatGeometry(theme)
+    const p = face.attributes.position
+    const triangles = face.index.array
+    for (let i = 0; i < p.count; i++) {
+      if (Math.abs(p.getX(i)) <= 9.65 && Math.abs(p.getY(i)) <= 6.5) assert.equal(p.getZ(i), 0)
+    }
+    for (let i = 0; i < triangles.length; i += 3) {
+      const a = triangles[i],
+        b = triangles[i + 1],
+        c = triangles[i + 2]
+      const cross =
+        (p.getX(b) - p.getX(a)) * (p.getY(c) - p.getY(a)) - (p.getY(b) - p.getY(a)) * (p.getX(c) - p.getX(a))
+      assert.ok(cross > 0, theme.name)
+    }
+    wall.computeBoundingBox()
+    assert.ok(Math.abs(wall.boundingBox.min.z + depth) < 1e-5)
+    // The center fan has one triangle per perimeter segment.
+    const segments = triangles.filter((i) => i === 0).length
+    assert.ok(segments > 0)
+    assert.deepEqual(p.array.slice(-3 * segments), wall.attributes.position.array.slice(0, 3 * segments))
+  }
+})
+
+test('3D scenery leaves the battlefield and outer columns clear at each camera angle', async (t) => {
+  const { room, mat } = setup(t)
+  // Project vertices back onto the card plane from the closest default
+  // camera positions. Reserve the lower left corner for custom layouts.
+  const cameras = [
+    [0.48, 0],
+    [0.023, 0],
+    [0.83, -0.21],
+  ].map(([pitch, yaw]) =>
+    new T.Vector3().setFromSphericalCoords(27.6, pitch, yaw).add(new T.Vector3(0, 0, 0.32)),
+  )
+  const p = new T.Vector3()
+  for (const theme of playmats.filter((m) => m.image)) {
+    await room.select(theme)
+    const props = mat.children.find((obj) => obj.isGroup)
+    for (const clear of [false, true]) {
+      room.align(-0.55, clear)
+      for (let step = 0; step < 4; step++) {
+        room.update(1.25)
+        mat.updateMatrixWorld()
+        props.traverse((obj) => {
+          if (!obj.isMesh) return
+          const vertices = obj.geometry.attributes.position
+          for (let i = 0; i < vertices.count; i++) {
+            p.fromBufferAttribute(vertices, i).applyMatrix4(obj.matrixWorld)
+            for (const camera of cameras) {
+              const f = p.y / (camera.y - p.y)
+              const z = p.z + (p.z - camera.z) * f
+              if (z < -6.15 || z > 5.25) continue
+              const x = p.x + (p.x - camera.x) * f
+              const left = !clear && z > 2.28 ? -7.4 : -9.65
+              if (x > left && x < 9.65) assert.fail(`${theme.name} overlaps a card slot at ${x}, ${z}`)
+            }
+          }
+        })
+      }
+    }
+  }
 })

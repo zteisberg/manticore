@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Sculpted playmats and 3D scenery
+
+- Replaced the rectangular plane with rounded shoulders and layered side walls. The illustrated themes add modeled terrain around the level playing area, batched into one static mesh per scene. Felt keeps a shallow binding and no scenery.
+- Verified `000df78` on `a7ea9c3` with 114 tests, both builds and Electron `Table ready`. Checked the edge seams, animated mesh clearance in three camera angles and Demo renders. No new Windows package.
+
 ### 2026-12-13 — Playmat picker
 
 - Added five animated Three.js scenes and four static felt colors to Settings on desktop and web. Astrolabe remains the default. The picker loads full-size art on demand and preserves the current table and camera.
@@ -364,7 +369,7 @@
 
 ## 1. Current State Summary
 
-[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The grid and seat layout remain independent. Reduced motion freezes decorative animation. [ART.md](ART.md#playmats) records the original texture prompts.
+[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The grid and seat layout remain independent. Reduced motion freezes decorative animation. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [ART.md](ART.md#playmats) records the original texture prompts.
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 

@@ -40,7 +40,7 @@ Cockatrice diagnostics apply to that launched client until it exits, even if you
 
 Open **Settings** from the main menu or table and pick a playmat. The choice takes effect immediately for your view and is saved in the current browser or desktop profile. Astrolabe is the original candlelit table.
 
-Choose Ghostlight for haunted ruins, Corsair’s Chart for a pirate voyage, Summer Mill for a sunny orchard, Caldera for lava pools or Frostfall for glacial ice. The scenery pauses when your system requests reduced motion. For a simpler table, choose Slate, Navy, Pine or Wine felt. The playmat grid and board layout work with every option.
+Choose Ghostlight for haunted ruins, Corsair’s Chart for a pirate voyage, Summer Mill for a sunny orchard, Caldera for lava pools or Frostfall for glacial ice. Press **C** to cycle to Cinematic for a closer look at the raised scenery and sculpted edges. The scenery pauses when your system requests reduced motion. For a simpler table, choose Slate, Navy, Pine or Wine felt. The playmat grid and board layout work with every option.
 
 ### Board layout
 

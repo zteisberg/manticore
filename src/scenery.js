@@ -124,7 +124,7 @@ function ghostlight(root, tick) {
   const core = solid(0x55ffce)
   core.emissive.setHex(0x1c976a)
   for (const side of [-1, 1]) {
-    const shrine = group(root, side * 10.66, 0, -side * 2.45)
+    const shrine = group(root, side * 10.96, 0, -side * 2.45)
     cylinder(shrine, stone, 0.79, 0.91, 0.2, 0.1, 8)
     cylinder(shrine, trim, 0.74, 0.79, 0.07, 0.23, 8)
     cylinder(shrine, stone, 0.49, 0.67, 0.35, 0.43, 8)
@@ -187,7 +187,8 @@ function voyage(root, tick) {
   const sail = solid(0xffedc5),
     red = solid(0xd62d32)
   sail.side = red.side = T.DoubleSide
-  const vessel = group(root, -8.82, 0.18, 5.72)
+  const mooring = group(root, -8.82, 0, 5.72)
+  const vessel = group(mooring, 0, 0.18, 0)
   vessel.scale.setScalar(0.8)
   const ship = group(vessel, 0, 0, 0)
   cylinder(ship, wood, 0.53, 0.34, 0.35, 0, 10).scale.z = 2.25
@@ -236,7 +237,7 @@ function voyage(root, tick) {
       foam.opacity = 0.8 - wave * 0.55
     })
   }
-  const compass = group(root, 10.57, 0, -2.13)
+  const compass = group(root, 10.81, 0, -2.13)
   cylinder(compass, brass, 1.03, 1.08, 0.17, 0.09, 48)
   cylinder(compass, ink, 0.91, 0.91, 0.05, 0.19, 48)
   for (let i = 0; i < 24; i++) {
@@ -257,7 +258,7 @@ function voyage(root, tick) {
   }
   cylinder(compass, brass, 0.1, 0.12, 0.16, 0.32)
   tick.push((t) => {
-    vessel.position.x = -8.82 + 0.32 * sin(t * 0.34)
+    vessel.position.x = 0.32 * sin(t * 0.34)
     vessel.rotation.y = -1.96 + 0.12 * cos(t * 0.34)
     ship.rotation.z = 0.085 * sin(t * 1.7)
     ship.rotation.x = 0.06 * cos(t * 1.35)
@@ -265,7 +266,9 @@ function voyage(root, tick) {
     needle.rotation.y = 0.41 + 0.43 * sin(t * 0.72) + 0.09 * cos(t * 2.2)
   })
   return (clearCorner) => {
-    vessel.position.z = clearCorner ? 6.64 : 5.72
+    // Keep the sails out of a custom left column even in Cinematic view.
+    if (clearCorner) mooring.position.set(-10.36, 0, 6.65)
+    else mooring.position.set(-8.82, 0, 5.72)
   }
 }
 
@@ -302,7 +305,7 @@ function orchard(root, tick) {
   tick.push((t) => (blades.rotation.z = 0.6 - t * 0.55))
   // Two lobes on each wing pivot together around the butterfly's body.
   for (let i = 0; i < 6; i++) {
-    const x = (i % 2 ? -1 : 1) * (10.5 + 0.32 * cos(i))
+    const x = (i % 2 ? -1 : 1) * (10.86 + 0.32 * cos(i))
     const z = i % 2 ? 1.65 * (i - 3) : -4.3 + i * 0.82
     const butterfly = group(root, x, 0, z)
     const color = luminous([0xffbb3a, 0xfff3d8, 0xff9482][i % 3])
@@ -327,7 +330,7 @@ function caldera(root, tick) {
   const magma = luminous(0xff6814),
     sparks = luminous(0xffea88)
   for (const side of [-1, 1]) {
-    const vent = group(root, side * 10.94, 0, side * 2.46)
+    const vent = group(root, side * 11.16, 0, side * 2.46)
     vent.scale.setScalar(side === 1 ? 0.83 : 0.96)
     // Uneven overlapping basalt columns form the rim around each lava pool.
     for (let i = 0; i < 13; i++) {
