@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Playmat grid contrast
+
+- Brightened the optional grid and gave the row guides, zone frames and labels a dark edge for contrast across all ten mats. The overlay still uses one cached texture. The default and off state are unchanged.
+- Verified `b928a5b` on `9dc2387` with 115 tests, both builds and Electron `Table ready`. Checked all ten environments, 2/4/8 seats, the grid toggle and phone-sized web layouts.
+
 ### 2026-12-13 — Detailed playmat models
 
 - Rebuilt key scenery across all six animated mats with textured geometry, bump detail, cutout foliage and local reflection lighting. Fixed pieces share batches by material. The illustrated card surfaces and plain felt choices are unchanged.
@@ -374,7 +379,7 @@
 
 ## 1. Current State Summary
 
-[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The grid and seat layout remain independent. Reduced motion freezes decorative animation. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
+[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. Reduced motion freezes decorative animation. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 

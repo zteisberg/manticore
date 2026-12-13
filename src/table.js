@@ -632,8 +632,28 @@ export async function tabletop(canvas, events) {
     const wz = (z) => (z + WORLD_H / 2) * S
     const multi = total > 2
 
-    const gold = (a) => `rgba(232, 199, 137, ${a})`
+    const gold = (a) => `rgba(249, 218, 156, ${a})`
     const zoneNames = { deck: 'LIBRARY', grave: 'GRAVEYARD', rfg: 'EXILE', stack: 'COMMAND' }
+
+    // Keep a fine dark edge under the gold on bright artwork. Bake both
+    // strokes into the cached grid so switching mats costs no extra draws.
+    function strokeGuide() {
+      ctx.save()
+      ctx.strokeStyle = 'rgba(10, 15, 23, 0.44)'
+      ctx.lineWidth += 3
+      ctx.stroke()
+      ctx.restore()
+      ctx.stroke()
+    }
+    function caption(text, x, y, maxWidth) {
+      ctx.save()
+      ctx.strokeStyle = 'rgba(10, 15, 23, 0.75)'
+      ctx.lineWidth = 3
+      ctx.lineJoin = 'round'
+      ctx.strokeText(text, x, y, maxWidth)
+      ctx.fillText(text, x, y, maxWidth)
+      ctx.restore()
+    }
 
     for (let side = 0; side < total; side++) {
       const seat = seatAt(side, total)
@@ -648,16 +668,16 @@ export async function tabletop(canvas, events) {
 
       // Outer battlefield frame + subtle translucent wash
       ctx.fillStyle = front ? 'rgba(232, 199, 137, 0.032)' : 'rgba(232, 199, 137, 0.018)'
-      ctx.strokeStyle = front ? gold(0.28) : gold(0.18)
-      ctx.lineWidth = Math.max(1.5, 2.2 * s)
+      ctx.strokeStyle = front ? gold(0.58) : gold(0.45)
+      ctx.lineWidth = Math.max(2.4, 3 * s)
       ctx.beginPath()
       ctx.roundRect(bx, by, bw, bh, rad)
       ctx.fill()
-      ctx.stroke()
+      strokeGuide()
 
       // Stylized corner filigree brackets
-      ctx.strokeStyle = front ? gold(0.58) : gold(0.36)
-      ctx.lineWidth = Math.max(2, 3.2 * s)
+      ctx.strokeStyle = front ? gold(0.78) : gold(0.6)
+      ctx.lineWidth = Math.max(3.2, 4.2 * s)
       drawCornerBrackets(ctx, bx, by, bw, bh, Math.max(18, 42 * s), rad)
 
       // Horizontal dividers separating the 3 battlefield rows (Front / Mid / Lands)
@@ -666,18 +686,18 @@ export async function tabletop(canvas, events) {
         const py = wz(rz)
         const inset = Math.max(10, 18 * s)
         ctx.save()
-        ctx.strokeStyle = front ? gold(0.25) : gold(0.15)
-        ctx.lineWidth = Math.max(1.2, 1.8 * s)
-        ctx.setLineDash([Math.max(8, 14 * s), Math.max(6, 10 * s)])
+        ctx.strokeStyle = front ? gold(0.57) : gold(0.45)
+        ctx.lineWidth = Math.max(2.5, 2.8 * s)
+        ctx.setLineDash([Math.max(11, 16 * s), Math.max(7, 10 * s)])
         ctx.beginPath()
         ctx.moveTo(bx + inset, py)
         ctx.lineTo(bx + bw - inset, py)
-        ctx.stroke()
+        strokeGuide()
         ctx.restore()
 
         // Column tick marks & center diamond ornament
-        ctx.strokeStyle = front ? gold(0.3) : gold(0.18)
-        ctx.lineWidth = Math.max(1.2, 1.6 * s)
+        ctx.strokeStyle = front ? gold(0.56) : gold(0.4)
+        ctx.lineWidth = Math.max(2, 2.5 * s)
         const cols = 5
         for (let c = 1; c < cols; c++) {
           const tx = bx + (bw * c) / cols
@@ -685,9 +705,9 @@ export async function tabletop(canvas, events) {
           ctx.beginPath()
           ctx.moveTo(tx, py - tick)
           ctx.lineTo(tx, py + tick)
-          ctx.stroke()
+          strokeGuide()
         }
-        ctx.fillStyle = front ? gold(0.5) : gold(0.28)
+        ctx.fillStyle = front ? gold(0.74) : gold(0.55)
         drawDiamond(ctx, wx(cx), py, Math.max(3.5, 6 * s))
       }
 
@@ -698,12 +718,12 @@ export async function tabletop(canvas, events) {
           [cz, 'PERMANENTS'],
           [cz + sign * 1.85 * s, 'LANDS'],
         ]
-        ctx.fillStyle = front ? gold(0.32) : gold(0.18)
-        ctx.font = `600 ${Math.round(Math.max(11, 16 * s))}px Cinzel, serif`
+        ctx.fillStyle = front ? gold(0.72) : gold(0.55)
+        ctx.font = `700 ${Math.round(Math.max(15, 19 * s))}px Cinzel, serif`
         ctx.textAlign = 'right'
         ctx.textBaseline = 'middle'
         for (const [lz, text] of labels) {
-          ctx.fillText(text, bx + bw - Math.max(14, 24 * s), wz(lz))
+          caption(text, bx + bw - Math.max(14, 24 * s), wz(lz))
         }
       }
 
@@ -723,31 +743,31 @@ export async function tabletop(canvas, events) {
           : front
             ? 'rgba(130, 214, 198, 0.032)'
             : 'rgba(232, 199, 137, 0.018)'
-        ctx.strokeStyle = isCommand ? 'rgba(255, 218, 138, 0.5)' : front ? gold(0.34) : gold(0.2)
-        ctx.lineWidth = Math.max(1.4, (isCommand ? 2.4 : 1.8) * s)
+        ctx.strokeStyle = isCommand ? 'rgba(255, 218, 138, 0.72)' : front ? gold(0.6) : gold(0.46)
+        ctx.lineWidth = Math.max(2.4, (isCommand ? 3.4 : 2.9) * s)
         ctx.beginPath()
         ctx.roundRect(zx, zy, zw, zh, zRad)
         ctx.fill()
-        ctx.stroke()
+        strokeGuide()
 
         if (isCommand) {
           const pad = Math.max(5, 8 * s)
-          ctx.strokeStyle = 'rgba(255, 218, 138, 0.26)'
-          ctx.lineWidth = Math.max(1, 1.3 * s)
+          ctx.strokeStyle = 'rgba(255, 218, 138, 0.44)'
+          ctx.lineWidth = Math.max(1.3, 1.7 * s)
           ctx.beginPath()
           ctx.roundRect(zx + pad, zy + pad, zw - pad * 2, zh - pad * 2, Math.max(4, zRad - 4))
           ctx.stroke()
         }
 
-        ctx.strokeStyle = isCommand ? 'rgba(255, 224, 152, 0.78)' : front ? gold(0.58) : gold(0.32)
-        ctx.lineWidth = Math.max(1.8, 2.8 * s)
+        ctx.strokeStyle = isCommand ? 'rgba(255, 224, 152, 0.88)' : front ? gold(0.75) : gold(0.56)
+        ctx.lineWidth = Math.max(2.8, 3.8 * s)
         drawCornerBrackets(ctx, zx, zy, zw, zh, Math.max(14, 28 * s), zRad)
 
-        ctx.fillStyle = isCommand ? 'rgba(255, 224, 152, 0.64)' : front ? gold(0.46) : gold(0.26)
-        ctx.font = `600 ${Math.round(Math.max(10, 15 * s))}px Cinzel, serif`
+        ctx.fillStyle = isCommand ? 'rgba(255, 224, 152, 0.9)' : front ? gold(0.82) : gold(0.68)
+        ctx.font = `700 ${Math.round(Math.max(14, 19 * s))}px Cinzel, serif`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
-        ctx.fillText(zoneNames[spot.zone] || spot.zone.toUpperCase(), wx(spot.x), wz(spot.z))
+        caption(zoneNames[spot.zone] || spot.zone.toUpperCase(), wx(spot.x), wz(spot.z), zw * 0.87)
       }
     }
 
@@ -756,17 +776,17 @@ export async function tabletop(canvas, events) {
       const midY = wz(boardCenterZ(total))
       const grad = ctx.createLinearGradient(wx(-7.8), midY, wx(7.8), midY)
       grad.addColorStop(0, gold(0))
-      grad.addColorStop(0.2, gold(0.28))
-      grad.addColorStop(0.5, gold(0.44))
-      grad.addColorStop(0.8, gold(0.28))
+      grad.addColorStop(0.2, gold(0.48))
+      grad.addColorStop(0.5, gold(0.68))
+      grad.addColorStop(0.8, gold(0.48))
       grad.addColorStop(1, gold(0))
       ctx.strokeStyle = grad
-      ctx.lineWidth = 2
+      ctx.lineWidth = 3
       ctx.beginPath()
       ctx.moveTo(wx(-7.8), midY)
       ctx.lineTo(wx(7.8), midY)
       ctx.stroke()
-      ctx.fillStyle = gold(0.55)
+      ctx.fillStyle = gold(0.76)
       drawDiamond(ctx, wx(0), midY, 8)
     }
 
@@ -775,26 +795,26 @@ export async function tabletop(canvas, events) {
     const hy = wz(hz)
     const hGrad = ctx.createLinearGradient(wx(-6.6), hy, wx(6.6), hy)
     hGrad.addColorStop(0, 'rgba(103, 229, 202, 0)')
-    hGrad.addColorStop(0.18, 'rgba(103, 229, 202, 0.32)')
-    hGrad.addColorStop(0.5, 'rgba(232, 199, 137, 0.45)')
-    hGrad.addColorStop(0.82, 'rgba(103, 229, 202, 0.32)')
+    hGrad.addColorStop(0.18, 'rgba(103, 229, 202, 0.62)')
+    hGrad.addColorStop(0.5, gold(0.72))
+    hGrad.addColorStop(0.82, 'rgba(103, 229, 202, 0.62)')
     hGrad.addColorStop(1, 'rgba(103, 229, 202, 0)')
     ctx.save()
     ctx.strokeStyle = hGrad
-    ctx.lineWidth = 2
+    ctx.lineWidth = 3
     ctx.setLineDash([14, 10])
     ctx.beginPath()
     ctx.moveTo(wx(-6.6), hy)
     ctx.lineTo(wx(6.6), hy)
     ctx.stroke()
     ctx.restore()
-    ctx.fillStyle = gold(0.55)
+    ctx.fillStyle = gold(0.76)
     drawDiamond(ctx, wx(0), hy, 6.5)
-    ctx.fillStyle = 'rgba(232, 199, 137, 0.38)'
-    ctx.font = '600 15px Cinzel, serif'
+    ctx.fillStyle = gold(0.72)
+    ctx.font = '700 18px Cinzel, serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'top'
-    ctx.fillText('HAND ZONE', wx(0), hy + 12)
+    caption('HAND ZONE', wx(0), hy + 12)
 
     const tex = texture(ctx)
     if (!playmatMesh) {
