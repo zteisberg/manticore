@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Focus,
   Maximize,
+  Minimize,
   Video,
   Volume2,
   VolumeX,
@@ -1569,7 +1570,31 @@ el('help').onclick = () => {
   pause()
   el('guide').showModal()
 }
-el('full').onclick = () => window.trice.fullscreen()
+if (window.trice.isWeb) {
+  const root = document.documentElement
+  root.classList.add('web')
+  function syncFullscreen() {
+    const fit = root.classList.contains('fit')
+    const active = !!(document.fullscreenElement || document.webkitFullscreenElement || fit)
+    root.classList.toggle('expanded', active)
+    const label = fit ? 'Exit fit mode' : active ? 'Exit fullscreen' : 'Fullscreen'
+    el('full').title = label + ' (F)'
+    el('full').setAttribute('aria-pressed', String(active))
+    icon('full', active ? Minimize : Maximize)
+    icon('menuFull', active ? Minimize : Maximize)
+    el('menuFull').append(label)
+  }
+  document.addEventListener('fullscreenchange', syncFullscreen)
+  document.addEventListener('webkitfullscreenchange', syncFullscreen)
+  syncFullscreen()
+  el('full').onclick = async () => {
+    const mode = await window.trice.fullscreen()
+    if (mode === 'error') return toast('Use the browser controls to exit fullscreen')
+    root.classList.toggle('fit', mode === 'fit')
+    syncFullscreen()
+    if (mode === 'fit') toast('Fullscreen unavailable · F exits fit mode')
+  }
+} else el('full').onclick = () => window.trice.fullscreen()
 const hasActiveWebMatch = () => {
   if (!window.trice?.isWeb) return false
   const s = lobby?.state?.()
@@ -1586,19 +1611,25 @@ window.addEventListener(
   (e) => {
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
     if (e.key?.toLowerCase() !== 'r') return
-    if (inMenu || !activeSession) return
+    if (inMenu || !activeSession || editingText(e) || document.querySelector('dialog[open]')) return
     e.preventDefault()
-    if (!document.querySelector('dialog[open]') && !e.target?.matches?.('input, textarea')) {
-      clearArrows()
-    }
+    clearArrows()
   },
   { capture: true },
 )
+function editingText(e) {
+  return e.isComposing || e.target.isContentEditable || e.target.matches?.('input, textarea, select')
+}
 window.onkeydown = (e) => {
-  if (document.querySelector('dialog[open]') || e.metaKey) return
-  if (e.target.matches?.('input, textarea')) return
-  if (e.target.tagName === 'SELECT' && e.key.startsWith('Arrow')) return
+  if (e.defaultPrevented || document.querySelector('dialog[open]') || editingText(e)) return
   const key = e.key.toLowerCase()
+  // Opt into specific Command chords. Leave Safari's tabs, location bar, reload,
+  // bookmarks, search, print, save and system shortcuts alone.
+  if (
+    e.metaKey &&
+    (e.ctrlKey || e.altKey || e.shiftKey || !['u', 'f3', 'enter', 'delete', 'backspace'].includes(key))
+  )
+    return
   const selectedOwn = canPlay() ? (table?.selected?.() || []).filter((c) => c.ownerId === game.meId) : []
   const ownHover = canPlay() && hoveredCard && hoveredCard.ownerId === game.meId ? hoveredCard : null
   const ownTargets = selectedOwn.length ? selectedOwn : ownHover ? [ownHover] : []
@@ -1642,7 +1673,7 @@ window.onkeydown = (e) => {
     return
   }
 
-  if (e.ctrlKey) {
+  if (e.ctrlKey || e.metaKey) {
     if (key === 'f' && !e.shiftKey) {
       e.preventDefault()
       el('full').click()
@@ -2324,7 +2355,7 @@ el('optSoundAlwaysMyTurn').onchange = () => {
   sfx.setSettings({ alwaysMyTurn: el('optSoundAlwaysMyTurn').checked })
 }
 el('menuFeedback').onclick = el('feedbackBtn').onclick = openFeedback
-el('menuFull').onclick = () => window.trice.fullscreen()
+el('menuFull').onclick = () => el('full').click()
 el('privacy').onclick = () => {
   privateHand = !privateHand
   if (privateHand && previewCard?.zone === 'hand') clearPreview()
@@ -2378,6 +2409,7 @@ async function start() {
     canPlay,
     runGameCmd,
     getTable: () => table,
+    draw,
     tap,
     move,
     browse,

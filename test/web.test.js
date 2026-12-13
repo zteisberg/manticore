@@ -505,6 +505,31 @@ test('web art resolver batches UUID-less cards via /cards/collection and reuses 
   assert.equal(art2.stats().byKind['idb-hit'], 1)
 })
 
+test('web fullscreen handles WebKit, denied requests and an unavailable API', async (t) => {
+  const bridge = createWebBridge()
+  const root = { classList: new Set() }
+  root.classList.contains = root.classList.has
+  globalThis.document = { documentElement: root }
+  t.after(() => delete globalThis.document)
+  assert.equal(await bridge.fullscreen(), 'fit')
+  root.webkitRequestFullscreen = function () {
+    document.webkitFullscreenElement = this
+  }
+  document.webkitExitFullscreen = function () {
+    this.webkitFullscreenElement = null
+  }
+  assert.equal(await bridge.fullscreen(), 'fullscreen')
+  assert.equal(document.webkitFullscreenElement, root)
+  assert.equal(await bridge.fullscreen(), 'window')
+  assert.equal(document.webkitFullscreenElement, null)
+  root.requestFullscreen = async () => {
+    throw new Error('denied')
+  }
+  assert.equal(await bridge.fullscreen(), 'fit')
+  root.classList.add('fit')
+  assert.equal(await bridge.fullscreen(), 'window')
+})
+
 test('createWebBridge marks isWeb=true, disables secret storage, and persists profiles without passwords', async () => {
   const mem = new Map()
   const storage = {

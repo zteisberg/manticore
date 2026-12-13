@@ -454,6 +454,8 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     del.textContent = '×'
     del.title = 'Remove all copies'
     del.onclick = () => adjustCard(zoneKey, entry, -entry.count)
+    for (const control of [minus, plus, del])
+      control.setAttribute('aria-label', control.title + ' · ' + entry.name)
 
     row.append(qty, thumbnail(entry), titleBtn, cost, setBtn, minus, plus, swap, del)
     return row
@@ -844,16 +846,22 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     if (exact) addCardTo(q.zone, exact, q.quantity)
     else el('deSearchResults').querySelector('button')?.focus()
   }
-  el('deckEditorDialog').onkeydown = (e) => {
-    const editing = e.target.matches('input,textarea,select')
+  // Rebuilding the list after a touch edit can leave focus on the document.
+  window.addEventListener('keydown', (e) => {
+    if (!el('deckEditorDialog').open || document.querySelector('dialog[open]:not(#deckEditorDialog)')) return
+    if (e.isComposing || e.defaultPrevented) return
+    const editing = e.target.isContentEditable || e.target.matches('input,textarea,select')
+    if (e.ctrlKey || e.metaKey) {
+      const key = e.key.toLowerCase()
+      if (!editing && !e.altKey && (key === 'z' || (!e.metaKey && key === 'y'))) {
+        e.preventDefault()
+        undo(e.shiftKey || key === 'y')
+      }
+      return
+    }
     if (e.key === '/' && !editing) {
       e.preventDefault()
       el('deSearch').focus()
-      return
-    }
-    if ((e.ctrlKey || e.metaKey) && !editing && ['z', 'y'].includes(e.key.toLowerCase())) {
-      e.preventDefault()
-      undo(e.shiftKey || e.key.toLowerCase() === 'y')
       return
     }
     if (e.target === el('deSearch') && e.shiftKey && e.key === 'Enter') {
@@ -868,14 +876,14 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
       const inputs = [el('deSearch'), ...el('deSearchResults').querySelectorAll('.de-search-main')]
       inputs[inputs.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
     }
-    if (e.altKey && previewContext && /^[1234]$/.test(e.key)) {
+    if (!editing && e.altKey && previewContext && /^[1234]$/.test(e.key)) {
       const { zoneKey, entry } = previewContext
       if (!current[zoneKey].includes(entry)) return
       e.preventDefault()
       if (e.key === '1' || e.key === '2') adjustCard(zoneKey, entry, e.key === '1' ? 1 : -1)
       else swapCardZone(zoneKey, entry, e.key === '3' ? 'side' : 'considering')
     }
-  }
+  })
   el('deNewBtn').onclick = () => {
     loadDeckObject(lib.start(createEmptyDeck()))
     el('deName').select()

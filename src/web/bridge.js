@@ -189,10 +189,24 @@ export function createWebBridge(options = {}) {
 
   return {
     isWeb: true,
-    fullscreen() {
-      if (typeof document === 'undefined') return
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
-      else document.documentElement.requestFullscreen?.().catch(() => {})
+    async fullscreen() {
+      if (typeof document === 'undefined') return 'fit'
+      const root = document.documentElement
+      if (root.classList.contains('fit')) return 'window'
+      const active = document.fullscreenElement || document.webkitFullscreenElement
+      try {
+        if (active) {
+          await (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+          return 'window'
+        }
+        const request = root.requestFullscreen || root.webkitRequestFullscreen
+        if (!request || (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) === false)
+          return 'fit'
+        await request.call(root)
+        return 'fullscreen'
+      } catch {
+        return active ? 'error' : 'fit'
+      }
     },
     status: () => Promise.resolve(snapshot()),
     launch: () => Promise.resolve(snapshot()),
