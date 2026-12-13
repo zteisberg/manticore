@@ -351,12 +351,19 @@ export async function tabletop(canvas, events) {
   }
   const mouse = new T.Vector2()
   const renderScale = () => Math.min(2, window.devicePixelRatio * 1.24)
+  const sortBar = document.getElementById('handSortBar')
+  let handInset = 0
   let podDistance = 0
   // Header, footer and preview can resize the canvas without a window resize.
   const resize = () => {
     const { clientWidth: width, clientHeight: height } = canvas
     if (!width || !height) return
     camera.aspect = width / height
+    const bar = sortBar?.getBoundingClientRect()
+    handInset =
+      bar?.width && bar.left < width / 2 + 0.42 * height
+        ? Math.max(0, canvas.getBoundingClientRect().bottom - bar.top) / height
+        : 0
     // The two outside command zones span about 20 table units. Keep them
     // inside the portrait controls even with the preview drawer open.
     const gutter = parseFloat(getComputedStyle(canvas).getPropertyValue('--seat-gutter')) || 0
@@ -369,7 +376,9 @@ export async function tabletop(canvas, events) {
     syncOverlaySize()
   }
   resize()
-  new ResizeObserver(resize).observe(canvas)
+  const observer = new ResizeObserver(resize)
+  observer.observe(canvas)
+  if (sortBar) observer.observe(sortBar)
   function reset(preset = 0) {
     mode = preset % cameraModes.length
     const [name, pitch, yaw] = cameraModes[mode]
@@ -1165,6 +1174,7 @@ export async function tabletop(canvas, events) {
     const k = 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     positionCamera(camera, cameraState)
+    camera.updateMatrixWorld()
     const groupDragDelta =
       drag?.point && drag.node && selectedUids.size > 1 && selectedUids.has(drag.node.card.uid)
         ? drag.point.clone().sub(drag.node.dest)
@@ -1180,23 +1190,53 @@ export async function tabletop(canvas, events) {
             : null
       const raised = hover === n && !drag?.moved && !card.hidden
       const hand = card.zone === 'hand' && card.side === 0
-      if (n.jump > 0) {
-        n.jump = Math.max(0, n.jump - dt * 1.84)
-        const u = 1 - n.jump
-        g.position.lerpVectors(n.start, dest, u * u * (3 - 2 * u))
-        g.position.y += Math.sin(pi * u) * 1.6
-        n.spark.material.opacity = card.zone === 'table' ? Math.pow(u, 5) * 0.48 : 0
+      n.shadow.visible = !hand || !!held
+      if (hand && !held) {
+        // Camera-local units keep the same meshes pickable through orbit, focus and zoom.
+        // Separate parallel faces in depth, compensating for perspective at each layer.
+        n.lift = ease(n.lift || 0, raised ? 1 : isSelected ? 0.25 : 0, k)
+        const depth = 3.6 - dest.y * 0.32 - n.lift * 0.42
+        const span = (2 * depth) / camera.projectionMatrix.elements[5]
+        const unit = Math.min(0.078, camera.aspect * 0.083)
+        const bottom = 0.014 + handInset + (0.62 - dest.x ** 2 * 0.03 + n.lift) * unit
+        g.position
+          .set(dest.x * unit * span, (bottom + H * unit * 0.5 - 0.5) * span, -depth)
+          .applyMatrix4(camera.matrixWorld)
+        g.quaternion.copy(camera.quaternion)
+        g.rotateX(pi / 2)
+        g.rotateY(n.yaw * 0.32 * (1 - n.lift))
+        g.scale.setScalar(unit * span * (1 + n.lift * 0.18))
+        n.jump = 0
+        n.spark.material.opacity = 0
+        n.docked = true
       } else {
-        g.position.lerp(held || dest, k)
-        const offset = held ? 1.22 : raised ? (hand ? 0.42 : 0.22) : isSelected ? 0.14 : 0
-        g.position.y += offset * k
-        n.spark.material.opacity *= 1 - k
+        if (n.docked) {
+          g.rotation.set(0, 0, 0)
+          if (held) {
+            g.position.copy(held)
+            g.scale.setScalar(n.scale)
+          }
+          n.docked = false
+          n.lift = 0
+        }
+        if (n.jump > 0) {
+          n.jump = Math.max(0, n.jump - dt * 1.84)
+          const u = 1 - n.jump
+          g.position.lerpVectors(n.start, dest, u * u * (3 - 2 * u))
+          g.position.y += Math.sin(pi * u) * 1.6
+          n.spark.material.opacity = card.zone === 'table' ? Math.pow(u, 5) * 0.48 : 0
+        } else {
+          g.position.lerp(held || dest, k)
+          const offset = held ? 1.22 : raised ? (hand ? 0.42 : 0.22) : isSelected ? 0.14 : 0
+          g.position.y += offset * k
+          n.spark.material.opacity *= 1 - k
+        }
+        g.rotation.y = ease(g.rotation.y, raised && hand ? 0 : n.yaw, k)
+        g.rotation.x = ease(g.rotation.x, held ? 0.09 : n.tilt, k)
+        g.scale.setScalar(
+          ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : isSelected ? 1.04 : 1), k),
+        )
       }
-      g.rotation.y = ease(g.rotation.y, raised && hand ? 0 : n.yaw, k)
-      g.rotation.x = ease(g.rotation.x, held ? 0.09 : n.tilt, k)
-      g.scale.setScalar(
-        ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : isSelected ? 1.04 : 1), k),
-      )
       n.aura.visible = !!raised || !!card.attacking || isSelected
       n.aura.material.color.set(isSelected ? 0x67e5ca : card.attacking ? 0xff7341 : 0xffdda0)
       n.shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)

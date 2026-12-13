@@ -103,6 +103,19 @@ test('worldToGrid maps battlefield drop positions back to matching grid columns 
     assert.equal(isHandDrop(game, { x: spot.x, z: spot.z }), false)
   }
 })
+test('left hand cards cover their right neighbors and accept drops away from the home seat', () => {
+  const game = {
+    players: [{}, {}],
+    cards: Array.from({ length: 7 }, (_, uid) => ({ uid, side: 0, zone: 'hand' })),
+  }
+  const { positions } = layout(game)
+  for (let i = 1; i < positions.length; i++) {
+    assert.ok(positions[i - 1].x < positions[i].x)
+    assert.ok(positions[i - 1].y > positions[i].y)
+  }
+  assert.equal(dropZoneAt(game, { x: 0, z: -4 }, game.cards[0]), 'hand')
+})
+
 test('hand drop zone cleanly separates seat 0 hand cards from battlefield rows across 2–8 players', () => {
   for (let seats = 2; seats <= 8; seats++) {
     const game = {

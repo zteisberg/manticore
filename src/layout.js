@@ -158,7 +158,7 @@ export function layout(game, board) {
           card,
           front ? x : x - 5.55,
           front ? 6.72 + x * x * 0.036 : -7.38 - x * x * 0.048,
-          (front ? 0.84 : 0.25) + i * Math.min(0.054, 1 / visible.length),
+          (front ? 0.84 : 0.25) + (front ? visible.length - 1 - i : i) * Math.min(0.054, 1 / visible.length),
           -x * (front ? 0.075 : 0.12),
           front ? 1.08 : 0.75,
           front ? 0.48 : 0.06,
@@ -286,7 +286,8 @@ export function dropZoneAt(game, p, under = null, board) {
   if (
     under &&
     under.side === 0 &&
-    (under.zone === 'deck' ||
+    (under.zone === 'hand' ||
+      under.zone === 'deck' ||
       under.zone === 'grave' ||
       under.zone === 'rfg' ||
       (game.commander && under.zone === 'stack'))
