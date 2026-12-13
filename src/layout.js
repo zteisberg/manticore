@@ -1,3 +1,5 @@
+import { defaultBoard } from './board-layout.js'
+
 // Local table coordinates are independent of the camera. Player zero is the
 // viewing seat, remaining players run clockwise around the table.
 export const accents = [
@@ -48,44 +50,58 @@ export function seatAt(side, total) {
     solo,
   }
 }
-function seatPiles(seat, multi, front) {
+function columnWidth(seat, multi) {
+  return !multi ? 2.05 : seat.solo ? 2.04 : 2.1
+}
+export function fieldOffset(side, total, board = defaultBoard) {
+  if (side !== 0 || board.left === 2) return 0
+  const seat = seatAt(side, total)
+  return (board.left - 2) * columnWidth(seat, total > 2) * seat.scale
+}
+
+function seatPiles(seat, multi, front, board = defaultBoard) {
   const { sign, x: cx, z: cz, scale: s, edge } = seat
-  const outside = multi && !seat.solo ? edge : 1
+  if (front) {
+    // Keep the original outside edges even when all columns are on one side.
+    const left = !multi ? -8.53 : seat.solo ? -8.55 : -8.45
+    const step = columnWidth(seat, multi)
+    const right = multi ? 6.35 : 7.18
+    const piles = {}
+    for (let col = 0; col < 3; col++) {
+      const x = cx + (col < board.left ? left + col * step : right - (2 - col) * step) * s
+      const zones = board.slots.slice(col * 3, col * 3 + 3)
+      // Three rows need smaller cards. Preserve full sizes for sparse columns.
+      const dense = Boolean(zones[1] && (zones[0] || zones[2]))
+      const rows = dense ? [-1.83, 0, 1.83] : multi ? [-1.1, 0, 1.62] : [-1.15, 0, 1.5]
+      zones.forEach((zone, row) => {
+        if (zone) piles[zone] = { x, z: cz + rows[row] * s, dense }
+      })
+    }
+    return piles
+  }
   if (!multi) {
-    const deckX = front ? 7.18 : 7.74
     const leftX = -6.48
     const upperZ = cz - sign * 1.15
     const lowerZ = cz + sign * 1.5
     return {
-      deck: { x: deckX, z: lowerZ },
+      deck: { x: 7.74, z: lowerZ },
       grave: { x: leftX, z: upperZ },
       rfg: { x: leftX, z: lowerZ },
-      command: { x: leftX - 2.05, z: upperZ },
+      stack: { x: leftX - 2.05, z: upperZ },
     }
   }
   const upperZ = cz - sign * 1.1 * s
   const lowerZ = cz + sign * 1.62 * s
-  if (seat.solo) {
-    const leftX = cx - 6.51 * s
-    return {
-      deck: { x: cx + 6.35 * s, z: lowerZ },
-      grave: { x: leftX, z: upperZ },
-      rfg: { x: leftX, z: lowerZ },
-      command: { x: cx - 8.55 * s, z: upperZ },
-    }
-  }
-  // Paired pods (4–8p): seat 0 (bottom-left, outside=-1) puts Command Zone far-left,
-  // Graveyard & Exile on the left column, and Deck on the inner-right; right-side seats mirror cleanly.
-  const outerX = cx + outside * 6.35 * s
-  const innerX = cx - outside * 6.35 * s
+  const outerX = cx + edge * 6.35 * s
+  const innerX = cx - edge * 6.35 * s
   return {
     deck: { x: innerX, z: lowerZ },
     grave: { x: outerX, z: upperZ },
     rfg: { x: outerX, z: lowerZ },
-    command: { x: cx + outside * 8.45 * s, z: upperZ },
+    stack: { x: cx + edge * 8.45 * s, z: upperZ },
   }
 }
-export function layout(game) {
+export function layout(game, board) {
   const total = game.players.length,
     multi = total > 2,
     positions = [],
@@ -99,21 +115,23 @@ export function layout(game) {
   }
   for (let side = 0; side < total; side++) {
     const seat = seatAt(side, total),
-      { sign, x: cx, z: cz, scale: s } = seat
+      { sign, z: cz, scale: s } = seat,
+      offset = fieldOffset(side, total, board),
+      cx = seat.x + offset
     seats.push(seat)
     const p = game.players[side],
       front = side === 0
     const cards = game.cards.filter((c) => c.side === side)
     const hand = cards.filter((c) => c.zone === 'hand')
-    const piles = seatPiles(seat, multi, front)
+    const piles = seatPiles(seat, multi, front, board)
     if (p.deck)
       add(
         { uid: 'deck' + side, zone: 'deck', side, count: p.deck, hidden: true },
         piles.deck.x,
         piles.deck.z,
-        (0.09 + Math.min(p.deck * 0.014, 0.98)) * s,
+        (0.09 + Math.min(p.deck * 0.014, piles.deck.dense ? 0.42 : 0.98)) * s,
         0.04 * sign,
-        s * 0.94,
+        s * (piles.deck.dense ? 0.72 : 0.94),
       )
     for (const zone of ['grave', 'rfg']) {
       const pile = cards.filter((c) => c.zone === zone)
@@ -127,7 +145,7 @@ export function layout(game) {
         spot.z,
         (0.083 + Math.min(0.3, count * 0.016)) * s,
         -sign * 0.06,
-        s * 0.78,
+        s * (spot.dense ? 0.72 : 0.78),
       )
     }
     if (front || !multi) {
@@ -153,7 +171,7 @@ export function layout(game) {
     const occupied = new Map()
     for (const c of field) {
       if (c.world || (!multi && c.gx == null)) {
-        add(c, c.x, c.z, c.lift, c.tapped ? -Math.PI / 2 : 0, c.scale ?? 1)
+        add(c, c.x + offset, c.z, c.lift, c.tapped ? -Math.PI / 2 : 0, c.scale ?? 1)
         continue
       }
       if (c.gx == null) {
@@ -186,8 +204,13 @@ export function layout(game) {
     }
     const stack = cards.filter((c) => c.zone === 'stack')
     if (game.commander) {
+      const spot = piles.stack
+      // Fan partners toward the middle so a back-row command zone stays on the mat.
+      const direction = spot.z > cz ? -1 : 1
+      const spread = ((spot.dense ? 0.25 : 0.55) * s) / Math.max(1, stack.length - 1)
+      const size = spot.dense ? (stack.length > 1 ? 0.64 : 0.72) : 0.84
       stack.forEach((c, i) =>
-        add(c, piles.command.x, piles.command.z + sign * 0.55 * s * i, 0.085 + i * 0.09 * s, 0, 0.84 * s),
+        add(c, spot.x, spot.z + direction * spread * i, 0.085 + i * 0.09 * s, 0, size * s),
       )
     } else {
       stack.forEach((c, i) =>
@@ -206,20 +229,14 @@ export function layout(game) {
   }
   return { positions, seats }
 }
-export function seatPileSpots(game, side = 0) {
+export function seatPileSpots(game, side = 0, board) {
   const total = Math.max(2, game.players.length)
   const multi = total > 2
   const seat = seatAt(side, total)
-  const piles = seatPiles(seat, multi, side === 0)
-  const spots = [
-    { zone: 'deck', x: piles.deck.x, z: piles.deck.z, scale: seat.scale },
-    { zone: 'grave', x: piles.grave.x, z: piles.grave.z, scale: seat.scale },
-    { zone: 'rfg', x: piles.rfg.x, z: piles.rfg.z, scale: seat.scale },
-  ]
-  if (game.commander) {
-    spots.push({ zone: 'stack', x: piles.command.x, z: piles.command.z, scale: seat.scale })
-  }
-  return spots
+  const piles = seatPiles(seat, multi, side === 0, board)
+  const zones = ['deck', 'grave', 'rfg']
+  if (game.commander) zones.push('stack')
+  return zones.map((zone) => ({ zone, ...piles[zone], scale: seat.scale }))
 }
 export function handDropZ(game) {
   const total = game.players.length
@@ -230,7 +247,7 @@ export function handDropZ(game) {
 export function isHandDrop(game, p) {
   return p.z >= handDropZ(game)
 }
-export function dropZoneAt(game, p, under = null) {
+export function dropZoneAt(game, p, under = null, board) {
   if (
     under &&
     under.side === 0 &&
@@ -242,19 +259,20 @@ export function dropZoneAt(game, p, under = null) {
     return under.zone
   }
   if (isHandDrop(game, p)) return 'hand'
-  for (const spot of seatPileSpots(game, 0)) {
-    const xPad = spot.zone === 'stack' ? 1.05 : 1.15
-    const zPad = spot.zone === 'grave' || spot.zone === 'rfg' ? 1.15 : 1.45
+  for (const spot of seatPileSpots(game, 0, board)) {
+    const xPad = 1
+    const zPad = spot.dense ? 0.91 : 1.3
     if (Math.abs(p.x - spot.x) <= xPad * spot.scale && Math.abs(p.z - spot.z) <= zPad * spot.scale) {
       return spot.zone
     }
   }
   return 'table'
 }
-export function worldToGrid(game, side, p) {
+export function worldToGrid(game, side, p, board) {
   const total = game.players.length
   const multi = total > 2
-  const { sign, x: cx, z: cz, scale: s } = seatAt(side, total)
+  const { sign, x, z: cz, scale: s } = seatAt(side, total)
+  const cx = x + fieldOffset(side, total, board)
   const field = game.cards.filter((c) => c.side === side && c.zone === 'table')
   const width = Math.max(5, ...field.map((c) => Math.floor((c.gx || 0) / 3) + 1))
   const step = Math.min(2.3, (multi ? 10.55 : 11.15) / width)

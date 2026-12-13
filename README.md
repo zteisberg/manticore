@@ -34,6 +34,12 @@ Cockatrice diagnostics apply to that launched client until it exits, even if you
 
 ## Controls
 
+### Board layout
+
+Open **Settings → Board layout** from the menu or table. Drag the Deck, Graveyard, Exile or Command Zone to an empty slot, or drop it on another zone to swap them. You can also select a zone and then its destination by tapping or using Tab and Enter.
+
+Drag the Battlefield across a column to move all three rows together. You can put all three columns on one side or split them between sides. **Save layout** applies the arrangement to your seat and remembers it in this browser or desktop profile. To undo a saved layout, choose **Reset to default** and save again.
+
 ### Landscape iPad
 
 Use **F** or the fullscreen button for a single row of phases and controls. If the browser declines fullscreen, fit mode uses the available window. Use the same button or **F** to exit. Tap a portrait or press **1–4** to focus a seat at a four-player table.

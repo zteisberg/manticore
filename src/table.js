@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { layout, accents, seatAt, seatPileSpots, handDropZ, boardCenterZ } from './layout.js'
+import { layout, accents, seatAt, seatPileSpots, handDropZ, boardCenterZ, fieldOffset } from './layout.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { cardBack, face, image, label, texture, halo, surface } from './paint.js'
 import { mesh, radiance, sceneSetting, targeting, discard } from './setting.js'
@@ -537,7 +537,8 @@ export async function tabletop(canvas, events) {
     }
     const total = gameState.players.length
     const isCmd = Boolean(gameState.commander)
-    const key = `${total}:${isCmd ? 1 : 0}`
+    const board = events.boardLayout()
+    const key = JSON.stringify([total, isCmd, board])
     if (playmatMesh && playmatKey === key) {
       playmatMesh.visible = true
       return
@@ -556,7 +557,8 @@ export async function tabletop(canvas, events) {
 
     for (let side = 0; side < total; side++) {
       const seat = seatAt(side, total)
-      const { sign, x: cx, z: cz, scale: s } = seat
+      const { sign, z: cz, scale: s } = seat
+      const cx = seat.x + fieldOffset(side, total, board)
       const front = side === 0
       const halfW = (multi ? 5.18 : 5.55) * s
       const halfH = 2.75 * s
@@ -628,11 +630,12 @@ export async function tabletop(canvas, events) {
       }
 
       // Stylized zone slots for Library, Graveyard, Exile, and Command Zone
-      for (const spot of seatPileSpots(gameState, side)) {
+      for (const spot of seatPileSpots(gameState, side, board)) {
         const isDeck = spot.zone === 'deck'
         const isCommand = spot.zone === 'stack'
-        const zw = W * (isDeck ? 1.02 : 0.9) * s * S
-        const zh = H * (isDeck ? 1.02 : 0.9) * s * S
+        const slotScale = (spot.dense ? 0.77 : isDeck ? 1.02 : 0.9) * s * S
+        const zw = W * slotScale
+        const zh = H * slotScale
         const zx = wx(spot.x) - zw / 2
         const zy = wz(spot.z) - zh / 2
         const zRad = Math.max(8, 16 * s)
@@ -735,7 +738,9 @@ export async function tabletop(canvas, events) {
   }
   function set(gameState, instant = false) {
     game = gameState
-    updateRoom.align(boardCenterZ(gameState.players.length))
+    const board = events.boardLayout()
+    // Clear the candles when the field or a pile occupies the bottom-left corner.
+    updateRoom.align(boardCenterZ(gameState.players.length), !board.left || board.slots[1] || board.slots[2])
     updatePlaymatGrid(gameState)
     const active = new Set()
     const targets = new Map()
@@ -795,7 +800,7 @@ export async function tabletop(canvas, events) {
       updateBadges(n, card)
       targets.set(uid, dest)
     }
-    const result = layout(game)
+    const result = layout(game, board)
     seats = result.seats
     tiles.forEach((tile) => (tile.visible = false))
     for (const [i, s] of seats.entries()) {
