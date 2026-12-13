@@ -817,9 +817,13 @@ seatSummary.className = 'seat-summary'
 seatSummary.setAttribute('aria-label', 'Player summary')
 
 function arrangePlayers(focus) {
+  const prevFocus = summarySeat
   summarySeat = focus
   const players = el('players')
   const total = playerBoxes.length
+  for (const [side, box] of playerBoxes.entries()) {
+    box.classList.toggle('viewed', focus !== null && side === focus)
+  }
   if (focus === null) {
     players.className = total > 4 ? 'many' : total > 2 ? 'pod' : ''
     players.replaceChildren(...playerBoxes)
@@ -827,9 +831,26 @@ function arrangePlayers(focus) {
     return
   }
   players.className = 'cropped'
-  seatSummary.replaceChildren(...playerBoxes.filter((_, side) => side !== focus))
-  players.replaceChildren(seatSummary)
-  if (playerBoxes[focus]) players.append(playerBoxes[focus])
+  const needsRows =
+    seatSummary.childElementCount !== total ||
+    playerBoxes.some((box, side) => seatSummary.children[side] !== box)
+  if (needsRows) {
+    const scroll = seatSummary.scrollTop
+    seatSummary.replaceChildren(...playerBoxes)
+    seatSummary.scrollTop = scroll
+  }
+  if (players.childElementCount !== 1 || players.firstElementChild !== seatSummary) {
+    players.replaceChildren(seatSummary)
+  }
+  const viewed = focus >= 0 ? playerBoxes[focus] : null
+  if (viewed && prevFocus !== focus) {
+    const top = viewed.offsetTop
+    const bottom = top + viewed.offsetHeight
+    if (top < seatSummary.scrollTop) seatSummary.scrollTop = top
+    else if (bottom > seatSummary.scrollTop + seatSummary.clientHeight) {
+      seatSummary.scrollTop = bottom - seatSummary.clientHeight
+    }
+  }
 }
 
 function render(instant = false) {

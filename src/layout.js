@@ -259,7 +259,7 @@ export function boardFootprint(game, seats, board) {
   })
 }
 
-// null keeps the regular HUD. Between battlefields (-1), group every seat.
+// null keeps the regular HUD. Cropped views return the viewed seat, or -1 between battlefields.
 export function summaryFocus(footprint, project, target, compact) {
   if (footprint.length < 2) return null
   // Leave a small margin when expanding so a slight pinch won't flicker.

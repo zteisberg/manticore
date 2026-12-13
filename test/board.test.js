@@ -15,7 +15,7 @@ import {
 } from '../src/layout.js'
 import { playerArrowCurve, quadPoint, parseHexColor } from '../src/arrows.js'
 
-test('cropped views keep only the targeted battlefield expanded across 2–8 seats', () => {
+test('cropped views identify the targeted battlefield across 2–8 seats', () => {
   for (let total = 2; total <= 8; total++) {
     const game = pod(0, total)
     const { seats } = layout(game)
