@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Include viewed player in compact player summary
+
+- Kept all seats (including the currently viewed seat) inside the upper-right `.seat-summary` whenever the camera crops the table (`src/ui.js`, `src/style.css`, `src/layout.js`, `README.md`, `test/board.test.js`), removing the full-size left-side portrait in cropped views and highlighting the currently viewed row with a 2 px gold inset border (`.viewed`, combined with the active-turn `--tint` accent stripe when both apply) while preserving scroll position and row width across seat switches.
+- Verified `5af56a7` merged with `062c1fa` on `0.5.1`. All 106 tests, desktop and web builds, Electron `Table ready`, and visual/interactive checks across 4p/8p Demo, Card Preview drawer, reset-on-reclick, and Practice mode (with live life controls) passed. No new Windows package.
+
 ### 2026-12-13 — Hand visibility
 
 - Anchored the local 3D fan to the viewport through camera changes, exposed right edges and made the visible hand a drop target. Opponent layout and the 28-card display cap remain unchanged.

@@ -647,19 +647,12 @@ small,
     max-width: 100%;
   }
 }
-/* Keep the inspected seat clear of the summary, even when it was on the right. */
-.cropped > .player {
-  left: 0;
-  right: auto;
-  top: 50%;
-  width: max(124px, 13cqw);
-  --size: clamp(52px, min(11cqh, 8cqw), 104px);
-}
 .seat-summary {
   position: absolute;
   top: 1.5cqh;
   right: 1cqw;
   width: 12rem;
+  max-width: calc(100cqw - 2cqw);
   max-height: calc(97cqh - 3.6rem);
   overflow: auto;
   overscroll-behavior: contain;
@@ -685,6 +678,15 @@ small,
   grid-template-columns: var(--size) minmax(0, 1fr) calc(3rem + 2 * var(--step));
   padding: 0.4rem 0.5rem;
 }
+.seat-summary .player:first-child {
+  border-radius: calc(0.55rem - 1px) calc(0.55rem - 1px) 0 0;
+}
+.seat-summary .player:last-child {
+  border-radius: 0 0 calc(0.55rem - 1px) calc(0.55rem - 1px);
+}
+.seat-summary .player:only-child {
+  border-radius: calc(0.55rem - 1px);
+}
 .seat-summary .player:has(.life-step) {
   --step: 1.8rem;
 }
@@ -699,6 +701,14 @@ small,
   box-shadow: inset 3px 0 var(--tint);
   background: color-mix(in srgb, var(--tint) 13%, transparent);
   color: var(--tint);
+}
+.seat-summary .player.viewed {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+.seat-summary .player.active.viewed {
+  box-shadow:
+    inset 0 0 0 2px var(--gold),
+    inset 5px 0 var(--tint);
 }
 .seat-summary .portrait {
   grid-area: 1 / 1 / 3;
@@ -765,29 +775,19 @@ small,
   .seat-summary .player:has(.life-step) {
     --step: 38px;
   }
-  .cropped .life-step {
+  .seat-summary .life-step {
     width: 36px;
     height: 36px;
-  }
-  .cropped > .player .minus {
-    right: calc(50% + 23px);
-  }
-  .cropped > .player .plus {
-    left: calc(50% + 23px);
   }
   .seat-summary .numbers {
     min-height: 24px;
   }
-  .cropped .mana-pill {
+  .seat-summary .mana-pill {
     min-height: 30px;
     min-width: 34px;
   }
 }
 @container (max-width: 355px) {
-  .cropped > .player {
-    width: 100px;
-    --size: 48px;
-  }
   .seat-summary:has(.life-step) {
     width: 14rem;
   }
