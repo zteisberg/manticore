@@ -221,6 +221,38 @@ export function seatPileSpots(game, side = 0) {
   }
   return spots
 }
+// Match the playmat frames, independently of which cards are on the table.
+export function battlefieldSize(total, scale) {
+  return { halfW: (total > 2 ? 5.18 : 5.55) * scale, halfH: 2.75 * scale }
+}
+
+export function boardFootprint(game, seats) {
+  const points = []
+  for (const [side, seat] of seats.entries()) {
+    const { halfW, halfH } = battlefieldSize(seats.length, seat.scale)
+    for (const x of [seat.x - halfW, seat.x + halfW]) {
+      for (const z of [seat.z - halfH, seat.z + halfH]) points.push({ x, z })
+    }
+    points.push(...seatPileSpots(game, side))
+  }
+  return points
+}
+
+// null keeps the regular HUD. Between battlefields (-1), group every seat.
+export function summaryFocus(seats, footprint, project, target, compact) {
+  if (seats.length < 2) return null
+  // Leave a small margin when expanding so a slight pinch won't flicker.
+  const limit = compact ? 0.97 : 1
+  const cropped = footprint.some((point) => {
+    const { x, y, z } = project(point)
+    return Math.abs(x) > limit || Math.abs(y) > limit || Math.abs(z) > 1
+  })
+  if (!cropped) return null
+  return seats.findIndex((seat) => {
+    const { halfW, halfH } = battlefieldSize(seats.length, seat.scale)
+    return Math.abs(target.x - seat.x) <= halfW && Math.abs(target.z - seat.z) <= halfH
+  })
+}
 export function handDropZ(game) {
   const total = game.players.length
   const seat = seatAt(0, Math.max(2, total))

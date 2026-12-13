@@ -1,5 +1,15 @@
 import * as T from 'three'
-import { layout, accents, seatAt, seatPileSpots, handDropZ, boardCenterZ } from './layout.js'
+import {
+  layout,
+  accents,
+  seatAt,
+  seatPileSpots,
+  handDropZ,
+  boardCenterZ,
+  battlefieldSize,
+  boardFootprint,
+  summaryFocus,
+} from './layout.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { cardBack, face, image, label, texture, halo, surface } from './paint.js'
 import { mesh, radiance, sceneSetting, targeting, discard } from './setting.js'
@@ -50,6 +60,10 @@ export async function tabletop(canvas, events) {
   const updateRoom = sceneSetting(scene, board, boardCenterZ(2))
   const tiles = []
   let seats = []
+  let footprint = []
+  let summarySeat = null
+  const projected = new T.Vector3()
+  const projectSeat = ({ x, z }) => projected.set(x, 0, z).project(camera)
   function tile(i) {
     const ctx = surface(1000, 650),
       tint = accents[i % accents.length]
@@ -221,8 +235,9 @@ export async function tabletop(canvas, events) {
   }
   function playerSideAt(x, y) {
     if (playersEl) {
-      for (const box of playersEl.children) {
-        if (!box.matches?.('.player[data-side]')) continue
+      // Compact rows are contiguous. Use the exact hit below for those so
+      // padding cannot steal a target from the next row or a scrolled list.
+      for (const box of playersEl.querySelectorAll(':scope > .player')) {
         const portrait = box.querySelector('.portrait')
         if (portrait && inRect(portrait.getBoundingClientRect(), x, y, 10)) return Number(box.dataset.side)
         const name = box.querySelector('.name')
@@ -280,7 +295,8 @@ export async function tabletop(canvas, events) {
         return null
       }
       const r = el.getBoundingClientRect()
-      if (!r.width || !r.height) {
+      const summary = box.closest('.seat-summary')?.getBoundingClientRect()
+      if (!r.width || !r.height || (summary && (r.bottom <= summary.top || r.top >= summary.bottom))) {
         portraitCache.set(side, null)
         return null
       }
@@ -288,7 +304,7 @@ export async function tabletop(canvas, events) {
         cx: r.left - overlayRect.left + r.width * 0.5,
         cy: r.top - overlayRect.top + r.height * 0.5,
         r: Math.max(r.width, r.height) * 0.5,
-        rightEdge: box.classList.contains('right') || (seats[side]?.edge ?? -1) > 0,
+        rightEdge: r.left + r.width / 2 > overlayRect.left + overlayRect.width / 2,
       }
       portraitCache.set(side, info)
       return info
@@ -558,8 +574,7 @@ export async function tabletop(canvas, events) {
       const seat = seatAt(side, total)
       const { sign, x: cx, z: cz, scale: s } = seat
       const front = side === 0
-      const halfW = (multi ? 5.18 : 5.55) * s
-      const halfH = 2.75 * s
+      const { halfW, halfH } = battlefieldSize(total, s)
       const bx = wx(cx - halfW)
       const by = wz(cz - halfH)
       const bw = halfW * 2 * S
@@ -797,6 +812,7 @@ export async function tabletop(canvas, events) {
     }
     const result = layout(game)
     seats = result.seats
+    footprint = boardFootprint(game, seats)
     tiles.forEach((tile) => (tile.visible = false))
     for (const [i, s] of seats.entries()) {
       targets.set('player' + i, new T.Vector3(s.x + s.edge * 6 * s.scale, 0.46, s.z))
@@ -1188,6 +1204,13 @@ export async function tabletop(canvas, events) {
     if (previewArc) previewArc.userData.animate(now)
     updateRoom(now, dt)
     renderer.render(scene, camera)
+    // Test the rendered view, but use the destination to avoid switching through
+    // intermediate seats while the camera eases across the board.
+    const focusSide = summaryFocus(seats, footprint, projectSeat, goal, summarySeat !== null)
+    if (focusSide !== summarySeat) {
+      summarySeat = focusSide
+      events.summary(focusSide)
+    }
     drawPlayerArrows()
   }
   renderer.setAnimationLoop(frame)

@@ -9,8 +9,40 @@ import {
   seatPileSpots,
   seatAt,
   boardCenterZ,
+  boardFootprint,
+  summaryFocus,
 } from '../src/layout.js'
 import { playerArrowCurve, quadPoint, parseHexColor } from '../src/arrows.js'
+
+test('cropped views keep only the targeted battlefield expanded across 2–8 seats', () => {
+  for (let total = 2; total <= 8; total++) {
+    const game = pod(0, total)
+    const { seats } = layout(game)
+    const points = boardFootprint(game, seats)
+    const full = ({ x, z }) => ({ x: x / 11, y: z / 8, z: 0 })
+    for (const [side, seat] of seats.entries()) {
+      const close = ({ x, z }) => ({ x: (x - seat.x) / 6, y: (z - seat.z) / 4, z: 0 })
+      assert.equal(summaryFocus(seats, points, close, seat, false), side)
+      assert.equal(summaryFocus(seats, points, full, seat, true), null)
+    }
+  }
+})
+
+test('panning a command zone out of view groups all seats between fields without flickering', () => {
+  const game = pod(0, 4)
+  const { seats } = layout(game)
+  const points = boardFootprint(game, seats)
+  const center = { x: 0, z: 0 }
+  const view =
+    (pan) =>
+    ({ x, z }) => ({ x: x / 10 + pan, y: z / 8, z: 0 })
+  assert.equal(summaryFocus(seats, points, view(0.1), center, false), -1)
+  assert.equal(summaryFocus(seats, points, view(0.07), center, true), -1)
+  assert.equal(summaryFocus(seats, points, view(0.07), center, false), null)
+  assert.equal(summaryFocus(seats, points, view(0), center, true), null)
+  assert.equal(summaryFocus([], [], view(0), center, false), null)
+})
+
 test('each demo beat has distinct seats, unique ids and valid targets across 2–8 players', () => {
   for (let seats = 2; seats <= 8; seats++)
     for (let step = 0; step < 12; step++) {

@@ -294,6 +294,7 @@ small,
   --tint: #6ff5dd;
   --size: clamp(62px, min(12.8cqh, 10cqw), 128px);
   position: absolute;
+  top: var(--seat-top);
   transform: translateY(-50%);
   left: 1cqw;
   width: 16cqw;
@@ -644,6 +645,151 @@ small,
   }
   .many .player:not(.right) .player-counters {
     max-width: 100%;
+  }
+}
+/* Keep the inspected seat clear of the summary, even when it was on the right. */
+.cropped > .player {
+  left: 0;
+  right: auto;
+  top: 50%;
+  width: max(124px, 13cqw);
+  --size: clamp(52px, min(11cqh, 8cqw), 104px);
+}
+.seat-summary {
+  position: absolute;
+  top: 1.5cqh;
+  right: 1cqw;
+  width: 12rem;
+  max-height: calc(97cqh - 3.6rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  background: linear-gradient(110deg, #102431f5, #040e17ed);
+  border: 1px solid var(--edge);
+  border-radius: 0.55rem;
+  box-shadow: 0 4px 16px #0008;
+}
+.seat-summary:has(.life-step) {
+  width: 15.5rem;
+}
+.seat-summary .player {
+  --size: clamp(26px, 4.5cqh, 38px);
+  --step: 0px;
+  container-type: inline-size;
+  position: relative;
+  inset: auto;
+  width: 100%;
+  transform: none;
+  filter: none;
+  display: grid;
+  grid-template-columns: var(--size) minmax(0, 1fr) calc(3rem + 2 * var(--step));
+  padding: 0.4rem 0.5rem;
+}
+.seat-summary .player:has(.life-step) {
+  --step: 1.8rem;
+}
+.seat-summary .player + .player {
+  border-top: 1px solid var(--edge);
+}
+.seat-summary .player::before,
+.seat-summary .active .portrait::before {
+  content: none;
+}
+.seat-summary .active {
+  box-shadow: inset 3px 0 var(--tint);
+  background: color-mix(in srgb, var(--tint) 13%, transparent);
+  color: var(--tint);
+}
+.seat-summary .portrait {
+  grid-area: 1 / 1 / 3;
+  outline-offset: 1px;
+  border: 1px solid var(--tint);
+}
+.seat-summary .name,
+.seat-summary .numbers {
+  grid-column: 2;
+  margin: 0;
+  padding-left: 0.65rem;
+  cursor: pointer;
+  font: 650 0.9rem DM;
+  letter-spacing: 0;
+}
+.seat-summary .name:hover {
+  color: var(--gold);
+}
+.seat-summary .numbers {
+  font-size: 0.78rem;
+  width: fit-content;
+  flex-wrap: wrap;
+  gap: 0.25em;
+}
+.seat-summary .numbers span + svg {
+  margin-left: 0.25em;
+}
+/* Keep life controls attached to the portrait, aligned to the end of its row. */
+.seat-summary .life,
+.seat-summary .life-step {
+  inset: 50% auto auto calc(100cqw - var(--step) - 1.5rem);
+  translate: -50% -50%;
+  transform: none;
+}
+.seat-summary .life {
+  font: 750 1.35rem DM;
+  padding: 0;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.seat-summary .minus {
+  left: calc(100cqw - 3rem - 1.5 * var(--step));
+}
+.seat-summary .plus {
+  left: calc(100cqw - 0.5 * var(--step));
+}
+.seat-summary .player .player-counters {
+  grid-column: 1 / -1;
+  width: 100%;
+  max-width: 100%;
+  margin-top: 0.25rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.seat-summary .mana-pill {
+  font-size: 0.78rem;
+}
+@media (any-pointer: coarse) and (min-width: 600px) {
+  .seat-summary:has(.life-step) {
+    width: calc(12rem + 76px);
+  }
+  .seat-summary .player:has(.life-step) {
+    --step: 38px;
+  }
+  .cropped .life-step {
+    width: 36px;
+    height: 36px;
+  }
+  .cropped > .player .minus {
+    right: calc(50% + 23px);
+  }
+  .cropped > .player .plus {
+    left: calc(50% + 23px);
+  }
+  .seat-summary .numbers {
+    min-height: 24px;
+  }
+  .cropped .mana-pill {
+    min-height: 30px;
+    min-width: 34px;
+  }
+}
+@container (max-width: 355px) {
+  .cropped > .player {
+    width: 100px;
+    --size: 48px;
+  }
+  .seat-summary:has(.life-step) {
+    width: 14rem;
   }
 }
 .delta {

@@ -780,6 +780,28 @@ function menu() {
   table?.reset()
   table?.set(game, true)
 }
+let summarySeat = null
+const playerBoxes = []
+const seatSummary = document.createElement('aside')
+seatSummary.className = 'seat-summary'
+seatSummary.setAttribute('aria-label', 'Player summary')
+
+function arrangePlayers(focus) {
+  summarySeat = focus
+  const players = el('players')
+  const total = playerBoxes.length
+  if (focus === null) {
+    players.className = total > 4 ? 'many' : total > 2 ? 'pod' : ''
+    players.replaceChildren(...playerBoxes)
+    seatSummary.replaceChildren()
+    return
+  }
+  players.className = 'cropped'
+  seatSummary.replaceChildren(...playerBoxes.filter((_, side) => side !== focus))
+  players.replaceChildren(seatSummary)
+  if (playerBoxes[focus]) players.append(playerBoxes[focus])
+}
+
 function render(instant = false) {
   if (inMenu) {
     updateMenu()
@@ -823,17 +845,16 @@ function render(instant = false) {
     b.classList.toggle('past', i < game.phase)
   }
   const total = game.players.length
-  el('players').replaceChildren()
-  el('players').className = total > 4 ? 'many' : total > 2 ? 'pod' : ''
+  playerBoxes.length = 0
   for (const [idx, p] of game.players.entries()) {
     const seat = seatAt(idx, total),
       box = document.createElement('section')
     box.className = 'player' + (idx === 1 ? ' rival' : '') + (seat.edge === 1 ? ' right' : '')
     box.dataset.side = String(idx)
     box.style.setProperty('--tint', accents[idx % accents.length])
-    box.style.top = seat.top + '%'
+    box.style.setProperty('--seat-top', seat.top + '%')
     box.title = p.name + ' · Focus seat ' + (idx + 1)
-    el('players').append(box)
+    playerBoxes.push(box)
     box.classList.toggle('active', idx === game.active)
     box.innerHTML =
       '<div class="portrait"><div class="life"></div></div><div class="name"></div><div class="numbers"></div>'
@@ -860,7 +881,9 @@ function render(instant = false) {
       pop.style.color = delta > 0 ? '#92ffd0' : '#ff9974'
       portrait.append(pop)
     }
-    box.querySelector('.name').textContent = p.name
+    const name = box.querySelector('.name')
+    name.textContent = p.name
+    name.onclick = portrait.onclick
     box.querySelector('.life').textContent = p.life
     if (deck || (playable && idx === 0)) {
       portrait.title = p.name + ' · Click to focus · Middle-click to modify life (Ctrl+L)'
@@ -999,6 +1022,7 @@ function render(instant = false) {
       box.append(bar)
     }
   }
+  arrangePlayers(summarySeat)
   previousLife = game.players.map((p) => p.life)
   const interactive = live && !!game.interactive
   const joinedMeta = interactive ? lobby?.state()?.joinedGames?.find((g) => g.id === game.gameId) : null
@@ -2754,6 +2778,7 @@ async function start() {
     editable: () => !live || canPlay(),
     selectingByTouch,
     playmatGrid,
+    summary: arrangePlayers,
     camera: (name) => {
       el('camera').querySelector('span').textContent = name
       el('camera').title = `Camera: ${name} · Click to cycle angles (C)`
