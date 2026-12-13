@@ -8,7 +8,7 @@ export function createLibrary(status) {
     active,
     sequence = 0
   const copy = (x) => structuredClone(x)
-  function persist(record) {
+  function persist(record, removedId) {
     const revision = ++sequence
     const fail = () => {
       if (sequence === revision) status('Session only · export to keep changes')
@@ -17,6 +17,7 @@ export function createLibrary(status) {
     try {
       const tx = db.transaction('library', 'readwrite')
       const store = tx.objectStore('library')
+      if (removedId) store.delete(removedId)
       if (record) store.put(record, record.id)
       store.put({ active: active?.id, ...shelf }, 'settings')
       status('Saving…')
@@ -96,12 +97,39 @@ export function createLibrary(status) {
     active.label = ''
     return select(active)
   }
+  function remove(record) {
+    const id = typeof record === 'string' ? record : record?.id
+    if (!id || !records.has(id)) return null
+    records.delete(id)
+    if (active?.id !== id) {
+      persist(null, id)
+      return null
+    }
+    const next = [...records.values()].sort((a, b) => b.updated - a.updated)[0]
+    if (next) {
+      active = next
+      persist(null, id)
+      return copy(active.deck)
+    }
+    const fresh = {
+      id: crypto.randomUUID?.() || crypto.getRandomValues(new Uint32Array(4)).join('-'),
+      deck: copy(createEmptyDeck()),
+      history: [],
+      redo: [],
+      updated: Date.now(),
+    }
+    records.set(fresh.id, fresh)
+    active = fresh
+    persist(fresh, id)
+    return copy(active.deck)
+  }
   return {
     init,
     select,
     start,
     save,
     undo,
+    remove,
     shelf,
     records,
     get active() {

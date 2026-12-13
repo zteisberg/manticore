@@ -116,6 +116,37 @@ test('local history supports undo, redo, forks and session-only recovery without
   lib.save(x, 'Fork')
   assert.equal(lib.undo(true), null)
 })
+test('local library deletes inactive, active and final decks cleanly', async () => {
+  const lib = createLibrary(() => {})
+  await lib.init()
+  const initialId = lib.active.id
+  lib.start({ ...parseDeckText(list), name: 'Goblins' })
+  const goblinsId = lib.active.id
+  lib.start({ ...parseDeckText(list), name: 'Elves' })
+  const elvesId = lib.active.id
+
+  // Deleting an inactive deck preserves the active deck.
+  assert.equal(lib.remove(initialId), null)
+  assert.equal(lib.records.has(initialId), false)
+  assert.equal(lib.active.id, elvesId)
+
+  // Deleting the active deck switches to the next remaining deck.
+  const next = lib.remove(lib.active)
+  assert.equal(next?.name, 'Goblins')
+  assert.equal(lib.active.id, goblinsId)
+  assert.equal(lib.records.size, 1)
+
+  // Deleting the last deck replaces it with a fresh empty deck.
+  const fresh = lib.remove(goblinsId)
+  assert.equal(fresh?.name, 'Untitled Deck')
+  assert.equal(fresh?.main.length, 0)
+  assert.equal(lib.records.size, 1)
+  assert.notEqual(lib.active.id, goblinsId)
+
+  // Unknown IDs are ignored.
+  assert.equal(lib.remove('missing-id'), null)
+  assert.equal(lib.records.size, 1)
+})
 test('Practice separates commanders, hands, tax, libraries and hidden information through seat changes', () => {
   let id = 0
   for (const n of [1, 2, 4, 8]) {
