@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Persistent browser login, auto-reconnect on reload, and password autofill
+
+- Enabled verifier-only remembered logins in the browser runtime (`src/web/client.js`, `src/web/bridge.js`): `WebStandaloneClient` now emits derived Cockatrice scrypt challenge-response verifiers (`$scrypt$...`) on successful login, `WebServerStore` persists only validated scrypt verifiers (never plaintext passwords) plus `autoReconnectProfileId`, clears stale verifiers on auth rejection, and clears auto-reconnect on explicit disconnect while keeping the saved verifier for one-click sign-in.
+- Improved `#authForm` password-manager autofill and credential retention (`src/index.html`, `src/lobby.js`, `src/ui.js`): added `method="post"`, `name`/`autocomplete`/`autocapitalize`/`autocorrect` attributes, dynamic `new-password`/`current-password` mode switching, optional `navigator.credentials` (`PasswordCredential`) store/silent-get/preventSilentAccess integration, non-blocking background auto-reconnect on reload with Main Menu status text, and stopped clearing `#serverPass` on `init()`, `openConnect()`, or form submit (only clearing when switching to a different server/account or deleting a profile).
+- Verified `4898ae0` merged with `a07418c` on `0.5.1`. All 81 tests (`test/web.test.js`, `test/lobby.test.js`), desktop and web builds, and Electron `Table ready` passed. No new Windows package.
+
 ### 2026-12-12 — Touch pan and Select toggle
 
 - One finger pans from empty space by default. The touch-only Select button beside the camera enables box selection. Switching back to pan retains the group. Fixed the live multi-card menu so a hold or right-click opens group actions.

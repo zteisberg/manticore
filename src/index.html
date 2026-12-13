@@ -576,12 +576,17 @@
           </div>
         </div>
 
-        <form id="authForm">
+        <form id="authForm" method="post">
           <div id="serverError" class="form-error"></div>
           <div class="field-row preset-row">
             <label class="field grow">
               <span>Server</span>
-              <select id="serverPreset" aria-label="Server preset"></select>
+              <select
+                id="serverPreset"
+                name="serverPreset"
+                aria-label="Server preset"
+                autocomplete="off"
+              ></select>
             </label>
             <button
               type="button"
@@ -599,19 +604,32 @@
               <span>Host</span>
               <input
                 id="serverHost"
+                name="host"
                 type="text"
                 placeholder="server.cockatrice.us"
                 autocomplete="off"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
                 required
               />
             </label>
             <label class="field">
               <span>Port</span>
-              <input id="serverPort" type="number" min="1" max="65535" value="443" required />
+              <input
+                id="serverPort"
+                name="port"
+                type="number"
+                min="1"
+                max="65535"
+                value="443"
+                autocomplete="off"
+                required
+              />
             </label>
             <label class="field">
               <span>Transport</span>
-              <select id="serverTransport" aria-label="Transport">
+              <select id="serverTransport" name="transport" aria-label="Transport" autocomplete="off">
                 <option value="auto">Auto</option>
                 <option value="tcp">TCP (4747)</option>
                 <option value="wss">WSS (443)</option>
@@ -623,12 +641,23 @@
           <div class="field-grid two-col">
             <label class="field">
               <span>Player name</span>
-              <input id="serverUser" type="text" placeholder="Username" autocomplete="username" required />
+              <input
+                id="serverUser"
+                name="username"
+                type="text"
+                placeholder="Username"
+                autocomplete="username"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+                required
+              />
             </label>
             <label class="field" id="passwordField">
               <span>Password</span>
               <input
                 id="serverPass"
+                name="password"
                 type="password"
                 placeholder="Blank for guest"
                 autocomplete="current-password"
@@ -639,22 +668,47 @@
           <div id="registerFields" class="field-grid two-col" hidden>
             <label class="field span-2">
               <span>Email</span>
-              <input id="serverEmail" type="email" placeholder="Required on most public servers" />
+              <input
+                id="serverEmail"
+                name="email"
+                type="email"
+                placeholder="Required on most public servers"
+                autocomplete="email"
+              />
             </label>
             <label class="field">
               <span>Real name (optional)</span>
-              <input id="serverRealName" type="text" placeholder="Optional" />
+              <input
+                id="serverRealName"
+                name="realName"
+                type="text"
+                placeholder="Optional"
+                autocomplete="name"
+              />
             </label>
             <label class="field">
               <span>Country code (optional)</span>
-              <input id="serverCountry" type="text" maxlength="4" placeholder="us" />
+              <input
+                id="serverCountry"
+                name="country"
+                type="text"
+                maxlength="4"
+                placeholder="us"
+                autocomplete="country"
+              />
             </label>
           </div>
 
           <div id="activateFields" class="field-grid" hidden>
             <label class="field span-4">
               <span>Activation token</span>
-              <input id="serverToken" type="text" placeholder="Paste token from email" autocomplete="off" />
+              <input
+                id="serverToken"
+                name="token"
+                type="text"
+                placeholder="Paste token from email"
+                autocomplete="one-time-code"
+              />
             </label>
           </div>
 
@@ -663,7 +717,7 @@
               <input type="checkbox" id="saveProfile" checked /> Save server profile
             </label>
             <label class="check" id="rememberSecretWrap">
-              <input type="checkbox" id="rememberSecret" /> Remember login
+              <input type="checkbox" id="rememberSecret" checked /> Remember login
             </label>
           </div>
 

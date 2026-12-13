@@ -4,9 +4,16 @@ import deckData from '../../app/deck-data.cjs'
 import { Feed } from './feed.js'
 import { WebStandaloneClient } from './client.js'
 import { createWebArtResolver } from './art.js'
-import { WEB_PUBLIC_SERVERS, generateBaseClientId, randomBytes } from './auth.js'
+import { WEB_PUBLIC_SERVERS, generateBaseClientId, parsePasswordVerifier, randomBytes } from './auth.js'
 
 const STORAGE_KEY = '3dtrice:webServers:v1'
+
+const AUTH_REJECTION_RE =
+  /incorrect password|verifier is unusable|legacy password downgrade|uses a legacy hash|requires a password|not activated|banned|access denied|password change|registered account|username is invalid/i
+
+function isAuthRejectionError(message) {
+  return AUTH_REJECTION_RE.test(String(message || ''))
+}
 
 function hexId() {
   const b = randomBytes(6)
@@ -18,6 +25,7 @@ function hexId() {
 export class WebServerStore {
   constructor(storage = globalThis.localStorage) {
     this.storage = storage || null
+    this.pendingAutoReconnectId = ''
     this.data = this.load()
   }
 
@@ -33,6 +41,8 @@ export class WebServerStore {
           ? parsed.baseClientId
           : generateBaseClientId(),
       lastProfileId: typeof parsed?.lastProfileId === 'string' ? parsed.lastProfileId : 'rooster-ranges',
+      autoReconnectProfileId:
+        typeof parsed?.autoReconnectProfileId === 'string' ? parsed.autoReconnectProfileId : '',
       profiles: Array.isArray(parsed?.profiles) ? parsed.profiles : [],
     }
     if (!parsed?.baseClientId) this.persist(data)
@@ -49,23 +59,85 @@ export class WebServerStore {
     return this.data.baseClientId
   }
 
+  findProfile(id) {
+    return this.data.profiles.find((p) => p.id === id) || null
+  }
+
+  findProfileByTarget(host, port, username) {
+    const cleanHost = String(host || '')
+      .trim()
+      .toLowerCase()
+    const cleanPort = Number(port) || 443
+    const cleanUser = String(username || '')
+      .trim()
+      .toLowerCase()
+    return (
+      this.data.profiles.find(
+        (p) =>
+          String(p.host || '').toLowerCase() === cleanHost &&
+          Number(p.port) === cleanPort &&
+          String(p.username || '')
+            .trim()
+            .toLowerCase() === cleanUser,
+      ) || null
+    )
+  }
+
+  hasValidVerifier(profile) {
+    return Boolean(
+      profile &&
+      profile.rememberSecret !== false &&
+      typeof profile.verifier === 'string' &&
+      parsePasswordVerifier(profile.verifier).isValid,
+    )
+  }
+
   list() {
-    const saved = this.data.profiles.map((p) => ({
-      id: p.id,
-      name: p.name || p.host,
-      host: p.host,
-      port: p.port,
-      transport: p.transport || 'auto',
-      username: p.username || '',
-      rememberSecret: false,
-      hasSecret: false,
-      saved: true,
-    }))
+    const saved = this.data.profiles.map((p) => {
+      const rememberSecret = typeof p.rememberSecret === 'boolean' ? p.rememberSecret : true
+      const hasSecret = rememberSecret && this.hasValidVerifier(p)
+      return {
+        id: p.id,
+        name: p.name || p.host,
+        host: p.host,
+        port: p.port,
+        transport: p.transport || 'auto',
+        username: p.username || '',
+        rememberSecret,
+        hasSecret,
+        guest: Boolean(rememberSecret && p.guest && !hasSecret),
+        saved: true,
+      }
+    })
     return {
       presets: WEB_PUBLIC_SERVERS,
       saved,
       lastProfileId: this.data.lastProfileId,
-      canSaveSecrets: false,
+      autoReconnectProfileId: this.data.autoReconnectProfileId || '',
+      canSaveSecrets: true,
+    }
+  }
+
+  getSecret(id, fallbackTarget = null) {
+    const p =
+      (id ? this.findProfile(id) : null) ||
+      (fallbackTarget
+        ? this.findProfileByTarget(fallbackTarget.host, fallbackTarget.port, fallbackTarget.username)
+        : null)
+    if (!this.hasValidVerifier(p)) return { password: '', storedVerifier: '' }
+    return { password: '', storedVerifier: p.verifier }
+  }
+
+  setPendingAutoReconnect(id) {
+    this.pendingAutoReconnectId = typeof id === 'string' ? id : ''
+  }
+
+  setAutoReconnect(id) {
+    const next = typeof id === 'string' ? id : ''
+    this.pendingAutoReconnectId = ''
+    if (this.data.autoReconnectProfileId !== next) {
+      this.data.autoReconnectProfileId = next
+      this.persist()
     }
   }
 
@@ -77,18 +149,33 @@ export class WebServerStore {
     const name = String(input.name || host || 'Custom server').trim()
     if (!host) throw new Error('Server host is required.')
 
-    let existing = input.id ? this.data.profiles.find((p) => p.id === input.id) : null
-    if (!existing) {
-      existing = this.data.profiles.find(
-        (p) => p.host.toLowerCase() === host.toLowerCase() && p.port === port && p.username === username,
-      )
-    }
+    let existing = input.id ? this.findProfile(input.id) : null
+    if (!existing) existing = this.findProfileByTarget(host, port, username)
+
+    const remember = input.rememberSecret === undefined ? true : Boolean(input.rememberSecret)
     const entry = existing || { id: hexId() }
+    const targetChanged =
+      existing &&
+      (String(existing.host || '').toLowerCase() !== host.toLowerCase() ||
+        Number(existing.port) !== port ||
+        String(existing.username || '')
+          .trim()
+          .toLowerCase() !== username.toLowerCase())
+
     entry.name = name
     entry.host = host
     entry.port = port
     entry.transport = transport
     entry.username = username
+    entry.rememberSecret = remember
+
+    if (!remember || targetChanged) {
+      delete entry.verifier
+      delete entry.guest
+      if (!remember && this.data.autoReconnectProfileId === entry.id) {
+        this.data.autoReconnectProfileId = ''
+      }
+    }
 
     if (!existing) this.data.profiles.push(entry)
     this.data.lastProfileId = entry.id
@@ -96,11 +183,52 @@ export class WebServerStore {
     return { id: entry.id, ...this.list() }
   }
 
+  saveVerifier(host, port, username, verifier) {
+    if (!verifier || !parsePasswordVerifier(verifier).isValid) return false
+    const match = this.findProfileByTarget(host, port, username)
+    if (!match || match.rememberSecret === false) return false
+    match.verifier = verifier
+    match.rememberSecret = true
+    delete match.guest
+    if (this.pendingAutoReconnectId === match.id) {
+      this.data.autoReconnectProfileId = match.id
+      this.pendingAutoReconnectId = ''
+    }
+    this.persist()
+    return true
+  }
+
+  markGuest(id, isGuest) {
+    const p = this.findProfile(id)
+    if (!p || p.rememberSecret === false) return
+    p.guest = Boolean(isGuest)
+    if (isGuest) delete p.verifier
+    this.persist()
+  }
+
+  clearSecret(id) {
+    const p = this.findProfile(id)
+    let changed = false
+    if (p && (p.verifier || p.guest)) {
+      delete p.verifier
+      delete p.guest
+      changed = true
+    }
+    if (this.data.autoReconnectProfileId === id) {
+      this.data.autoReconnectProfileId = ''
+      changed = true
+    }
+    if (changed) this.persist()
+  }
+
   deleteProfile(id) {
     const before = this.data.profiles.length
     this.data.profiles = this.data.profiles.filter((p) => p.id !== id)
     if (this.data.lastProfileId === id) {
       this.data.lastProfileId = this.data.profiles[0]?.id || 'rooster-ranges'
+    }
+    if (this.data.autoReconnectProfileId === id) {
+      this.data.autoReconnectProfileId = ''
     }
     if (this.data.profiles.length !== before) this.persist()
     return this.list()
@@ -176,6 +304,9 @@ export function createWebBridge(options = {}) {
   })
   standalone.on('game-packet', (packet) => {
     if (feed.packet(packet)) publish()
+  })
+  standalone.on('verifier', ({ host, port, username, verifier }) => {
+    store.saveVerifier(host, port, username, verifier)
   })
 
   async function guard(fn) {
@@ -282,27 +413,71 @@ export function createWebBridge(options = {}) {
       profiles: () => Promise.resolve(store.list()),
       saveProfile: (input) => guard(() => ({ profiles: store.saveProfile(input) })),
       deleteProfile: (id) => guard(() => ({ profiles: store.deleteProfile(id) })),
-      connect: (params = {}) =>
-        guard(async () => {
+      connect: async (params = {}) => {
+        const res = await guard(async () => {
+          const password = String(params.password || '')
+          const remember = Boolean(params.rememberSecret)
+          let profileId = params.profileId || null
+          let storedVerifier = ''
+          if (!password) {
+            const secret = store.getSecret(profileId, {
+              host: params.host,
+              port: params.port,
+              username: params.username,
+            })
+            storedVerifier = secret.storedVerifier
+          }
           if (params.saveProfile) {
-            store.saveProfile({
-              id: params.profileId,
+            const saved = store.saveProfile({
+              id: profileId,
               name: params.name,
               host: params.host,
               port: params.port,
               transport: params.transport,
               username: params.username,
+              rememberSecret: remember,
             })
+            profileId = saved.id
+            if (!password && !storedVerifier && remember) {
+              storedVerifier = store.getSecret(profileId).storedVerifier
+            }
           }
-          const res = await standalone.connect({
-            host: params.host,
-            port: params.port,
-            transport: params.transport,
-            username: params.username,
-            password: String(params.password || ''),
-          })
-          return { ...res, profiles: store.list() }
-        }),
+          store.setPendingAutoReconnect(params.saveProfile && remember ? profileId : '')
+          try {
+            const connected = await standalone.connect({
+              host: params.host,
+              port: params.port,
+              transport: params.transport,
+              username: params.username,
+              password,
+              storedVerifier,
+            })
+            if (params.saveProfile && remember && profileId) {
+              const hasVerifier = Boolean(store.getSecret(profileId).storedVerifier)
+              if (hasVerifier) {
+                store.setAutoReconnect(profileId)
+              } else if (!password && !storedVerifier) {
+                store.markGuest(profileId, true)
+                store.setAutoReconnect(profileId)
+              } else {
+                store.setAutoReconnect('')
+              }
+            } else {
+              store.setAutoReconnect('')
+            }
+            return { ...connected, profiles: store.list() }
+          } catch (err) {
+            store.setPendingAutoReconnect('')
+            if (profileId && isAuthRejectionError(err?.message)) {
+              if (!password && storedVerifier) store.clearSecret(profileId)
+              else if (params.autoReconnect) store.setAutoReconnect('')
+            }
+            throw err
+          }
+        })
+        if (!res.ok) res.profiles = store.list()
+        return res
+      },
       register: (params = {}) =>
         guard(async () => {
           const res = await standalone.register(params)
@@ -310,9 +485,10 @@ export function createWebBridge(options = {}) {
         }),
       activate: (params = {}) => guard(() => standalone.activate(params)),
       disconnect() {
+        store.setAutoReconnect('')
         standalone.disconnect('')
         if (feed.clearClient('standalone')) publish()
-        return Promise.resolve({ ok: true, state: standalone.snapshot() })
+        return Promise.resolve({ ok: true, state: standalone.snapshot(), profiles: store.list() })
       },
       listRooms: () => guard(() => standalone.listRooms()),
       joinRoom: (roomId) => guard(() => standalone.joinRoom(roomId)),

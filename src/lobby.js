@@ -120,6 +120,8 @@ export function createLobby({
     el('paneCompanion').hidden = true
     const tcpOpt = el('serverTransport')?.querySelector('option[value="tcp"]')
     if (tcpOpt) tcpOpt.remove()
+    el('rememberSecretWrap').title =
+      'Store a secure login verifier in this browser and stay signed in across page loads (never saves your plaintext password)'
   }
 
   let serverState = {
@@ -134,13 +136,22 @@ export function createLobby({
     error: '',
     needsActivation: null,
   }
-  let profileData = { presets: [], saved: [], lastProfileId: 'rooster-ranges', canSaveSecrets: false }
+  let profileData = {
+    presets: [],
+    saved: [],
+    lastProfileId: 'rooster-ranges',
+    autoReconnectProfileId: '',
+    canSaveSecrets: false,
+  }
   let authMode = 'login' // 'login' | 'register' | 'activate'
   let activeTab = 'standalone' // 'standalone' | 'companion'
   let pendingJoin = null // { roomId, gameId, spectator, title }
   let lastChatCount = 0
   let lastMotdRaw = ''
   let lastCreateGamePrefs = loadCreateGamePrefs(storage)
+  let formInitialized = false
+  let connectGeneration = 0
+  let silentAutoReconnect = false
 
   const MOTD_TAGS = new Set([
     'B',
@@ -242,6 +253,10 @@ export function createLobby({
     el('modeLogin').hidden = mode === 'login'
     el('modeRegister').hidden = mode === 'register'
     el('modeActivate').hidden = mode === 'activate'
+    el('serverPass').setAttribute(
+      'autocomplete',
+      mode === 'register' ? 'new-password' : mode === 'activate' ? 'off' : 'current-password',
+    )
     el('serverSubmit').textContent =
       mode === 'register'
         ? 'Create account & sign in'
@@ -251,7 +266,40 @@ export function createLobby({
     el('serverError').textContent = ''
   }
 
-  function populatePresets(selectId = null) {
+  function findMatchingSavedProfile(host, port, username) {
+    const cleanHost = String(host || '')
+      .trim()
+      .toLowerCase()
+    const cleanPort = Number(port) || (isWeb ? 443 : 4747)
+    const cleanUser = String(username || '')
+      .trim()
+      .toLowerCase()
+    if (!cleanHost) return null
+    return (
+      profileData.saved.find(
+        (p) =>
+          String(p.host || '').toLowerCase() === cleanHost &&
+          Number(p.port) === cleanPort &&
+          String(p.username || '')
+            .trim()
+            .toLowerCase() === cleanUser,
+      ) || null
+    )
+  }
+
+  function updatePasswordPlaceholder() {
+    const matched = findMatchingSavedProfile(
+      el('serverHost').value,
+      el('serverPort').value,
+      el('serverUser').value,
+    )
+    el('serverPass').placeholder = matched?.hasSecret
+      ? 'Saved login stored (leave blank to reuse)'
+      : 'Blank for guest'
+    return matched
+  }
+
+  function populatePresets(selectId = null, { preserveInputs = false, forceClearPassword = false } = {}) {
     const select = el('serverPreset')
     const current = selectId ?? select.value ?? profileData.lastProfileId
     const frag = document.createDocumentFragment()
@@ -282,35 +330,147 @@ export function createLobby({
       '__custom__',
     ]
     select.value = allIds.includes(current) ? current : allIds[0]
-    applyPresetSelection(select.value)
+    applyPresetSelection(select.value, { preserveInputs, forceClearPassword })
   }
 
-  function applyPresetSelection(id) {
+  function applyPresetSelection(id, { preserveInputs = false, forceClearPassword = false } = {}) {
     const saved = profileData.saved.find((p) => p.id === id)
     const preset = profileData.presets.find((p) => p.id === id)
     el('deleteProfile').hidden = !saved
+
+    const currentHost = String(el('serverHost').value || '').trim()
+    const currentPort = Number(el('serverPort').value) || 0
+    const currentUser = String(el('serverUser').value || '').trim()
+    const defaultRemember = Boolean(profileData.canSaveSecrets)
+
+    if (preserveInputs) {
+      if (saved) {
+        if (!currentHost) {
+          el('serverHost').value = saved.host
+          el('serverPort').value = saved.port
+          el('serverTransport').value = saved.transport || 'auto'
+        }
+        if (!currentUser && saved.username) el('serverUser').value = saved.username
+        if (!formInitialized) el('rememberSecret').checked = Boolean(saved.rememberSecret)
+      } else if (preset) {
+        if (!currentHost) {
+          el('serverHost').value = preset.host
+          el('serverPort').value = preset.port
+          el('serverTransport').value = 'auto'
+        }
+        if (!formInitialized) el('rememberSecret').checked = defaultRemember
+      } else if (!formInitialized) {
+        if (!currentHost) {
+          el('serverHost').value = ''
+          el('serverPort').value = isWeb ? 443 : 4747
+          el('serverTransport').value = 'auto'
+        }
+        el('rememberSecret').checked = defaultRemember
+      }
+      formInitialized = true
+      updatePasswordPlaceholder()
+      return
+    }
+
     if (saved) {
+      const sameTarget =
+        currentHost.toLowerCase() === String(saved.host || '').toLowerCase() &&
+        currentPort === Number(saved.port) &&
+        currentUser.toLowerCase() === String(saved.username || '').toLowerCase()
       el('serverHost').value = saved.host
       el('serverPort').value = saved.port
       el('serverTransport').value = saved.transport || 'auto'
       el('serverUser').value = saved.username || ''
-      el('serverPass').value = ''
-      el('serverPass').placeholder = saved.hasSecret
-        ? 'Saved login stored (leave blank to reuse)'
-        : 'Blank for guest'
+      if (forceClearPassword || !sameTarget) el('serverPass').value = ''
       el('rememberSecret').checked = Boolean(saved.rememberSecret)
+      formInitialized = true
+      updatePasswordPlaceholder()
       return
     }
-    el('serverPass').placeholder = 'Blank for guest'
     if (preset) {
+      const sameTarget =
+        currentHost.toLowerCase() === String(preset.host || '').toLowerCase() &&
+        currentPort === Number(preset.port)
       el('serverHost').value = preset.host
       el('serverPort').value = preset.port
       el('serverTransport').value = 'auto'
-      el('rememberSecret').checked = false
+      if (forceClearPassword || !sameTarget) el('serverPass').value = ''
+      el('rememberSecret').checked = defaultRemember
     } else {
       el('serverHost').value = ''
       el('serverPort').value = isWeb ? 443 : 4747
       el('serverTransport').value = 'auto'
+      if (forceClearPassword || currentHost) el('serverPass').value = ''
+      el('rememberSecret').checked = defaultRemember
+    }
+    formInitialized = true
+    updatePasswordPlaceholder()
+  }
+
+  async function storeBrowserCredential({ username, password, host }) {
+    if (!isWeb || !username || !password) return
+    const creds = globalThis.navigator?.credentials
+    const PasswordCred = globalThis.window?.PasswordCredential || globalThis.PasswordCredential
+    if (!creds?.store || typeof PasswordCred !== 'function') return
+    try {
+      const cred = new PasswordCred({
+        id: username,
+        password,
+        name: host ? `${username} (${host})` : username,
+      })
+      await creds.store(cred)
+    } catch {}
+  }
+
+  async function trySilentBrowserCredential() {
+    if (!isWeb || serverState.connected || authMode !== 'login') return
+    if (el('serverPass').value) return
+    if (updatePasswordPlaceholder()?.hasSecret) return
+    const creds = globalThis.navigator?.credentials
+    if (!creds?.get) return
+    try {
+      const cred = await creds.get({ password: true, mediation: 'silent' })
+      if (!cred || cred.type !== 'password' || !cred.password) return
+      if (!el('connect').open || serverState.connected || authMode !== 'login' || el('serverPass').value)
+        return
+      const currentUser = el('serverUser').value.trim()
+      if (currentUser && cred.id && currentUser.toLowerCase() !== String(cred.id).toLowerCase()) return
+      if (!currentUser && cred.id) el('serverUser').value = cred.id
+      el('serverPass').value = cred.password
+      updatePasswordPlaceholder()
+    } catch {}
+  }
+
+  async function tryAutoReconnect(target) {
+    if (!target || serverState.connected) return
+    const gen = ++connectGeneration
+    silentAutoReconnect = true
+    try {
+      const res = await api.connect({
+        host: target.host,
+        port: target.port,
+        transport: target.transport,
+        username: target.username,
+        password: '',
+        profileId: target.id,
+        name: target.name,
+        saveProfile: true,
+        rememberSecret: true,
+        autoReconnect: true,
+      })
+      if (gen !== connectGeneration) return
+      if (res.profiles) {
+        profileData = res.profiles
+        populatePresets(profileData.lastProfileId, { preserveInputs: true })
+      }
+      if (res.state) onServerState(res.state)
+      if (res.ok) {
+        toast(`Reconnected to ${res.state?.server?.name || target.host}`)
+      } else if (!el('connect').open) {
+        el('serverError').textContent = ''
+      }
+    } finally {
+      if (gen === connectGeneration) silentAutoReconnect = false
     }
   }
 
@@ -351,7 +511,9 @@ export function createLobby({
           : authMode === 'activate'
             ? 'Activate & sign in'
             : 'Sign in to server'
-      if (serverState.error) el('serverError').textContent = serverState.error
+      if (serverState.error && !(silentAutoReconnect && !el('connect').open)) {
+        el('serverError').textContent = serverState.error
+      }
     }
 
     if (serverState.needsActivation && !connected && authMode !== 'activate') {
@@ -360,7 +522,9 @@ export function createLobby({
       el('serverPort').value = a.port || el('serverPort').value
       el('serverUser').value = a.username || el('serverUser').value
       setAuthMode('activate')
-      if (serverState.error) el('serverError').textContent = serverState.error
+      if (serverState.error && !(silentAutoReconnect && !el('connect').open)) {
+        el('serverError').textContent = serverState.error
+      }
     }
   }
 
@@ -664,27 +828,48 @@ export function createLobby({
   el('modeActivate').onclick = () => setAuthMode('activate')
 
   el('serverPreset').onchange = () => applyPresetSelection(el('serverPreset').value)
+  el('serverHost').oninput =
+    el('serverPort').oninput =
+    el('serverUser').oninput =
+      () => updatePasswordPlaceholder()
+  el('saveProfile').onchange = () => {
+    if (!el('saveProfile').checked) el('rememberSecret').checked = false
+  }
+  el('rememberSecret').onchange = () => {
+    if (el('rememberSecret').checked) el('saveProfile').checked = true
+  }
 
   el('deleteProfile').onclick = async () => {
     const id = el('serverPreset').value
     const res = await api.deleteProfile(id)
     if (res.ok && res.profiles) {
       profileData = res.profiles
-      populatePresets()
+      populatePresets(null, { forceClearPassword: true })
       toast('Saved profile removed')
     }
   }
 
   el('authForm').onsubmit = async (e) => {
     e.preventDefault()
+    connectGeneration++
+    silentAutoReconnect = false
     el('serverError').textContent = ''
     const host = el('serverHost').value.trim()
-    const port = Number(el('serverPort').value) || 4747
+    const port = Number(el('serverPort').value) || (isWeb ? 443 : 4747)
     const transport = el('serverTransport').value
     const username = el('serverUser').value.trim()
     const password = el('serverPass').value
     const selectedId = el('serverPreset').value
-    const savedProfile = profileData.saved.find((p) => p.id === selectedId)
+    const selectedSaved = profileData.saved.find((p) => p.id === selectedId)
+    const matchedSaved =
+      (selectedSaved &&
+      String(selectedSaved.host || '').toLowerCase() === host.toLowerCase() &&
+      Number(selectedSaved.port) === port &&
+      String(selectedSaved.username || '')
+        .trim()
+        .toLowerCase() === username.toLowerCase()
+        ? selectedSaved
+        : findMatchingSavedProfile(host, port, username)) || null
     const preset = profileData.presets.find((p) => p.id === selectedId)
 
     let res
@@ -715,8 +900,8 @@ export function createLobby({
         transport,
         username,
         password,
-        profileId: savedProfile ? savedProfile.id : null,
-        name: savedProfile?.name || preset?.name || host,
+        profileId: matchedSaved ? matchedSaved.id : null,
+        name: matchedSaved?.name || preset?.name || host,
         saveProfile: el('saveProfile').checked,
         rememberSecret: el('rememberSecret').checked,
       })
@@ -724,7 +909,7 @@ export function createLobby({
 
     if (res.profiles) {
       profileData = res.profiles
-      populatePresets(profileData.lastProfileId)
+      populatePresets(profileData.lastProfileId, { preserveInputs: true })
     }
     if (res.state) onServerState(res.state)
     if (!res.ok) {
@@ -736,6 +921,7 @@ export function createLobby({
       el('serverError').textContent = 'Account created. Enter the activation token sent to your email.'
       return
     }
+    void storeBrowserCredential({ username, password, host })
     el('connect').close()
     el('lobby').showModal()
     toast(`Connected to ${res.state?.server?.name || host}`)
@@ -746,11 +932,23 @@ export function createLobby({
     renderLobby()
     el('lobby').showModal()
   }
-  el('disconnectFromConnect').onclick = el('lobbyDisconnect').onclick = async () => {
+  async function disconnect() {
+    connectGeneration++
+    silentAutoReconnect = false
+    if (isWeb) {
+      try {
+        await globalThis.navigator?.credentials?.preventSilentAccess?.()
+      } catch {}
+    }
     const res = await api.disconnect()
+    if (res.profiles) {
+      profileData = res.profiles
+      populatePresets(profileData.lastProfileId, { preserveInputs: true })
+    }
     if (res.state) onServerState(res.state)
     if (el('lobby').open) el('lobby').close()
   }
+  el('disconnectFromConnect').onclick = el('lobbyDisconnect').onclick = disconnect
   el('lobbyBtn').onclick = () => {
     renderLobby()
     el('lobby').showModal()
@@ -897,8 +1095,14 @@ export function createLobby({
   async function init() {
     const [profiles, state] = await Promise.all([api.profiles(), api.state()])
     profileData = profiles
-    populatePresets(profiles.lastProfileId)
+    populatePresets(profiles.lastProfileId, { preserveInputs: true })
     onServerState(state)
+    if (!state.connected && state.status === 'disconnected' && profiles.autoReconnectProfileId) {
+      const target = profiles.saved.find((p) => p.id === profiles.autoReconnectProfileId)
+      if (target && target.rememberSecret && (target.hasSecret || target.guest)) {
+        void tryAutoReconnect(target)
+      }
+    }
   }
 
   return {
@@ -907,21 +1111,27 @@ export function createLobby({
     openConnect: async (tab = 'standalone') => {
       const [profiles, state] = await Promise.all([api.profiles(), api.state()])
       profileData = profiles
-      populatePresets(profiles.lastProfileId)
+      const selectId = formInitialized
+        ? el('serverPreset').value || profiles.lastProfileId
+        : profiles.lastProfileId
+      populatePresets(selectId, { preserveInputs: true })
       onServerState(state)
+      if (!state.error) el('serverError').textContent = ''
       setTab(tab)
       el('connect').showModal()
+      if (!state.connected && activeTab === 'standalone' && authMode === 'login') {
+        void trySilentBrowserCredential()
+        const matched = updatePasswordPlaceholder()
+        if (!el('serverUser').value.trim()) el('serverUser').focus()
+        else if (!el('serverPass').value && !matched?.hasSecret) el('serverPass').focus()
+      }
     },
     openLobby: () => {
       renderLobby()
       el('lobby').showModal()
     },
     leaveGame,
-    disconnect: async () => {
-      const res = await api.disconnect()
-      if (res.state) onServerState(res.state)
-      if (el('lobby').open) el('lobby').close()
-    },
+    disconnect,
     selectDeck: (gameId, xml) => api.selectDeck(gameId, xml),
     readyStart: (gameId, ready, forceStart = false) => api.readyStart(gameId, ready, forceStart),
   }

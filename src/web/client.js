@@ -638,9 +638,26 @@ export class WebStandaloneClient {
       auth
         .generatePasswordVerifier(password)
         .then((upgraded) =>
-          this.sendSessionCommand({ submit_password_verifier: { password_verifier: upgraded } }),
+          this.sendSessionCommand({ submit_password_verifier: { password_verifier: upgraded } }).then((r) => {
+            if (r.response_code === ResponseCode.RespOk && this.server && this.user) {
+              this.emit('verifier', {
+                host: this.server.host,
+                port: this.server.port,
+                username: this.user.name,
+                verifier: upgraded,
+              })
+            }
+          }),
         )
         .catch(() => {})
+    } else if (this.derivedVerifier) {
+      this.emit('verifier', {
+        host: this.server.host,
+        port: this.server.port,
+        username: this.user.name,
+        verifier: this.derivedVerifier,
+      })
+      this.derivedVerifier = ''
     }
 
     this.startPing()
