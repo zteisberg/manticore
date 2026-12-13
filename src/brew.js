@@ -20,10 +20,10 @@ export function node(tag, text = '', cls = '') {
   if (text) e.textContent = text
   return e
 }
-export function button(label, fn, title = label) {
+export function button(label, fn, title = '') {
   const b = node('button', label, 'action')
   b.type = 'button'
-  b.title = title
+  if (title) b.title = title
   b.onclick = fn
   return b
 }
@@ -85,13 +85,17 @@ export function createBrew({
     const filter = field('', 'Search decks or folders')
     row(
       filter,
-      button('Duplicate current', () => {
-        const d = structuredClone(current())
-        d.name += ' (copy)'
-        d.favorite = false
-        load(lib.start(d))
-        close()
-      }),
+      button(
+        'Duplicate current',
+        () => {
+          const d = structuredClone(current())
+          d.name += ' (copy)'
+          d.favorite = false
+          load(lib.start(d))
+          close()
+        },
+        'Make an editable copy of the active deck',
+      ),
     )
     line('Stored on this device. Export text to keep a portable list with card tags and Considering.')
     const grid = node('div', '', 'brew-covers')
@@ -110,10 +114,14 @@ export function createBrew({
           continue
         const tile = node('div', '', 'brew-cover')
         const cover = allCards(d).find((c) => c.name === d.bannerCard) || d.side[0] || d.main[0]
-        const open = button(d.name, () => {
-          load(lib.select(r))
-          close()
-        })
+        const open = button(
+          d.name,
+          () => {
+            load(lib.select(r))
+            close()
+          },
+          'Load in deck editor',
+        )
         if (cover) open.prepend(thumb(cover))
         tile.append(
           open,
@@ -168,23 +176,21 @@ export function createBrew({
               confirmId = r.id
               display()
             },
-            'Delete ' + d.name,
+            'Remove ' + d.name + ' from local library',
           )
           delBtn.classList.add('danger')
-          bar.append(
-            folder,
-            button(
-              d.favorite ? '★' : '☆',
-              () => {
-                confirmId = null
-                d.favorite = !d.favorite
-                update()
-                display()
-              },
-              'Toggle favorite',
-            ),
-            delBtn,
+          const favBtn = button(
+            d.favorite ? '★' : '☆',
+            () => {
+              confirmId = null
+              d.favorite = !d.favorite
+              update()
+              display()
+            },
+            d.favorite ? 'Remove from favorites' : 'Pin deck to top of My decks',
           )
+          favBtn.setAttribute('aria-label', favBtn.title + ' · ' + d.name)
+          bar.append(folder, favBtn, delBtn)
         }
         tile.append(bar)
         grid.append(tile)
@@ -223,27 +229,43 @@ export function createBrew({
       ...Object.entries(sections)
         .filter(([k]) => k !== zone)
         .map(([k, n]) =>
-          button('Move to ' + n, () => {
-            move(zone, c, k, true)
-            close()
-          }),
+          button(
+            'Move to ' + n,
+            () => {
+              move(zone, c, k, true)
+              close()
+            },
+            'Move all copies to ' + n,
+          ),
         ),
     )
     row(
-      button('Printing', () => {
-        close()
-        printing(zone, c)
-      }),
-      button('Set cover', () => {
-        current().bannerCard = c.name
-        current().bannerProviderId = c.print
-        save('Set deck cover')
-        close()
-      }),
-      button('Remove all', () => {
-        adjust(zone, c, -c.count)
-        close()
-      }),
+      button(
+        'Printing',
+        () => {
+          close()
+          printing(zone, c)
+        },
+        'Choose a specific set printing or artwork',
+      ),
+      button(
+        'Set cover',
+        () => {
+          current().bannerCard = c.name
+          current().bannerProviderId = c.print
+          save('Set deck cover')
+          close()
+        },
+        'Use this card art as the deck cover in My decks',
+      ),
+      button(
+        'Remove all',
+        () => {
+          adjust(zone, c, -c.count)
+          close()
+        },
+        'Remove all copies from this section',
+      ),
     )
     line(
       'Alt+1 / 2 adjusts copies · Alt+3 moves to Commander · Alt+4 moves to Considering · Shift+click edits a card.',
@@ -258,12 +280,16 @@ export function createBrew({
     if (!issues.length) line('No issues found.')
     for (const issue of issues) line(issue)
     row(
-      button('Refresh checks', async (e) => {
-        const trigger = e.currentTarget
-        trigger.disabled = true
-        await hydrate(allCards(current()).map((c) => c.name))
-        if (trigger.isConnected && el('brewDialog').open) check()
-      }),
+      button(
+        'Refresh checks',
+        async (e) => {
+          const trigger = e.currentTarget
+          trigger.disabled = true
+          await hydrate(allCards(current()).map((c) => c.name))
+          if (trigger.isConnected && el('brewDialog').open) check()
+        },
+        'Re-fetch card metadata and re-run legality checks',
+      ),
       button('Back to deck', close),
     )
   }
@@ -302,17 +328,25 @@ export function createBrew({
     for (const [i, r] of steps.entries()) {
       row(
         node('span', new Date(r.at).toLocaleString() + ' · ' + r.label),
-        button('Compare', () => {
-          pick.value = String(i)
-          compare()
-          body.scrollTop = 0
-        }),
-        button('Restore previous', () => {
-          const d = structuredClone(r.deck)
-          lib.save(d, 'Restore version')
-          load(d)
-          close()
-        }),
+        button(
+          'Compare',
+          () => {
+            pick.value = String(i)
+            compare()
+            body.scrollTop = 0
+          },
+          'Show card differences against the current deck',
+        ),
+        button(
+          'Restore previous',
+          () => {
+            const d = structuredClone(r.deck)
+            lib.save(d, 'Restore version')
+            load(d)
+            close()
+          },
+          'Revert the deck to this snapshot (saved as a new history step)',
+        ),
       )
     }
   }
@@ -330,12 +364,16 @@ export function createBrew({
             const name = part.slice(2, -2),
               c = allCards(current()).find((x) => key(x) === name.toLowerCase()) || { name }
             p.append(
-              button(name, () => {
-                const pic = thumb(c)
-                pic.className = 'brew-face'
-                p.after(pic)
-                pic.onclick = () => pic.remove()
-              }),
+              button(
+                name,
+                () => {
+                  const pic = thumb(c)
+                  pic.className = 'brew-face'
+                  p.after(pic)
+                  pic.onclick = () => pic.remove()
+                },
+                'Click to preview card art',
+              ),
             )
           } else if (part.startsWith('**')) p.append(node('strong', part.slice(2, -2)))
           else p.append(part)
@@ -379,40 +417,56 @@ export function createBrew({
     }
     row(
       name,
-      button('Save package', () => {
-        const cards = parse(list)
-        if (!cards?.length || !name.value.trim()) {
-          report.textContent ||= 'Enter a package name and cards.'
-          return
-        }
-        shelf.packages.push({ name: name.value.trim(), cards })
-        lib.persist()
-        organize()
-      }),
+      button(
+        'Save package',
+        () => {
+          const cards = parse(list)
+          if (!cards?.length || !name.value.trim()) {
+            report.textContent ||= 'Enter a package name and cards.'
+            return
+          }
+          shelf.packages.push({ name: name.value.trim(), cards })
+          lib.persist()
+          organize()
+        },
+        'Save these cards as a reusable package',
+      ),
     )
     body.append(list, report)
     for (const pack of shelf.packages) {
       row(
         node('strong', pack.name + ' · ' + count(pack.cards)),
-        button('Add to deck', async (e) => {
-          e.currentTarget.disabled = true
-          const d = current()
-          await hydrate([...pack.cards, ...d.side].map((c) => c.name))
-          if (current() !== d || !report.isConnected || !el('brewDialog').open) return
-          const before = count(d.main)
-          addPackage(d, pack.cards, meta)
-          save('Add ' + pack.name)
-          report.textContent = 'Added ' + (count(d.main) - before) + ' cards.'
-        }),
-        button('View', () => {
-          list.value = serializeDeckText({ main: pack.cards })
-          name.value = pack.name
-        }),
-        button('Remove', () => {
-          shelf.packages = shelf.packages.filter((p) => p !== pack)
-          lib.persist()
-          organize()
-        }),
+        button(
+          'Add to deck',
+          async (e) => {
+            e.currentTarget.disabled = true
+            const d = current()
+            await hydrate([...pack.cards, ...d.side].map((c) => c.name))
+            if (current() !== d || !report.isConnected || !el('brewDialog').open) return
+            const before = count(d.main)
+            addPackage(d, pack.cards, meta)
+            save('Add ' + pack.name)
+            report.textContent = 'Added ' + (count(d.main) - before) + ' cards.'
+          },
+          'Top up main deck with this package (skips banned and off-color cards)',
+        ),
+        button(
+          'View',
+          () => {
+            list.value = serializeDeckText({ main: pack.cards })
+            name.value = pack.name
+          },
+          'Load this package into the editor above',
+        ),
+        button(
+          'Remove',
+          () => {
+            shelf.packages = shelf.packages.filter((p) => p !== pack)
+            lib.persist()
+            organize()
+          },
+          'Delete this saved package',
+        ),
       )
     }
     heading('Owned cards')
@@ -433,16 +487,20 @@ export function createBrew({
           .join('\n') || 'None')
     }
     row(
-      button('Save collection', () => {
-        const cards = parse(owned)
-        if (!cards) {
-          missing.textContent = report.textContent
-          return
-        }
-        shelf.collection = cards
-        lib.persist()
-        show()
-      }),
+      button(
+        'Save collection',
+        () => {
+          const cards = parse(owned)
+          if (!cards) {
+            missing.textContent = report.textContent
+            return
+          }
+          shelf.collection = cards
+          lib.persist()
+          show()
+        },
+        'Save owned cards and recalculate missing cards below',
+      ),
     )
     body.append(missing)
     show()
@@ -465,12 +523,16 @@ export function createBrew({
     if (s.unknown) {
       line(s.unknown + ' cards missing data. Statistics are partial.')
       row(
-        button('Refresh analysis', async (e) => {
-          const b = e.currentTarget
-          b.disabled = true
-          await hydrate(allCards(current()).map((c) => c.name))
-          if (b.isConnected && el('brewDialog').open) analysis()
-        }),
+        button(
+          'Refresh analysis',
+          async (e) => {
+            const b = e.currentTarget
+            b.disabled = true
+            await hydrate(allCards(current()).map((c) => c.name))
+            if (b.isConnected && el('brewDialog').open) analysis()
+          },
+          'Fetch missing card data and recalculate statistics',
+        ),
       )
     }
     function bars(label, values) {
@@ -539,7 +601,7 @@ export function createBrew({
     const graph = node('div')
     heading('Opening lands · 500 simulated hands')
     body.append(graph)
-    row(button('Run again', run))
+    row(button('Run again', run, 'Run another 500 simulated opening hands'))
     run()
     heading('Tokens & emblems')
     line(
@@ -574,26 +636,38 @@ export function createBrew({
             'strong',
             s.d.name + ' · ' + (stats.unknown ? 'Land data incomplete' : stats.lands + ' lands'),
           ),
-          button('Draw', () => {
-            if (!s.bottom && s.stock.length) s.hand.push(s.stock.shift())
-            render()
-          }),
-          button('Mulligan', () => {
-            s.stock = shuffle(copies(s.d.main))
-            s.hand = s.stock.splice(0, 7)
-            s.bottom = Math.min(s.hand.length, s.mulls++)
-            render()
-          }),
+          button(
+            'Draw',
+            () => {
+              if (!s.bottom && s.stock.length) s.hand.push(s.stock.shift())
+              render()
+            },
+            s.bottom ? 'Put bottom cards back before drawing' : 'Draw the next card from the library',
+          ),
+          button(
+            'Mulligan',
+            () => {
+              s.stock = shuffle(copies(s.d.main))
+              s.hand = s.stock.splice(0, 7)
+              s.bottom = Math.min(s.hand.length, s.mulls++)
+              render()
+            },
+            'Shuffle hand back and draw 7 (London mulligan; first is free)',
+          ),
           node('span', s.bottom ? 'Click ' + s.bottom + ' to put on bottom' : s.mulls + ' mulligans'),
         )
         for (const c of s.hand) {
-          const b = button(c.name, () => {
-            if (!s.bottom) return
-            s.stock.push(c)
-            s.hand.splice(s.hand.indexOf(c), 1)
-            s.bottom--
-            render()
-          })
+          const b = button(
+            c.name,
+            () => {
+              if (!s.bottom) return
+              s.stock.push(c)
+              s.hand.splice(s.hand.indexOf(c), 1)
+              s.bottom--
+              render()
+            },
+            s.bottom ? 'Put on bottom of library' : '',
+          )
           b.prepend(thumb(c))
           cards.append(b)
         }
@@ -601,7 +675,7 @@ export function createBrew({
       }
     }
     line('Compare two draws, or mulligan each hand independently. First mulligan is free.')
-    row(other, button('Deal again', deal))
+    row(other, button('Deal again', deal, 'Shuffle and deal fresh 7-card opening hands'))
     other.onchange = deal
     body.append(area)
     deal()
@@ -618,13 +692,17 @@ export function createBrew({
       return pick
     })
     row(
-      button('Start practice', () => {
-        const others = seats.map((s) => lib.records.get(s.value)?.deck).filter(Boolean)
-        if (!current().main.length || !others.length)
-          return line('Choose at least two decks with main deck cards.')
-        close()
-        launch([current(), ...others])
-      }),
+      button(
+        'Start practice',
+        () => {
+          const others = seats.map((s) => lib.records.get(s.value)?.deck).filter(Boolean)
+          if (!current().main.length || !others.length)
+            return line('Choose at least two decks with main deck cards.')
+          close()
+          launch([current(), ...others])
+        },
+        'Launch the 3D table with the selected seats',
+      ),
     )
   }
   for (const [id, fn] of Object.entries({

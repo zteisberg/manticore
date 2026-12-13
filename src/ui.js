@@ -64,6 +64,7 @@ import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
 import { loadHandSortSettings, saveHandSortSettings, sortHandCards, applyHandSort } from './hand-sort.js'
+import { installTooltips } from './tooltips.js'
 const sfx = createSfx()
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
@@ -170,11 +171,13 @@ function setupDialogs() {
     }
     for (const x of d.querySelectorAll('.close')) {
       x.replaceChildren(createElement(X))
+      if (!x.hasAttribute('aria-label')) x.setAttribute('aria-label', 'Close')
       x.onclick = () => d.close()
     }
   }
 }
 setupDialogs()
+installTooltips()
 document.addEventListener(
   'contextmenu',
   (e) => {
@@ -348,7 +351,8 @@ function syncHandSortUi(source = game) {
   const sortBtn = el('handSortBtn')
   if (sortBtn) {
     sortBtn.disabled = visibleCount < 2
-    sortBtn.title = `Sort hand by ${modeLabel}`
+    sortBtn.title =
+      visibleCount < 2 ? 'Need at least 2 cards in hand to sort' : `Sort hand now by ${modeLabel}`
   }
   for (const btn of el('handSortBy')?.querySelectorAll('button[data-sort]') || []) {
     btn.setAttribute('aria-pressed', String(btn.dataset.sort === handSort.by))
@@ -470,6 +474,7 @@ async function getCardMetaOne(name) {
 function syncDrawerVisibility() {
   el('cardDrawer').hidden = !drawerOpen
   el('cardDrawerBtn').setAttribute('aria-pressed', String(drawerOpen))
+  el('cardDrawerBtn').title = drawerOpen ? 'Hide card preview drawer (I)' : 'Show card preview drawer (I)'
   el('drawerArtWrap').hidden = drawerMode === 'text'
   el('drawerTextWrap').hidden = drawerMode === 'art'
   for (const btn of el('drawerModes').querySelectorAll('button[data-mode]')) {
@@ -657,7 +662,7 @@ function syncAudioUi() {
   const cfg = sfx.getSettings()
   icon('sound', cfg.enabled ? Volume2 : VolumeX)
   el('sound').setAttribute('aria-pressed', String(cfg.enabled))
-  el('sound').title = cfg.enabled ? 'Mute sound (M)' : 'Unmute sound (M)'
+  el('sound').title = cfg.enabled ? 'Mute sound effects (M)' : 'Unmute sound effects (M)'
   const pct = Math.round(cfg.volume * 100)
   if (el('optSoundEnabled')) el('optSoundEnabled').checked = cfg.enabled
   if (el('optSoundVolume')) el('optSoundVolume').value = String(pct)
@@ -693,6 +698,9 @@ function updateMenu() {
     : busy
       ? 'Connecting to server…'
       : 'Connect to server'
+  el('menuConnect').title = connected
+    ? 'Browse rooms, chat, and join or host tables'
+    : 'Sign in to a Cockatrice server for live matches'
   el('menuDisconnect').hidden = !connected && !busy
   el('menuSubtitle').textContent = connected
     ? `Connected to ${s.server?.name || s.server?.host} as ${s.user?.name || 'Player'}`
@@ -758,7 +766,15 @@ function render(instant = false) {
   for (const [i, b] of phaseButtons.entries()) {
     b.disabled = !playable
     const key = b.getAttribute('aria-keyshortcuts')
-    b.title = playable ? phases[i] + (key ? ` (${key})` : '') + (phaseHints[i] || '') : phases[i]
+    if (playable) {
+      const base =
+        phases[i] === phaseLabels[i] && !key && !phaseHints[i] ? `Switch to ${phases[i]}` : phases[i]
+      b.title = base + (key ? ` (${key})` : '') + (phaseHints[i] || '')
+    } else if (phases[i] !== phaseLabels[i]) {
+      b.title = phases[i]
+    } else {
+      b.removeAttribute('title')
+    }
     if (i === game.phase) b.setAttribute('aria-current', 'step')
     else b.removeAttribute('aria-current')
     b.classList.toggle('past', i < game.phase)
@@ -827,7 +843,8 @@ function render(instant = false) {
         btn.type = 'button'
         btn.className = 'life-step ' + cls
         btn.textContent = label
-        btn.title = `${stepDelta > 0 ? '+' : '−'}1 life (Shift for ±5)`
+        btn.title = `${stepDelta > 0 ? '+' : '−'}1 life (Shift for ${stepDelta > 0 ? '+' : '−'}5)`
+        btn.setAttribute('aria-label', `${stepDelta > 0 ? 'Gain' : 'Lose'} 1 life · ${p.name}`)
         btn.onclick = (e) => {
           e.stopPropagation()
           if (deck) {
@@ -843,7 +860,7 @@ function render(instant = false) {
       }
     }
     const numbers = box.querySelector('.numbers')
-    numbers.title = 'Browse zones'
+    numbers.title = 'Click to browse zones'
     numbers.onclick = () => browse(idx, 'table')
     if (live && !game.started && game.interactive) {
       numbers.textContent = p.ready ? 'Ready' : p.deckLoaded ? 'Loaded' : 'No deck'
@@ -854,8 +871,10 @@ function render(instant = false) {
       numbers.textContent = 'Out'
       continue
     }
+    const handCount = game.cards.filter((c) => c.zone === 'hand' && c.side === idx).length
+    numbers.title = `Hand: ${handCount} · Library: ${p.deck} · Click to browse zones`
     for (const [shape, num] of [
-      [GalleryHorizontalEnd, game.cards.filter((c) => c.zone === 'hand' && c.side === idx).length],
+      [GalleryHorizontalEnd, handCount],
       [Layers, p.deck],
     ]) {
       const n = document.createElement('span')
@@ -962,7 +981,15 @@ function render(instant = false) {
   if (joinedMeta) {
     el('readyBtn').textContent = joinedMeta.ready ? 'Ready ✓' : 'Ready'
     el('readyBtn').setAttribute('aria-pressed', String(!!joinedMeta.ready))
+    el('readyBtn').title = joinedMeta.ready
+      ? 'Marked ready · Click to unready'
+      : joinedMeta.deckLoaded
+        ? 'Mark ready to start the match'
+        : 'Load a deck first to mark ready'
     el('loadGameDeck').textContent = joinedMeta.deckLoaded ? 'Change deck' : 'Load deck'
+    el('loadGameDeck').title = joinedMeta.deckLoaded
+      ? 'Replace your submitted .cod deck'
+      : 'Submit a .cod deck to this match'
   }
   el('status').textContent = deck
     ? 'Practice'
@@ -976,6 +1003,8 @@ function render(instant = false) {
           ? 'Live · ' + total + ' seats'
           : 'Waiting'
   icon('privacy', privateHand ? EyeOff : Eye)
+  el('privacy').title = privateHand ? 'Show your hand (P)' : 'Hide your hand for screen sharing (P)'
+  el('privacy').setAttribute('aria-pressed', String(privateHand))
   el('steps').textContent = String(step + 1).padStart(2, '0') + ' / ' + beats.length
   el('caption').textContent = 'Demo match'
   if (!privateHand && !handSort.auto && handManualOrder.length) {
@@ -1002,6 +1031,7 @@ function pause() {
   clearTimeout(autotimer)
   playing = false
   icon('play', Play)
+  el('play').title = 'Play demo (Space)'
 }
 function schedule() {
   if (!playing) return
@@ -1527,20 +1557,24 @@ function refreshZones() {
   )
   list.replaceChildren()
   if (canPlay() && selectedSeat === 0 && selectedZone === 'stack' && reserve.some((c) => !c.hidden)) {
-    const deploy = button('Place in command zone', () => {
-      for (const c of reserve.filter((c) => !c.hidden))
-        runGameCmd(
-          window.trice.game.moveCard(game.gameId, {
-            startPlayerId: game.meId,
-            startZone: 'sb',
-            cardId: c.cardId,
-            targetPlayerId: game.meId,
-            targetZone: 'stack',
-            x: 0,
-            y: 0,
-          }),
-        )
-    })
+    const deploy = button(
+      'Place in command zone',
+      () => {
+        for (const c of reserve.filter((c) => !c.hidden))
+          runGameCmd(
+            window.trice.game.moveCard(game.gameId, {
+              startPlayerId: game.meId,
+              startZone: 'sb',
+              cardId: c.cardId,
+              targetPlayerId: game.meId,
+              targetZone: 'stack',
+              x: 0,
+              y: 0,
+            }),
+          )
+      },
+      'Move your commander(s) from reserve onto the command zone',
+    )
     list.append(deploy)
   }
   if (!selected.length) {
@@ -1556,6 +1590,7 @@ function refreshZones() {
     const ownFaceDown = c.faceDown && canPlay() && c.ownerId === game.meId && c.zone === 'table'
     name.textContent = hidden ? 'Face down' : c.zone === 'sb' ? c.name + ' · In reserve' : c.name
     b.disabled = Boolean(hidden && !ownFaceDown)
+    if (!b.disabled) b.title = 'Click to inspect · Right-click for actions'
     pic.alt = name.textContent
     pic.dataset.uid = c.uid
     loadArt(pic, table.picture(hidden ? { hidden: true } : c))
@@ -1605,9 +1640,10 @@ function inspect(card, img) {
     .filter(Boolean)
     .join('   ·   ')
   el('actions').replaceChildren()
-  function action(title, fn) {
+  function action(title, fn, tip = '') {
     const b = document.createElement('button')
     b.textContent = title
+    if (tip) b.title = tip
     b.onclick = () => {
       d.close()
       fn()
@@ -1650,43 +1686,54 @@ function inspect(card, img) {
           }),
         ),
       )
-      action(card.locked ? 'Allow untap' : 'Doesn’t untap', () =>
-        runGameCmd(
-          window.trice.game.setCardAttr(game.gameId, {
-            zone: 'table',
-            cardId: card.cardId,
-            attribute: 'AttrDoesntUntap',
-            value: card.locked ? '0' : '1',
-          }),
-        ),
+      action(
+        card.locked ? 'Allow untap' : 'Doesn’t untap',
+        () =>
+          runGameCmd(
+            window.trice.game.setCardAttr(game.gameId, {
+              zone: 'table',
+              cardId: card.cardId,
+              attribute: 'AttrDoesntUntap',
+              value: card.locked ? '0' : '1',
+            }),
+          ),
+        card.locked
+          ? 'Include this permanent in Untap All again'
+          : 'Keep this permanent tapped during Untap All',
       )
-      action('+ Counter', () =>
-        runGameCmd(
-          window.trice.game.incCardCounter(game.gameId, {
-            zone: 'table',
-            cardId: card.cardId,
-            counterId: 0,
-            delta: 1,
-          }),
-        ),
+      action(
+        '+ Counter',
+        () =>
+          runGameCmd(
+            window.trice.game.incCardCounter(game.gameId, {
+              zone: 'table',
+              cardId: card.cardId,
+              counterId: 0,
+              delta: 1,
+            }),
+          ),
+        'Add a counter to this card (Ctrl+.)',
       )
-      action('− Counter', () =>
-        runGameCmd(
-          window.trice.game.incCardCounter(game.gameId, {
-            zone: 'table',
-            cardId: card.cardId,
-            counterId: 0,
-            delta: -1,
-          }),
-        ),
+      action(
+        '− Counter',
+        () =>
+          runGameCmd(
+            window.trice.game.incCardCounter(game.gameId, {
+              zone: 'table',
+              cardId: card.cardId,
+              counterId: 0,
+              delta: -1,
+            }),
+          ),
+        'Remove a counter from this card (Ctrl+,)',
       )
       action('To Hand', () => moveTo('hand'))
       action(game.commander ? 'Command Zone' : 'Stack', () => moveTo('stack'))
-      action('Graveyard', () => moveTo('grave'))
+      action('Graveyard', () => moveTo('grave'), 'Move to graveyard (Ctrl+Del)')
       action('Exile', () => moveTo('rfg'))
-      action('Commander reserve', () => moveTo('sb'))
+      action('Commander reserve', () => moveTo('sb'), 'Move to sideboard / commander reserve')
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
-      action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
+      action('Bottom of Deck', () => moveTo('deck', { x: -1 }), 'Put on bottom of library (Ctrl+B)')
 
       const form = document.createElement('form')
       form.className = 'inspect-form'
@@ -1727,14 +1774,19 @@ function inspect(card, img) {
       el('actions').append(form)
     } else {
       action('Play to table', () => moveTo('table'))
-      action('Play face down', () => moveTo('table', { faceDown: true }))
+      action(
+        'Play face down',
+        () => moveTo('table', { faceDown: true }),
+        'Put onto the battlefield face down (Morph / Manifest)',
+      )
       if (card.zone !== 'hand') action('To Hand', () => moveTo('hand'))
       if (card.zone !== 'stack') action(game.commander ? 'Command Zone' : 'Stack', () => moveTo('stack'))
-      if (card.zone !== 'grave') action('Graveyard', () => moveTo('grave'))
+      if (card.zone !== 'grave') action('Graveyard', () => moveTo('grave'), 'Move to graveyard (Ctrl+Del)')
       if (card.zone !== 'rfg') action('Exile', () => moveTo('rfg'))
-      if (card.zone !== 'sb') action('Commander reserve', () => moveTo('sb'))
+      if (card.zone !== 'sb')
+        action('Commander reserve', () => moveTo('sb'), 'Move to sideboard / commander reserve')
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
-      action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
+      action('Bottom of Deck', () => moveTo('deck', { x: -1 }), 'Put on bottom of library (Ctrl+B)')
     }
   } else if (!live && card.zone === 'table') {
     action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
@@ -1760,6 +1812,7 @@ el('play').onclick = () => {
   if (playing) return pause()
   playing = true
   icon('play', Pause)
+  el('play').title = 'Pause demo (Space)'
   advance(1)
   schedule()
 }
@@ -1791,6 +1844,9 @@ const selectingByTouch = () => !touchSelect.hidden && touchSelect.getAttribute('
 touchSelect.onclick = () => {
   const enabled = !selectingByTouch()
   touchSelect.setAttribute('aria-pressed', String(enabled))
+  touchSelect.title = enabled
+    ? 'Box-select active · Tap to switch back to drag-to-pan'
+    : 'Switch empty-space drag from pan to box-select'
   toast(enabled ? 'Drag on empty space to select cards' : 'Drag on empty space to pan')
 }
 el('home').onclick = () => table.reset()
@@ -1811,6 +1867,7 @@ if (window.trice.isWeb) {
     icon('full', active ? Minimize : Maximize)
     icon('menuFull', active ? Minimize : Maximize)
     el('menuFull').append(label)
+    el('menuFull').title = label + ' (F)'
   }
   document.addEventListener('fullscreenchange', syncFullscreen)
   document.addEventListener('webkitfullscreenchange', syncFullscreen)
@@ -2129,7 +2186,11 @@ function updateSources() {
         ? 'Sources'
         : 'Connect'
   el('source').classList.toggle('ready', !!(running || connected))
-  el('source').title = el('sourceText').textContent + ' · Table source'
+  el('source').title = connected
+    ? `Connected to ${lobby?.state()?.server?.name || 'server'} · Change table source`
+    : live
+      ? 'Watching Cockatrice · Change table source'
+      : 'Connect to a server, watch Cockatrice, or load a deck'
   el('connection').textContent = !status.found
     ? 'Cockatrice was not found in Program Files.'
     : status.notice || ''
@@ -2266,9 +2327,9 @@ el('practiceCounters').onclick = () => {
       }
       row(
         node('span', label),
-        button('−' + step, () => change(-step)),
+        button('−' + step, () => change(-step), `Decrease ${label} by ${step}`),
         value,
-        button('+' + step, () => change(step)),
+        button('+' + step, () => change(step), `Increase ${label} by ${step}`),
       )
     }
     counter('Life', p, 'life', 1)
@@ -2483,6 +2544,9 @@ el('moreActionsBtn').onclick = () => {
   if (!canPlay()) return
   const conceded = !!game.players[0]?.conceded
   el('actConcede').textContent = conceded ? 'Unconcede' : 'Concede game'
+  el('actConcede').title = conceded
+    ? 'Rejoin the match after conceding'
+    : 'Concede the match (you can still spectate or unconcede)'
   el('tableActionsDialog').showModal()
 }
 el('actDrawBtn').onclick = () => {
@@ -2642,7 +2706,10 @@ async function start() {
     editable: () => !live || canPlay(),
     selectingByTouch,
     playmatGrid,
-    camera: (name) => (el('camera').querySelector('span').textContent = name),
+    camera: (name) => {
+      el('camera').querySelector('span').textContent = name
+      el('camera').title = `Camera: ${name} · Click to cycle angles (C)`
+    },
   })
   menus = createMenus({
     el,

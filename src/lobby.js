@@ -534,6 +534,10 @@ export function createLobby({
     if (serverState.connected) {
       const count = serverState.joinedGames.length
       el('lobbyBtnText').textContent = count ? `Lobby · ${count}` : 'Lobby'
+      const host = serverState.server?.name || serverState.server?.host || 'server'
+      btn.title = count
+        ? `Server lobby (${host} · ${count} active ${count === 1 ? 'table' : 'tables'})`
+        : `Server lobby (${host}) — rooms, tables, and chat`
     }
   }
 
@@ -613,6 +617,9 @@ export function createLobby({
 
     const active = currentRoom()
     el('openCreateGame').disabled = !active?.joined
+    el('openCreateGame').title = active?.joined
+      ? `Host a new table in ${active.name}`
+      : 'Select a room first to create a game'
 
     // Users list
     const usersEl = el('roomUsers')
@@ -745,6 +752,7 @@ export function createLobby({
           joinBtn.type = 'button'
           joinBtn.className = 'action primary small-btn'
           joinBtn.textContent = 'Join'
+          if (g.withPassword) joinBtn.title = 'Password required to join this table'
           joinBtn.onclick = () => requestJoinGame(active.id, g, false)
           actions.append(joinBtn)
         }
@@ -753,6 +761,10 @@ export function createLobby({
           watchBtn.type = 'button'
           watchBtn.className = 'action'
           watchBtn.textContent = 'Spectate'
+          watchBtn.title =
+            g.withPassword && g.spectatorsNeedPassword
+              ? 'Password required to spectate'
+              : 'Watch this table in read-only mode'
           watchBtn.onclick = () => requestJoinGame(active.id, g, true)
           actions.append(watchBtn)
         }

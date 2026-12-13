@@ -698,6 +698,7 @@ export function createMenus({
       }
       const b = document.createElement('button')
       b.type = 'button'
+      b.title = 'Click or right-click to move card out of library'
       const pic = new Image()
       const label = document.createElement('span')
       label.textContent = c.name || 'Unknown card'
