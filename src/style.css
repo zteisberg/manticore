@@ -4737,3 +4737,45 @@ details[open] > .de-group-head:before {
     }
   }
 }
+
+.hand-pages {
+  position: fixed;
+  z-index: 5;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.hand-pages button {
+  pointer-events: auto;
+  width: 35px;
+  height: 44px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  color: var(--gold);
+  font-size: 24px;
+}
+.hand-pages button:disabled {
+  opacity: 0.4;
+}
+@media (max-width: 720px) {
+  .phase-buttons button {
+    flex: none;
+  }
+  #handSortBar {
+    right: calc(var(--drawer) + (100% - var(--drawer)) / 2);
+    transform: translateX(50%);
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  #handSortBar {
+    right: calc(var(--drawer) + 5px);
+    transform: none;
+  }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  #players:not(.many) .player {
+    width: max(16cqw, 82px);
+    top: min(var(--seat-top), max(55%, calc(100% - 220px)));
+  }
+}

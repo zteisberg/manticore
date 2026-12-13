@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 - Phone hand layout
+
+- Sized upright local cards for touch, added horizontal swipes and paging buttons for overflow, and reframed short screens. Desktop keeps the fan.
+- Verified 05b75d6 with 109 tests, both builds and Electron Table ready. Inspected 390x844 and 844x390 web renders and simulated a horizontal drag through a crowded hand. Physical phone testing remains open.
+
 ### 2026-12-13 — Prevent phone double-tap zoom across UI
 
 - Applied `touch-action: manipulation` globally (`*` and `::backdrop`) in `src/style.css` so double-tapping any menu, HUD control, life/mana counter, phase button, dialog, or backdrop on phones no longer triggers browser double-tap-to-zoom while keeping scrolling and accessibility pinch-zoom intact.

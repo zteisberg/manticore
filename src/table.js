@@ -1,3 +1,4 @@
+import { phoneHand } from './phone-hand.js'
 import * as T from 'three'
 import {
   layout,
@@ -154,7 +155,7 @@ export async function tabletop(canvas, events) {
     const rect = canvas.getBoundingClientRect()
     const proj = new T.Vector3()
     for (const [uid, n] of cards) {
-      if (!selectable(n.card)) continue
+      if (!n.group.visible || !selectable(n.card)) continue
       proj.copy(n.group.position).project(camera)
       if (proj.z < -1 || proj.z > 1) continue
       const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width
@@ -352,6 +353,51 @@ export async function tabletop(canvas, events) {
   const mouse = new T.Vector2()
   const renderScale = () => Math.min(2, window.devicePixelRatio * 1.24)
   const sortBar = document.getElementById('handSortBar')
+  let phone,
+    handCount = 0,
+    first = 0
+  const paging = document.createElement('div')
+  paging.className = 'hand-pages'
+  paging.hidden = true
+  document.getElementById('hud').append(paging)
+  function scrollHand(index) {
+    first = phone ? clamp(index, 0, handCount - phone.visible) : 0
+    paging.hidden = !phone || phone.visible === handCount
+    if (paging.hidden) return
+    paging.firstChild.disabled = first === 0
+    paging.lastChild.disabled = first + phone.visible === handCount
+  }
+  for (const direction of [-1, 1]) {
+    const button = document.createElement('button')
+    button.textContent = direction < 0 ? '\u2039' : '\u203a'
+    button.setAttribute('aria-label', direction < 0 ? 'Previous cards' : 'Next cards')
+    button.onclick = () => scrollHand(first + direction * phone.visible)
+    paging.append(button)
+  }
+  function fitHand() {
+    const rect = canvas.getBoundingClientRect(),
+      bar = sortBar?.getBoundingClientRect()
+    phone = phoneHand(
+      rect.width,
+      rect.height,
+      handCount,
+      bar?.width || 0,
+      bar?.width ? rect.bottom - bar.top : 0,
+    )
+    scrollHand(first)
+    // Reserve space below the battlefield on short screens.
+    if (phone && phone.width > phone.height)
+      camera.setViewOffset(rect.width, rect.height, 0, phone.height * 0.115, rect.width, rect.height)
+    else camera.clearViewOffset()
+    if (!paging.hidden) {
+      const w = phone.card + phone.step * (phone.visible - 1) + 72
+      Object.assign(paging.style, {
+        width: w + 'px',
+        left: rect.left + phone.center - w / 2 + 'px',
+        top: rect.bottom - phone.bottom - phone.card * 0.7 - 22 + 'px',
+      })
+    }
+  }
   let handInset = 0
   let podDistance = 0
   // Header, footer and preview can resize the canvas without a window resize.
@@ -359,6 +405,7 @@ export async function tabletop(canvas, events) {
     const { clientWidth: width, clientHeight: height } = canvas
     if (!width || !height) return
     camera.aspect = width / height
+    fitHand()
     const bar = sortBar?.getBoundingClientRect()
     handInset =
       bar?.width && bar.left < width / 2 + 0.42 * height
@@ -841,7 +888,15 @@ export async function tabletop(canvas, events) {
         m.material.opacity = i === game.active ? 1 : 0.55
       }
     }
-    for (const p of result.positions) place(p.card, p.x, p.z, p.y, p.yaw, p.scale, p.tilt)
+    let index = 0
+    for (const p of result.positions) {
+      place(p.card, p.x, p.z, p.y, p.yaw, p.scale, p.tilt)
+      if (p.card.side === 0 && p.card.zone === 'hand') cards.get(p.card.uid).handIndex = index++
+    }
+    if (index !== handCount) {
+      handCount = index
+      fitHand()
+    }
     for (const [key, n] of cards) {
       if (!active.has(key)) {
         if (hover === n) setHover(null)
@@ -908,7 +963,7 @@ export async function tabletop(canvas, events) {
   function pointer(e, exclude = null) {
     pointRay(e, camera)
     const list = []
-    for (const n of cards.values()) if (n !== exclude) list.push(n.front)
+    for (const n of cards.values()) if (n !== exclude && n.group.visible) list.push(n.front)
     return ray.intersectObjects(list, false)[0]?.object.userData.node
   }
   const interactive = (card) =>
@@ -926,13 +981,15 @@ export async function tabletop(canvas, events) {
       y: e.clientY,
       button: e.button,
       base: { ...goal },
+      swipeStart:
+        phone && phone.visible < handCount && node?.docked && e.button === 0 && !e.shiftKey ? first : null,
       moved: false,
       shift: e.shiftKey,
       alt: e.altKey,
       baseSelection: new Set(selectedUids),
       marquee: false,
     }
-    if (node && e.button === 0 && interactive(node.card)) setHover(node)
+    if (node && e.button === 0 && interactive(node.card) && !(phone && node.docked)) setHover(node)
     return !!node
   }
   function move(e, moved) {
@@ -946,6 +1003,14 @@ export async function tabletop(canvas, events) {
       dy = e.clientY - drag.y
     if (moved) drag.moved = true
     if (!drag.moved) return
+    if (drag.swipeStart != null && phone) {
+      if (Math.abs(dx) > Math.abs(dy) || drag.swiping) {
+        drag.swiping = true
+        scrollHand(drag.swipeStart - Math.round(dx / 44))
+        return
+      }
+      drag.swipeStart = null
+    }
     const isArrowDrag =
       drag.node &&
       events.editable() &&
@@ -1011,6 +1076,7 @@ export async function tabletop(canvas, events) {
   }
   function finish(e) {
     if (!drag) return
+    if (drag.swiping) return cancel()
     const { node, moved, point, button, shift, marquee } = drag
     drag = null
     clearPreviewArc()
@@ -1118,7 +1184,12 @@ export async function tabletop(canvas, events) {
   }
 
   function positionCamera(view, { pitch, yaw, zoom, x, z }) {
-    const distance = Math.max(27.6, (27.6 * 1.56) / view.aspect, seats.length === 4 ? podDistance : 0) / zoom
+    const distance =
+      Math.max(
+        phone && phone.width > phone.height ? 31.5 : 27.6,
+        (27.6 * 1.56) / view.aspect,
+        seats.length === 4 ? podDistance : 0,
+      ) / zoom
     origin.set(x, 0, z + 0.32)
     view.position.setFromSphericalCoords(distance, pitch, yaw).add(origin)
     view.lookAt(origin)
@@ -1190,21 +1261,33 @@ export async function tabletop(canvas, events) {
             : null
       const raised = hover === n && !drag?.moved && !card.hidden
       const hand = card.zone === 'hand' && card.side === 0
+      const slot = n.handIndex - first
+      g.visible = !phone || !hand || !!held || (slot >= 0 && slot < phone.visible)
       n.shadow.visible = !hand || !!held
+      if (!g.visible) continue
       if (hand && !held) {
         // Camera-local units keep the same meshes pickable through orbit, focus and zoom.
         // Separate parallel faces in depth, compensating for perspective at each layer.
-        n.lift = ease(n.lift || 0, raised ? 1 : isSelected ? 0.25 : 0, k)
+        n.lift = ease(n.lift || 0, phone ? 0 : raised ? 1 : isSelected ? 0.25 : 0, k)
         const depth = 3.6 - dest.y * 0.32 - n.lift * 0.42
         const span = (2 * depth) / camera.projectionMatrix.elements[5]
-        const unit = Math.min(0.078, camera.aspect * 0.083)
-        const bottom = 0.014 + handInset + (0.62 - dest.x ** 2 * 0.03 + n.lift) * unit
+        const unit = phone ? phone.card / W / phone.height : Math.min(0.078, camera.aspect * 0.083)
+        const x = phone
+          ? (phone.center - phone.width / 2 + (slot - (phone.visible - 1) / 2) * phone.step) / phone.height
+          : dest.x * unit
+        const bottom = phone
+          ? phone.bottom / phone.height
+          : 0.014 + handInset + (0.62 - dest.x ** 2 * 0.03 + n.lift) * unit
         g.position
-          .set(dest.x * unit * span, (bottom + H * unit * 0.5 - 0.5) * span, -depth)
+          .set(
+            x * span,
+            (bottom + H * unit * 0.5 - 0.5 + camera.projectionMatrix.elements[9] / 2) * span,
+            -depth,
+          )
           .applyMatrix4(camera.matrixWorld)
         g.quaternion.copy(camera.quaternion)
         g.rotateX(pi / 2)
-        g.rotateY(n.yaw * 0.32 * (1 - n.lift))
+        if (!phone) g.rotateY(n.yaw * 0.32 * (1 - n.lift))
         g.scale.setScalar(unit * span * (1 + n.lift * 0.18))
         n.jump = 0
         n.spark.material.opacity = 0
