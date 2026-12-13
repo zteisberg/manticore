@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Detailed playmat models
+
+- Rebuilt key scenery across all six animated mats with textured geometry, bump detail, cutout foliage and local reflection lighting. Fixed pieces share batches by material. The illustrated card surfaces and plain felt choices are unchanged.
+- Verified `c2eaafb` on `23a3649` with 115 tests, desktop and web builds and Electron `Table ready`. Checked model close-ups, four- and eight-seat Demo views, phone-sized web layouts, keyboard switching and texture disposal. No new Windows package.
+
 ### 2026-12-13 — Sculpted playmats and 3D scenery
 
 - Replaced the rectangular plane with rounded shoulders and layered side walls. The illustrated themes add modeled terrain around the level playing area, batched into one static mesh per scene. Felt keeps a shallow binding and no scenery.
@@ -369,7 +374,7 @@
 
 ## 1. Current State Summary
 
-[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The grid and seat layout remain independent. Reduced motion freezes decorative animation. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [ART.md](ART.md#playmats) records the original texture prompts.
+[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The grid and seat layout remain independent. Reduced motion freezes decorative animation. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
