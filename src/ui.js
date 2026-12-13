@@ -64,6 +64,7 @@ import { pod } from './pods.js'
 import { layout, seatAt, accents, worldToGrid, dropZoneAt, fieldOffset } from './layout.js'
 import { loadBoard, saveBoard } from './board-layout.js'
 import { setupBoardEditor } from './board-editor.js'
+import { setupPlaymats } from './playmats.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
 import { animateMenuHair } from './menu-hair.js'
@@ -2853,6 +2854,7 @@ async function start() {
       el('camera').title = `Camera: ${name} · Click to cycle angles (C)`
     },
   })
+  setupPlaymats(el('playmats'), table.initialPlaymat, table.setPlaymat)
   menus = createMenus({
     el,
     toast,

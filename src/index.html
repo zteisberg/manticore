@@ -86,7 +86,7 @@
           type="button"
           class="link-btn"
           id="menuSettings"
-          title="Board layout, playmat grid, hand sorting, and audio preferences"
+          title="Playmats, board layout, hand sorting, and audio preferences"
         >
           Settings
         </button>
@@ -139,7 +139,7 @@
           ><button id="sound" title="Toggle sound effects (M)" aria-label="Toggle sound"></button
           ><button
             id="settingsBtn"
-            title="Settings — board layout, playmat grid, hand sorting, and audio"
+            title="Settings — playmats, board layout, hand sorting, and audio"
             aria-label="Settings"
           ></button
           ><button id="help" title="Keyboard shortcuts and table controls (?)" aria-label="Controls"></button>
@@ -660,8 +660,15 @@
       <button class="close" title="Close (Esc)"></button>
       <small>Manticore</small>
       <h2>Settings</h2>
+      <section class="settings-section" id="playmats" role="radiogroup" aria-label="Playmat">
+        <small>Animated playmats</small>
+        <div class="scene-mats"></div>
+        <small>Static felt</small>
+        <div class="felt-mats"></div>
+        <div role="status"></div>
+      </section>
       <section class="settings-section">
-        <small>Appearance</small>
+        <small>Board</small>
         <button class="setting-row" id="editBoard">
           <span class="setting-copy">
             <strong>Board layout</strong>

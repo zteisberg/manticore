@@ -2738,9 +2738,90 @@ button.action {
   color: var(--gold);
 }
 #settingsDialog {
-  width: min(92vw, 31rem);
+  width: min(94vw, 35rem);
   max-height: min(88vh, 46rem);
   overflow-y: auto;
+  padding-inline: clamp(1rem, 4vw, 2.2rem);
+}
+.scene-mats,
+.felt-mats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+.scene-mats {
+  margin-bottom: 1rem;
+}
+.felt-mats {
+  grid-template-columns: repeat(4, 1fr);
+}
+#playmats label {
+  position: relative;
+  display: flex;
+  align-items: end;
+  justify-content: center;
+  height: clamp(4.6rem, 10vh, 6.2rem);
+  background: center / cover;
+  border: 1px solid var(--edge);
+  border-radius: 0.45rem;
+  cursor: pointer;
+  overflow: hidden;
+}
+#playmats .felt-mats label {
+  height: 3.3rem;
+  background: repeating-linear-gradient(45deg, #fff1 0 1px, transparent 1px 3px);
+}
+#playmats input {
+  position: absolute;
+  opacity: 0;
+}
+#playmats span {
+  width: 100%;
+  background: linear-gradient(transparent, #020810e8 60%);
+  padding: 1.2rem 0.1rem 0.35rem;
+  font-size: clamp(0.75rem, 2.9vw, 0.85rem);
+  font-weight: 650;
+  text-align: center;
+}
+#playmats label:hover,
+#playmats label:has(:checked) {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#playmats label:has(:checked) {
+  box-shadow: 0 0 0 1px var(--gold);
+}
+#playmats label:has(:checked)::after {
+  content: '✓';
+  position: absolute;
+  right: 0;
+  top: 0;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 800;
+  padding: 0 0.25rem;
+  border-bottom-left-radius: 0.45rem;
+}
+#playmats label:has(:focus-visible) {
+  outline: 2px solid var(--cream);
+  outline-offset: 3px;
+}
+#playmats [role='status']:not(:empty) {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+}
+@media (max-height: 430px) {
+  #settingsDialog > small {
+    display: none;
+  }
+  #settingsDialog h2 {
+    margin: 0;
+    font-size: 1.3rem;
+  }
+  #playmats {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+  }
 }
 .setting-row:hover {
   border-color: #e8c78977;

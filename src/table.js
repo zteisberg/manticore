@@ -12,8 +12,9 @@ import {
   summaryFocus,
 } from './layout.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { cardBack, face, image, label, texture, halo, surface } from './paint.js'
-import { mesh, radiance, sceneSetting, targeting, discard } from './setting.js'
+import { cardBack, face, image, label, texture, halo, surface, mesh, radiance } from './paint.js'
+import { sceneSetting, targeting, discard } from './setting.js'
+import { playmats, loadPlaymat } from './playmats.js'
 import { playerArrowCurve, drawPlayerArrow } from './arrows.js'
 import { bindTableInput } from './table-input.js'
 
@@ -55,10 +56,17 @@ export async function tabletop(canvas, events) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.16, 140)
   scene.background = new T.Color(0x091117)
-  const [board, art, portraits] = await Promise.all(
-    ['board', 'atlas', 'portraits', 'seats'].map((name) => image(name + '.webp')),
-  )
-  const updateRoom = sceneSetting(scene, board, boardCenterZ(2))
+  const room = sceneSetting(scene, boardCenterZ(2))
+  let playmat = loadPlaymat()
+  const [art, portraits] = await Promise.all([
+    image('atlas.webp'),
+    image('portraits.webp'),
+    image('seats.webp'),
+    room.select(playmat).catch(() => {
+      playmat = playmats[0]
+      return room.select(playmat)
+    }),
+  ])
   const tiles = []
   let seats = []
   let footprint = []
@@ -809,8 +817,8 @@ export async function tabletop(canvas, events) {
   function set(gameState, instant = false) {
     game = gameState
     const board = events.boardLayout()
-    // Clear the candles when the field or a pile occupies the bottom-left corner.
-    updateRoom.align(boardCenterZ(gameState.players.length), !board.left || board.slots[1] || board.slots[2])
+    // Move nearby scenery when the field or a pile occupies the bottom-left corner.
+    room.align(boardCenterZ(gameState.players.length), !board.left || board.slots[1] || board.slots[2])
     updatePlaymatGrid(gameState)
     const active = new Set()
     const targets = new Map()
@@ -1329,7 +1337,7 @@ export async function tabletop(canvas, events) {
     }
     for (const a of arcs.values()) a.userData.animate(now)
     if (previewArc) previewArc.userData.animate(now)
-    updateRoom(now, dt)
+    room.update(dt)
     renderer.render(scene, camera)
     // Test the rendered view, but use the destination to avoid switching through
     // intermediate seats while the camera eases across the board.
@@ -1359,6 +1367,8 @@ export async function tabletop(canvas, events) {
     focus,
     selected: selectedCards,
     clearSelection,
+    initialPlaymat: playmat,
+    setPlaymat: room.select,
     setPlaymatGrid: (enabled) => {
       playmatEnabled = Boolean(enabled)
       if (!playmatEnabled) {
