@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { bindTableInput } from '../src/table-input.js'
 
 function setup(t, selectingByTouch = () => false) {
@@ -149,4 +150,13 @@ test('a second finger, cancellation, capture loss and blur disarm a pending hold
     send('pointerup', 1)
     assert.deepEqual(log.splice(0), ['start', 'cancel'])
   }
+})
+
+test('global stylesheet disables double-tap zoom while keeping direct touch control on table and board editor', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8')
+  assert.match(css, /\*\s*\{[^}]*touch-action:\s*manipulation\s*;/s)
+  assert.match(css, /::backdrop\s*\{[^}]*touch-action:\s*manipulation\s*;/s)
+  assert.match(css, /#world\s*\{[^}]*touch-action:\s*none\s*;/s)
+  assert.match(css, /#boardGrid\s*\{[^}]*touch-action:\s*none\s*;/s)
+  assert.match(css, /#boardGrid\s+\*\s*\{[^}]*touch-action:\s*none\s*;/s)
 })
