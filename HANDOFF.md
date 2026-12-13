@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Hand visibility
+
+- Anchored the local 3D fan to the viewport through camera changes, exposed right edges and made the visible hand a drop target. Opponent layout and the 28-card display cap remain unchanged.
+- Verified 6468322 with 106 tests, both builds and Electron (Table ready, exit 0). Manual camera and drag checks remain open.
+
 ### 2026-12-13 — Hand sorting controls in mulligan dialog
 
 - Added the shared hand sorting pill (`Sort`, `Type | Color`, `Auto`) to `#openingHand`'s heading (`src/index.html`, `src/style.css`, `src/opening-hand.js`, `src/ui.js`) plus a right-click **Hand sorting** context menu on `#openingCards` (`src/menus.js`), backed by `orderHandCards()` in `src/hand-sort.js`.
