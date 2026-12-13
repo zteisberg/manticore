@@ -189,6 +189,47 @@ export function sortHandCards(cards, sortBy = 'type', getMeta = null) {
     .map((entry) => entry.card)
 }
 
+export function orderHandCards(
+  cards,
+  { auto = false, by = 'type', manualOrder = null, getMeta = null } = {},
+) {
+  if (!Array.isArray(cards)) return []
+  if (cards.length < 2) return cards.slice()
+  const slots = []
+  const visible = []
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i]
+    if (c && !c.hidden) {
+      slots.push(i)
+      visible.push(c)
+    }
+  }
+  if (visible.length < 2) return cards.slice()
+
+  let ordered = null
+  if (auto) {
+    ordered = sortHandCards(visible, by, getMeta)
+  } else if (Array.isArray(manualOrder) && manualOrder.length) {
+    const rank = new Map()
+    manualOrder.forEach((uid, i) => {
+      if (!rank.has(uid)) rank.set(uid, i)
+    })
+    if (visible.some((c) => rank.has(c.uid))) {
+      ordered = visible
+        .map((card, index) => ({ card, index, pos: rank.has(card.uid) ? rank.get(card.uid) : Infinity }))
+        .sort((a, b) => a.pos - b.pos || a.index - b.index)
+        .map((entry) => entry.card)
+    }
+  }
+  if (!ordered) return cards.slice()
+
+  const next = cards.slice()
+  for (let i = 0; i < slots.length; i++) {
+    next[slots[i]] = ordered[i]
+  }
+  return next
+}
+
 export function applyHandSort(game, { auto = false, by = 'type', manualOrder = null, getMeta = null } = {}) {
   if (!game || !Array.isArray(game.cards) || !game.cards.length) return game
   const slots = []
@@ -202,23 +243,7 @@ export function applyHandSort(game, { auto = false, by = 'type', manualOrder = n
   }
   if (hand.length < 2) return game
 
-  let ordered = null
-  if (auto) {
-    ordered = sortHandCards(hand, by, getMeta)
-  } else if (Array.isArray(manualOrder) && manualOrder.length) {
-    const rank = new Map()
-    manualOrder.forEach((uid, i) => {
-      if (!rank.has(uid)) rank.set(uid, i)
-    })
-    if (hand.some((c) => rank.has(c.uid))) {
-      ordered = hand
-        .map((card, index) => ({ card, index, pos: rank.has(card.uid) ? rank.get(card.uid) : Infinity }))
-        .sort((a, b) => a.pos - b.pos || a.index - b.index)
-        .map((entry) => entry.card)
-    }
-  }
-  if (!ordered) return game
-
+  const ordered = orderHandCards(hand, { auto, by, manualOrder, getMeta })
   let changed = false
   for (let i = 0; i < hand.length; i++) {
     if (hand[i] !== ordered[i]) {

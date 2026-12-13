@@ -1372,6 +1372,44 @@
           <h2 id="openingTitle" tabindex="-1" autofocus>Opening hand</h2>
         </div>
         <span id="openingCount" aria-live="polite"></span>
+        <div
+          id="openingSortBar"
+          class="hand-sort-bar opening-sort-bar"
+          role="group"
+          aria-label="Hand sorting"
+        >
+          <button type="button" id="openingSortBtn" class="hand-sort-btn" title="Sort hand by card type">
+            <span>Sort</span>
+          </button>
+          <div class="hand-sort-by" id="openingSortBy" role="group" aria-label="Sort hand by">
+            <button
+              type="button"
+              data-sort="type"
+              aria-pressed="true"
+              title="Order by card type, then mana value"
+            >
+              Type
+            </button>
+            <button
+              type="button"
+              data-sort="color"
+              aria-pressed="false"
+              title="Order by WUBRG color (non-lands before lands)"
+            >
+              Color
+            </button>
+          </div>
+          <button
+            type="button"
+            id="openingAutoSortBtn"
+            class="hand-auto-btn"
+            aria-pressed="false"
+            title="Automatically keep hand sorted as you draw cards"
+          >
+            <span class="hand-auto-dot" aria-hidden="true"></span>
+            <span>Auto</span>
+          </button>
+        </div>
         <button id="openingPrivacy" class="action" hidden>Show hand</button>
       </div>
       <div id="openingCards"></div>

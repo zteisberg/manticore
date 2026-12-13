@@ -141,6 +141,7 @@ export function createMenus({
     positionContextMenu(x, y)
   }
   el('library')?.addEventListener('close', closeContextMenu)
+  el('openingHand')?.addEventListener('close', closeContextMenu)
 
   window.addEventListener(
     'pointerdown',
@@ -1010,6 +1011,22 @@ export function createMenus({
     ]
   }
 
+  function openOpeningHandMenu(x, y, { canSort = true } = {}) {
+    if (!handSort) return
+    const state = handSort.getState?.() || { auto: false, by: 'type' }
+    showContextMenu(x, y, [
+      { header: 'Hand sorting' },
+      { label: 'Sort hand by card type', disabled: !canSort, onClick: () => handSort.sortBy('type') },
+      { label: 'Sort hand by color', disabled: !canSort, onClick: () => handSort.sortBy('color') },
+      {
+        label: state.auto
+          ? `✓ Auto-sort hand (${state.by === 'color' ? 'Color' : 'Type'})`
+          : 'Auto-sort hand',
+        onClick: () => handSort.toggleAuto(),
+      },
+    ])
+  }
+
   function openCardMenu(card, x, y) {
     const game = getGame()
     const table = getTable()
@@ -1502,6 +1519,7 @@ export function createMenus({
     handleTableContext,
     openCardMenu,
     openMultiCardMenu,
+    openOpeningHandMenu,
     openDeckView,
     openTokenDialog,
     cloneCardAsToken,

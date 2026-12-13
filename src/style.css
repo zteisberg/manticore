@@ -1491,7 +1491,7 @@ dialog::backdrop {
   align-items: center;
   gap: 0.55rem;
 }
-.opening-heading > div,
+.opening-heading > div:first-child,
 #openingHint {
   flex: 1 1 15rem;
   overflow-wrap: anywhere;
@@ -1504,6 +1504,16 @@ dialog::backdrop {
 #openingSizes {
   font-size: 0.9rem;
   color: var(--muted);
+}
+.hand-sort-bar.opening-sort-bar {
+  position: static;
+  right: auto;
+  bottom: auto;
+  z-index: auto;
+  flex: 0 0 auto;
+  box-shadow:
+    0 3px 12px #0006,
+    inset 0 1px 0 #efc98520;
 }
 #openingWarning {
   color: #ffba9d;
