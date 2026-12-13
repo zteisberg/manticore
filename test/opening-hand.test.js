@@ -1,0 +1,241 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { setImmediate as tick } from 'node:timers/promises'
+import { Match } from '../app/feed.cjs'
+import { Match as WebMatch } from '../src/web/feed.js'
+import { createOpeningHand, liveOpening, startOpening } from '../src/opening-hand.js'
+import { startPractice, rotatePractice } from '../src/practice.js'
+
+function match(Type = Match, join = {}) {
+  return new Type({ key: 'standalone-9', id: 9, client: 'standalone', join: { player_id: 3, ...join } })
+}
+
+function start(m, sb = 1, hand = []) {
+  m.snapshot({
+    game_started: true,
+    player_list: [
+      {
+        properties: { player_id: 1 },
+        zone_list: [
+          { name: 'hand', card_count: 7 },
+          { name: 'sb', card_count: 1 },
+        ],
+      },
+      {
+        properties: { player_id: 3 },
+        zone_list: [
+          { name: 'sb', card_count: sb },
+          { name: 'deck', card_count: 99 - hand.length },
+          { name: 'hand', card_list: hand },
+        ],
+      },
+    ],
+  })
+  return m.view()
+}
+
+for (const [label, Type] of [
+  ['desktop', Match],
+  ['web', WebMatch],
+]) {
+  test(label + ' identifies fresh starts and rematches, skipping resumed games and spectators', () => {
+    const m = match(Type)
+    const id = liveOpening(start(m))
+    assert.ok(id)
+    assert.equal(liveOpening(start(m)), id)
+    m.snapshot({ game_started: false })
+    assert.equal(liveOpening(m.view()), null)
+    assert.notEqual(liveOpening(start(m)), id)
+    for (const join of [{ resuming: true }, { game_info: { started: true } }, { spectator: true }]) {
+      assert.equal(liveOpening(start(match(Type, join))), null)
+    }
+    const resumed = match(Type, { resuming: true })
+    start(resumed)
+    resumed.snapshot({ game_started: false })
+    assert.ok(liveOpening(start(resumed)))
+    for (const flags of [{ commander: false }, { interactive: false }, { meId: 1 }]) {
+      assert.equal(liveOpening({ ...m.view(), ...flags }), null)
+    }
+  })
+}
+
+function commands() {
+  const calls = []
+  const record =
+    (name) =>
+    (...args) => {
+      calls.push([name, ...args])
+      return { ok: true }
+    }
+  return { calls, moveCard: record('move'), drawCards: record('draw'), mulligan: record('mulligan') }
+}
+
+test('only a sole reserve moves, and an existing hand never gets a second deal', async () => {
+  for (const sb of [0, 1, 2]) {
+    const game = start(match(), sb, [{ name: 'Island', id: 23 }])
+    const api = commands()
+    await startOpening(game, api, () => game, assert.fail)
+    assert.equal(api.calls.length, sb === 1 ? 1 : 0)
+    if (sb === 1) assert.equal(api.calls[0][0], 'move')
+  }
+})
+
+test('failed placement still deals, but a game change cancels the pending deal', async () => {
+  const game = start(match())
+  const api = commands()
+  await startOpening(game, api, () => start(match()), assert.fail)
+  assert.equal(api.calls.length, 1)
+  let warning
+  api.moveCard = () => ({ ok: false, error: 'Rejected' })
+  await startOpening(
+    game,
+    api,
+    () => game,
+    (msg) => (warning = msg),
+  )
+  assert.match(warning, /Rejected/)
+  assert.deepEqual(api.calls.at(-1), ['draw', 9, 7])
+})
+
+function dialog(t, api, practice) {
+  class Element {
+    dataset = {}
+    style = { setProperty() {} }
+    children = []
+    append(...items) {
+      this.children.push(...items)
+    }
+    replaceChildren(...items) {
+      this.children = items
+    }
+    querySelectorAll() {
+      return []
+    }
+    setAttribute() {}
+    showModal() {
+      this.open = true
+    }
+    close() {
+      this.open = false
+    }
+    click() {
+      if (!this.disabled) this.onclick()
+    }
+  }
+  globalThis.document = { createElement: () => new Element() }
+  globalThis.Image = Element
+  t.after(() => {
+    delete globalThis.document
+    delete globalThis.Image
+  })
+  const nodes = {}
+  const el = (id) => (nodes[id] ??= new Element())
+  let serial = 0
+  const opening = createOpeningHand({
+    el,
+    api,
+    picture() {},
+    uid: () => 'new' + serial++,
+    refreshPractice: () => opening.sync(practice, true, false),
+  })
+  return { el, sync: opening.sync }
+}
+
+test('modal waits for the local deal and same-size redraws, then stays closed until a rematch', async (t) => {
+  const m = match()
+  const api = commands()
+  const { el, sync } = dialog(t, api)
+  const modal = el('openingHand'),
+    cards = el('openingCards'),
+    ready = el('openingReady'),
+    mull = el('openingMulligan')
+  sync(start(m))
+  sync(m.view())
+  await tick()
+  assert.equal(modal.open, true)
+  assert.equal(cards.children.length, 0)
+  assert.equal(ready.disabled, true)
+  assert.deepEqual(api.calls, [
+    [
+      'move',
+      9,
+      { startPlayerId: 3, startZone: 'sb', cardId: 0, targetPlayerId: 3, targetZone: 'stack', x: 0, y: 0 },
+    ],
+    ['draw', 9, 7],
+  ])
+  for (let i = 0; i < 3; i++) {
+    if (i) {
+      mull.click()
+      mull.click()
+      await tick()
+      sync(m.view())
+      assert.equal(mull.disabled, true)
+      assert.equal(api.calls.length, 2 + i)
+    }
+    sync(
+      start(
+        m,
+        0,
+        Array.from({ length: 7 }, (_, j) => ({ id: j, name: 'Card ' + j })),
+      ),
+    )
+    await tick()
+    assert.equal(cards.children.length, 7)
+    assert.equal(modal.open, true)
+    assert.equal(ready.disabled, i === 2)
+  }
+  cards.children[3].click()
+  assert.equal(ready.disabled, false)
+  ready.click()
+  await tick()
+  assert.deepEqual(api.calls.at(-1), [
+    'move',
+    9,
+    { startPlayerId: 3, startZone: 'hand', cardId: 3, targetPlayerId: 3, targetZone: 'deck', x: -1, y: 0 },
+  ])
+  sync(m.view())
+  assert.equal(modal.open, false)
+  m.snapshot({ game_started: false })
+  sync(start(m, 2, [{ id: 4, name: 'Island' }]))
+  assert.equal(modal.open, true)
+  sync(null)
+  assert.equal(modal.open, false)
+})
+
+test('Practice redraws preserve the library, commanders and other seats, with one review per seat', async (t) => {
+  let serial = 0
+  const deck = { main: [{ name: 'Island', count: 20 }], side: [{ name: 'Leader', count: 1 }] }
+  const game = startPractice([deck, deck], () => String(serial++))
+  const fixed = game.cards.filter((c) => c.side === 1 || c.zone === 'stack')
+  const { el, sync } = dialog(t, {}, game)
+  const update = () => sync(game, true, false)
+  update()
+  for (let i = 0; i < 3; i++) {
+    el('openingMulligan').click()
+    await tick()
+    assert.equal(game.players[0].deck, 13)
+  }
+  const tiles = el('openingCards').children
+  tiles[4].click()
+  tiles[1].click()
+  const selected = [1, 4].map((i) => tiles[i].children[0].dataset.uid)
+  el('openingReady').click()
+  const p = game.players[0]
+  assert.deepEqual(
+    p.stock.slice(0, 2).map((c) => c.uid),
+    selected,
+  )
+  assert.equal(p.deck, 15)
+  assert.ok(fixed.every((c) => game.cards.includes(c)))
+  assert.equal(el('openingHand').open, false)
+  rotatePractice(game)
+  update()
+  assert.equal(el('openingHand').open, true)
+  el('openingLess').click()
+  await tick()
+  assert.equal(el('openingCards').children.length, 6)
+  el('openingReady').click()
+  rotatePractice(game)
+  update()
+  assert.equal(el('openingHand').open, false)
+})

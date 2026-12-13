@@ -1045,6 +1045,64 @@
       </form>
     </dialog>
 
+    <dialog id="openingHand" aria-labelledby="openingTitle" closedby="none">
+      <div class="opening-heading">
+        <div>
+          <small id="openingPlayer"></small>
+          <h2 id="openingTitle" tabindex="-1" autofocus>Opening hand</h2>
+        </div>
+        <span id="openingCount" aria-live="polite"></span>
+        <button id="openingPrivacy" class="action" hidden>Show hand</button>
+      </div>
+      <div id="openingCards"></div>
+      <p id="openingWarning" role="alert" hidden></p>
+      <div class="opening-actions">
+        <p id="openingHint" role="status"></p>
+        <button
+          class="action"
+          id="openingMulligan"
+          title="Shuffle and draw seven. After the first redraw, choose cards to put on the bottom."
+        >
+          Free mulligan
+        </button>
+        <button class="action primary" id="openingReady" title="Keep this hand and return to the table">
+          Starting Hand Ready
+        </button>
+      </div>
+      <form id="openingSizes">
+        <span>Redraw to</span>
+        <button type="button" class="action" id="openingSame" title="Shuffle and draw the current hand size">
+          Same size
+        </button>
+        <button
+          type="button"
+          class="action"
+          id="openingLess"
+          title="Shuffle and draw one fewer card than you have now"
+        >
+          One fewer
+        </button>
+        <div id="openingPresets">
+          <button type="button" class="action">7</button>
+          <button type="button" class="action">6</button>
+          <button type="button" class="action">5</button>
+          <button type="button" class="action">4</button>
+        </div>
+        <div class="tool-row">
+          <input
+            id="openingSize"
+            aria-label="Custom hand size"
+            type="number"
+            min="0"
+            max="99"
+            value="7"
+            required
+          />
+          <button class="action" type="submit">Custom redraw</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="tableActionsDialog" class="panel compact-panel">
       <button class="close" title="Close (Esc)"></button>
       <small>Table actions</small>

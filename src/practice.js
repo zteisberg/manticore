@@ -31,6 +31,25 @@ export function startPractice(decks, uid, seats = 2) {
   return game
 }
 
+export function mulliganPractice(game, number, uid) {
+  const player = game.players[0]
+  const hand = game.cards.filter((c) => c.side === 0 && c.zone === 'hand')
+  const cards = shuffle([...player.stock, ...hand])
+  const drawn = cards.splice(0, number)
+  player.stock.splice(0, player.stock.length, ...cards)
+  player.deck = cards.length
+  game.cards = game.cards.filter((c) => c.side !== 0 || c.zone !== 'hand')
+  for (const c of drawn) game.cards.push({ ...c, uid: uid(), side: 0, zone: 'hand', hidden: false })
+}
+
+export function bottomPractice(game, cards) {
+  const player = game.players[0]
+  game.cards = game.cards.filter((c) => !cards.includes(c))
+  // Practice draws from the end. The last card selected goes deepest.
+  for (const c of cards) player.stock.unshift(c)
+  player.deck = player.stock.length
+}
+
 export function rotatePractice(game) {
   const n = game.players.length
   game.players.push(game.players.shift())

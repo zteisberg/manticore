@@ -115,6 +115,7 @@ function avatarDataUrl(raw) {
     mime = 'image/webp'
   return mime ? `data:${mime};base64,${b.toString('base64')}` : ''
 }
+let nextOpeningId = 0
 class Match {
   constructor(packet) {
     this.key = packet.key
@@ -127,6 +128,8 @@ class Match {
     this.turn = 0
     this.serial = 0
     this.started = false
+    this.resuming = Boolean(packet.join?.resuming || packet.join?.game_info?.started)
+    this.openingId = null
     this.players = new Map()
     this.log = []
   }
@@ -190,11 +193,15 @@ class Match {
   }
   snapshot(e) {
     if (e.game_started && !this.started) {
+      // A reconnect also receives a started snapshot. Only deal on a new game.
+      if (!this.resuming) this.openingId = ++nextOpeningId
       this.turn = 1
       this.record({ kind: 'event', who: 'Game', text: 'started' })
     }
     this.started = e.game_started ?? this.started
     if (!this.started) {
+      this.resuming = false
+      this.openingId = null
       this.turn = 0
       this.active = -1
       this.phase = -1
@@ -639,6 +646,7 @@ class Match {
       turn: this.turn,
       active: seats.findIndex((p) => p.id === this.active),
       started: this.started,
+      openingId: this.openingId,
       key: this.key,
       gameId: this.id,
       meId: this.me,
