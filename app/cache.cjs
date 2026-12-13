@@ -1,3 +1,4 @@
+const { commanderFields } = require('./deck-data.cjs')
 const fs = require('node:fs')
 const path = require('node:path')
 const crypto = require('node:crypto')
@@ -206,6 +207,7 @@ class Cache {
     this.failTtlMs = options.failTtlMs ?? 5 * 60 * 1000
     this.transientFailTtlMs = options.transientFailTtlMs ?? 15 * 1000
 
+    this.deckInfo = new Map()
     this.meta = new Map() // normalizedName -> { name, side, ids: [], idSet: Set, picUrls: Map<id,url>, urls: [], urlSet: Set, type, pt }
     this.aliases = new Map() // strippedTokenName -> normalizedName
     this.tokens = []
@@ -297,6 +299,9 @@ class Cache {
             urlSet: new Set(),
             type: maintype || type,
             fullType: type || maintype,
+            legality: block.match(/<format-commander>([^<]+)/)?.[1],
+            identity: block.match(/<coloridentity>([^<]+)/)?.[1] || '',
+            rarity: block.match(/<set\b[^>]*\brarity="([^"]+)"/)?.[1],
             maintype: maintype || type,
             manacost,
             text,
@@ -643,12 +648,13 @@ class Cache {
     return this.apiQueue.run(fn)
   }
 
-  async fetchCollectionNames(names) {
+  async fetchCollectionNames(names, forDeck = false) {
     if (!this.fetcher || !names.length) return { ok: false }
     for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
       const outcome = await this.apiQueue.run(async () => {
         const remaining = names.filter((n) => {
           const front = n.split(' // ')[0].trim()
+          if (forDeck) return !this.deckInfo.has(foldName(front))
           return (
             !this.resolvedImageUrls.has(normalizeName(front)) && !this.resolvedImageUrls.has(foldName(front))
           )
@@ -685,6 +691,24 @@ class Cache {
           const json = await resp.json()
           for (const card of json.data || []) {
             const faces = Array.isArray(card.card_faces) && card.card_faces.length ? card.card_faces : null
+            const type = card.type_line || faces?.[0]?.type_line || ''
+            const details = {
+              ...commanderFields(card),
+              type,
+              maintype: type.split('—')[0].trim().split(' ').pop(),
+              colors: card.colors?.join('') || '',
+              cmc: card.cmc || 0,
+              manacost: card.mana_cost || faces?.[0]?.mana_cost || '',
+              text: card.oracle_text || faces?.map((f) => f.oracle_text).join('\n') || '',
+              pt: card.power != null ? card.power + '/' + card.toughness : '',
+              allParts: (card.all_parts || []).map((p) => ({
+                name: p.name,
+                type: p.type_line,
+                component: p.component,
+              })),
+            }
+            for (const name of [card.name, faces?.[0]?.name])
+              if (name) this.deckInfo.set(foldName(name), details)
             const img =
               card.image_uris?.normal ||
               faces?.[0]?.image_uris?.normal ||
@@ -907,6 +931,31 @@ class Cache {
     return work
   }
 
+  async getDeckMeta(names) {
+    const result = this.getCardMeta(names)
+    for (const name of names) {
+      const local = this.lookupMeta(name)
+      if (!local) continue
+      Object.assign(result[name], {
+        identity: local.identity,
+        legality: local.legality,
+        rarity: local.rarity,
+        allParts: (this.related.get(normalizeName(name)) || [])
+          .filter((c) => c.isToken || /emblem/i.test(c.type))
+          .map((c) => ({ component: 'token', name: c.name })),
+      })
+    }
+    if (this.allowDownload && this.fetcher) {
+      const missing = names.filter((n) => !this.deckInfo.has(foldName(n)))
+      for (let i = 0; i < missing.length; i += 75)
+        await this.fetchCollectionNames(missing.slice(i, i + 75), true)
+      for (const name of names) {
+        const info = this.deckInfo.get(foldName(name))
+        if (info) result[name] = info
+      }
+    }
+    return result
+  }
   getCardMeta(names = []) {
     const out = Object.create(null)
     for (const raw of names) {
@@ -933,7 +982,7 @@ class Cache {
     const max = Math.min(60, Math.max(1, Number(limit) || 30))
     if (raw.length < 2) return []
     const q = normalizeName(raw)
-    if (this.meta.size > 0) {
+    if (this.meta.size > 0 && (!this.allowDownload || !/(?:^|\s)(?:\w+[:=<>]|mv[<>])/i.test(raw))) {
       const matches = []
       for (const entry of this.meta.values()) {
         if (String(entry.fullType || '').startsWith('Token')) continue
@@ -981,6 +1030,7 @@ class Cache {
               ? `${face.power}/${face.toughness}`
               : ''
         return {
+          ...commanderFields(c),
           name: c.name || '',
           print: c.id || '',
           set: String(c.set || '').toUpperCase(),
@@ -1315,7 +1365,12 @@ if (parentPort) {
       return
     }
     if (msg.type === 'meta') {
-      parentPort.postMessage({ id: msg.id, meta: cache.getCardMeta(msg.names) })
+      parentPort.postMessage({
+        id: msg.id,
+        meta: msg.deck
+          ? await cache.getDeckMeta(msg.names).catch(() => cache.getCardMeta(msg.names))
+          : cache.getCardMeta(msg.names),
+      })
       return
     }
     if (msg.type === 'relatedCards') {

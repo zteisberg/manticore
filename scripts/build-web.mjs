@@ -11,7 +11,7 @@ const WEB_CSP = [
   "img-src 'self' data: blob: https://cards.scryfall.io",
   "font-src 'self'",
   "media-src 'self'",
-  "connect-src 'self' wss: ws: https://cards.scryfall.io https://api.scryfall.com",
+  "connect-src 'self' wss: ws: https://cards.scryfall.io https://api.scryfall.com https://archidekt.com https://raw.githubusercontent.com https://gist.githubusercontent.com",
 ].join('; ')
 
 export async function buildWeb(outDir = 'dist-web') {
@@ -66,7 +66,10 @@ export async function buildWeb(outDir = 'dist-web') {
   return path.resolve(outDir)
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+const isMain =
+  process.argv[1] &&
+  fs.existsSync(process.argv[1]) &&
+  fs.realpathSync.native(process.argv[1]) === fs.realpathSync.native(fileURLToPath(import.meta.url))
 if (isMain) {
   const dir = await buildWeb('dist-web')
   console.log('Built web bundle in ' + dir)

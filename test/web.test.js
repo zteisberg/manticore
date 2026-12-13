@@ -592,7 +592,7 @@ test('cod parser/serializer round-trips .cod XML, printings, entities, tags, sid
   const txtOut = serializeDeckText(fromText)
   assert.match(txtOut, /1 Sol Ring \(C21\) 263/)
   assert.match(txtOut, /4 Lightning Bolt \(M11\)/)
-  assert.match(txtOut, /Sideboard/)
+  assert.match(txtOut, /Commander/)
 })
 
 test('web art resolver lists cardPrints and resolves set/collectorNumber printings via Scryfall', async () => {

@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('trice', {
   searchCards: (query, limit) => ipcRenderer.invoke('searchCards', query, limit),
   cardPrints: (name) => ipcRenderer.invoke('cardPrints', name),
   resolvePrints: (entries) => ipcRenderer.invoke('resolvePrints', entries),
+  importDeckUrl: (url) => ipcRenderer.invoke('importDeckUrl', url),
+  deckMeta: (names) => ipcRenderer.invoke('cardMeta', names, true),
   cardMeta: (names) => ipcRenderer.invoke('cardMeta', names),
   relatedCards: (name) => ipcRenderer.invoke('relatedCards', name),
   openExternal: (url) => ipcRenderer.invoke('openExternal', url),

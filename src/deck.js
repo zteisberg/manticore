@@ -10,6 +10,9 @@ import {
   deckCounts,
 } from './cod.js'
 
+import { createLibrary } from './deck-library.js'
+import { createBrew, node, button } from './brew.js'
+import { sections, key, quickSearch, allCards, eligible, checkDeck, count, identity } from './commander.js'
 const TYPE_ORDER = [
   'Creature',
   'Planeswalker',
@@ -24,18 +27,53 @@ const TYPE_ORDER = [
 
 export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitServerDeck }) {
   let current = createEmptyDeck('Untitled Deck')
-  let metaMap = new Map()
+  const metaMap = new Map()
   let searchResults = []
   let searchTimer = null
   let searchSeq = 0
   let previewTarget = null
   let previewContext = null // { zoneKey, entry } when previewing a card in the deck
   let activePrintPicker = null // { zoneKey, entry, prints }
-  let groupByType = true
+  const lib = createLibrary((s) => (el('deSaved').textContent = s))
+  const ready = lib.init().then((d) => {
+    current = d
+  })
+  const brew = createBrew({
+    el,
+    lib,
+    current: () => current,
+    load: loadDeckObject,
+    save,
+    meta: metaMap,
+    hydrate: hydrateMeta,
+    thumb: thumbnail,
+    launch,
+    move: swapCardZone,
+    adjust: adjustCard,
+    printing: openPrintingPicker,
+  })
+  function launch(decks) {
+    if (!current.main.length) return toast('Add cards to the main deck first')
+    el('deckEditorDialog').close()
+    onPracticeDeck(decks)
+  }
+  function save(label) {
+    lib.save(current, label)
+    renderDeckList()
+    renderCurve()
+    hydrateMeta(allCards(current).map((c) => c.name))
+  }
 
   let zone = 'main'
   let gallery = true
   const collapsed = new Set()
+  const panes = el('dePanes').querySelectorAll('button')
+  for (const pane of panes)
+    pane.onclick = () => {
+      el('deBody').dataset.pane = pane.id
+      for (const other of panes) other.setAttribute('aria-pressed', other === pane)
+      if (pane === el('deFindPane')) el('deSearch').focus()
+    }
   const rows = new WeakMap()
 
   // Reuse art across the search, list and inspector. Only request visible rows,
@@ -85,24 +123,28 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     return 'Other'
   }
 
+  const lookingUp = new Map()
   async function hydrateMeta(names) {
-    const unique = [...new Set(names.filter((n) => n && !metaMap.has(n.toLowerCase())))]
-    if (!unique.length || !window.trice?.cardMeta) return
-    try {
-      const res = await window.trice.cardMeta(unique)
-      let changed = false
-      for (const [k, v] of Object.entries(res || {})) {
-        if (v) {
-          metaMap.set(k.toLowerCase(), v)
-          changed = true
-        }
-      }
-      if (changed && el('deckEditorDialog').open) {
-        renderDeckList()
-        renderCurve()
-        if (previewTarget) showPreview(previewTarget, previewContext)
-      }
-    } catch {}
+    const wanted = [...new Set(names.filter((n) => n && !metaMap.has(n.toLowerCase())))]
+    if (!wanted.length || !window.trice?.cardMeta) return
+    const fresh = wanted.filter((n) => !lookingUp.has(n))
+    for (let i = 0; i < fresh.length; i += 500) {
+      const batch = fresh.slice(i, i + 500)
+      const request = (window.trice.deckMeta || window.trice.cardMeta)(batch)
+        .then((res) => {
+          for (const [name, info] of Object.entries(res || {}))
+            if (info) metaMap.set(name.toLowerCase(), info)
+          if (el('deckEditorDialog').open) {
+            renderDeckList()
+            renderCurve()
+            if (previewTarget && metaMap.has(key(previewTarget))) showPreview(previewTarget, previewContext)
+          }
+        })
+        .catch(() => {})
+        .finally(() => batch.forEach((n) => lookingUp.delete(n)))
+      for (const name of batch) lookingUp.set(name, request)
+    }
+    await Promise.all(wanted.map((n) => lookingUp.get(n)))
   }
 
   async function showPreview(card, ctx = null) {
@@ -158,7 +200,13 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     const labels = ['0', '1', '2', '3', '4', '5', '6+']
     el('deCurve').replaceChildren(
       ...bins.map((n, i) => {
-        const col = document.createElement('div')
+        const col = document.createElement('button')
+        col.onclick = () => {
+          zone = 'main'
+          el('deFind').value = 'mv:' + i + (i === 6 ? '+' : '')
+          el('deHide').checked = true
+          renderDeckList()
+        }
         col.className = 'curve-col'
         col.title = `Mana value ${labels[i]}: ${n}`
         const count = document.createElement('span')
@@ -186,57 +234,26 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
       list.splice(idx, 1)
       if (previewTarget === entry) showPreview(entry)
     } else entry.count = Math.min(999, next)
-    renderDeckList()
-    renderCurve()
+    save('Change quantity · ' + entry.name)
   }
-
-  function swapCardZone(fromZone, entry) {
-    const toZone = fromZone === 'main' ? 'side' : 'main'
-    adjustCard(fromZone, entry, -1)
-    mergeCardEntry(current[toZone], {
-      name: entry.name,
-      count: 1,
-      print: entry.print || '',
-      set: entry.set || '',
-      collectorNumber: entry.collectorNumber || '',
-    })
-    renderDeckList()
-    renderCurve()
+  function swapCardZone(from, entry, to = from === 'main' ? 'side' : 'main', all = false) {
+    if (from === to || !current[from].includes(entry)) return
+    const n = all ? entry.count : 1
+    mergeCardEntry(current[to], { ...entry, count: n })
+    entry.count -= n
+    if (!entry.count) current[from].splice(current[from].indexOf(entry), 1)
+    clearPreview()
+    save('Move ' + entry.name + ' to ' + sections[to])
   }
-
-  function addCardTo(zoneKey, card) {
+  function addCardTo(dest, card, n = 1) {
     if (!card?.name) return
-    if (card.type || card.manacost || card.text) {
-      metaMap.set(card.name.toLowerCase(), {
-        maintype: card.maintype || 'Other',
-        type: card.type || '',
-        manacost: card.manacost || '',
-        text: card.text || '',
-        colors: card.colors || '',
-        cmc: card.cmc ?? 0,
-        pt: card.pt || '',
-      })
-    }
-    zone = zoneKey
-    mergeCardEntry(current[zoneKey], {
-      name: card.name,
-      count: 1,
-      print: card.print || '',
-      set: card.set || '',
-      collectorNumber: card.collectorNumber || '',
-    })
-    const added = current[zoneKey].find(
-      (c) =>
-        c.name.toLowerCase() === card.name.toLowerCase() &&
-        (c.print || '') === (card.print || '') &&
-        (c.set || '') === String(card.set || '').toUpperCase() &&
-        (c.collectorNumber || '') === String(card.collectorNumber || ''),
-    )
-    renderDeckList()
-    renderCurve()
-    showPreview(added || card, added ? { zoneKey, entry: added } : null)
+    zone = dest
+    mergeCardEntry(current[dest], { ...card, count: n })
+    save('Add ' + card.name)
+    if (query().query) renderSearchResults()
+    const added = current[dest].find((c) => key(c) === key(card) && c.print === (card.print || ''))
+    if (added) showPreview(added, { zoneKey: dest, entry: added })
   }
-
   function applyPrintingChoice(zoneKey, entry, chosen, splitOne = false) {
     const list = current[zoneKey]
     const idx = list.indexOf(entry)
@@ -249,6 +266,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
       mergeCardEntry(list, {
         name: entry.name,
         count: 1,
+        tags: entry.tags,
         print: nextPrint,
         set: nextSet,
         collectorNumber: nextNum,
@@ -259,6 +277,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
       mergeCardEntry(list, {
         name: entry.name,
         count: qty,
+        tags: entry.tags,
         print: nextPrint,
         set: nextSet,
         collectorNumber: nextNum,
@@ -271,7 +290,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
         (c.set || '') === nextSet &&
         (c.collectorNumber || '') === nextNum,
     )
-    renderDeckList()
+    save('Printing · ' + entry.name)
     if (updated) showPreview(updated, { zoneKey, entry: updated })
     toast(`Set printing: ${nextSet || 'Custom'}${nextNum ? ` #${nextNum}` : ''}`)
   }
@@ -363,6 +382,25 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     row.classList.toggle('previewing', previewContext?.entry === entry)
     row.onmouseenter = () => showPreview(entry, { zoneKey, entry })
     row.onfocusin = row.onmouseenter
+    const manage = () => brew.card(zoneKey, entry)
+    row.oncontextmenu = (e) => {
+      e.preventDefault()
+      manage()
+    }
+    row.addEventListener(
+      'click',
+      (e) => {
+        if (e.shiftKey || ['Stacks', 'Grid'].includes(el('deView').value)) {
+          e.stopPropagation()
+          manage()
+        }
+      },
+      true,
+    )
+    if (['Stacks', 'Grid'].includes(el('deView').value)) {
+      row.append(thumbnail(entry), button(entry.count + ' ' + entry.name, manage))
+      return row
+    }
 
     const minus = document.createElement('button')
     minus.type = 'button'
@@ -386,8 +424,8 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     titleBtn.type = 'button'
     titleBtn.className = 'de-name'
     titleBtn.textContent = entry.name
-    titleBtn.title = entry.name
-    titleBtn.onclick = () => showPreview(entry, { zoneKey, entry })
+    titleBtn.title = entry.name + ' · Click to edit tags, copies or section'
+    titleBtn.onclick = manage
 
     const setBtn = document.createElement('button')
     setBtn.type = 'button'
@@ -406,8 +444,8 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     const swap = document.createElement('button')
     swap.type = 'button'
     swap.className = 'de-swap'
-    swap.textContent = zoneKey === 'main' ? '→ SB' : '→ Main'
-    swap.title = zoneKey === 'main' ? 'Move 1 to Sideboard / Commander' : 'Move 1 to Mainboard'
+    swap.textContent = zoneKey === 'main' ? '→ Cmd' : '→ Main'
+    swap.title = zoneKey === 'main' ? 'Move 1 to Commander' : 'Move 1 to Mainboard'
     swap.onclick = () => swapCardZone(zoneKey, entry)
 
     const del = document.createElement('button')
@@ -423,10 +461,50 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
 
   function renderDeckList() {
     const counts = deckCounts(current)
-    el('deMainCount').textContent = counts.main
-    el('deSideCount').textContent = counts.side
-    el('deCounts').textContent = `${counts.total} total`
-    el('dePracticeBtn').disabled = counts.main === 0
+    for (const [k, id] of [
+      ['main', 'Main'],
+      ['side', 'Side'],
+      ['considering', 'Maybe'],
+    ]) {
+      el('de' + id + 'Count').textContent = count(current[k])
+      el('de' + id + 'Tab').setAttribute('aria-pressed', zone === k)
+    }
+    el('deCounts').textContent = counts.total + ' / 100'
+    el('deCardsPane').textContent = sections[zone] + ' · ' + count(current[zone])
+    el('deSearch').placeholder =
+      zone === 'side'
+        ? 'Search for a commander…'
+        : zone === 'considering'
+          ? 'Search candidates…'
+          : 'Search or add 4 Forest…'
+    const leaders = el('deLeaders')
+    clearRows(leaders)
+    const id = identity(current, metaMap)
+    if (!current.side.length)
+      leaders.append(
+        button('Choose commander', () => {
+          el('deSideTab').click()
+          el('deFindPane').click()
+        }),
+      )
+    else {
+      for (const c of current.side.slice(0, 2)) {
+        const b = button(c.name, () => brew.card('side', c))
+        b.prepend(thumbnail(c))
+        leaders.append(b)
+      }
+      if (id != null) {
+        const cost = node('span', '', 'de-cost')
+        showCost(cost, id || 'C')
+        leaders.append(cost)
+      }
+    }
+    const issues = checkDeck(current, metaMap)
+    el('deCheck').textContent = 'Deck check · ' + (issues.length || '✓')
+    el('deCheck').title = issues.join('\n') || 'No issues found'
+    el('deUndo').disabled = !lib.active?.history.length
+    el('deRedo').disabled = !lib.active?.redo.length
+    el('dePracticeBtn').disabled = !counts.main
     const game = getGame?.()
     const canSubmitServer = Boolean(
       game?.interactive && game?.gameId != null && !game?.started && !game?.spectating,
@@ -436,55 +514,124 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
 
     const container = el('deList')
     clearRows(container)
-    el('deMainTab').setAttribute('aria-pressed', String(zone === 'main'))
-    el('deSideTab').setAttribute('aria-pressed', String(zone === 'side'))
-    el('deGroupToggle').disabled = zone !== 'main'
-    if (el('deSearch').value.trim().length < 2) renderSearchResults()
-    const items = current[zone]
+    if (!query().query) renderSearchResults()
+    const items = current[zone],
+      view = el('deView').value,
+      group = el('deGroup').value,
+      sort = el('deSort').value
+    const find = el('deFind').value.trim().toLowerCase()
+    el('deSize').hidden = !['Grid', 'Stacks'].includes(view)
+    container.dataset.view = view
+    container.style.setProperty('--card-size', el('deSize').value + 'px')
     if (!items.length) {
-      const empty = document.createElement('div')
-      empty.className = 'empty-state de-start'
-      const title = document.createElement('h2')
-      title.textContent = zone === 'main' ? 'Build your deck' : 'Sideboard & commander'
-      const hint = document.createElement('p')
-      hint.textContent =
-        zone === 'main'
-          ? 'Search for a card, open a .cod file or import a decklist.'
-          : 'Use +S in search results or move a card from your mainboard.'
-      empty.append(title, hint)
+      const empty = node('div', '', 'empty-state de-start')
+      empty.append(
+        node('h2', zone === 'main' ? 'Build your deck' : sections[zone]),
+        node(
+          'p',
+          zone === 'side'
+            ? 'Choose a commander or a pair. Search a name or move a card from your main deck.'
+            : zone === 'main'
+              ? 'Search for a card, open a .cod file or import a list.'
+              : 'Try cards here without adding them to your 100.',
+        ),
+      )
       container.append(empty)
       return
     }
-    const byName = (a, b) => a.name.localeCompare(b.name)
-    if (zone !== 'main' || !groupByType) {
-      for (const entry of items.slice().sort(byName)) container.append(buildCardRow(zone, entry))
-      return
+    function value(c, by) {
+      const m = metaMap.get(key(c)) || {}
+      return (
+        {
+          Name: c.name,
+          Type: primaryGroup(c.name),
+          Color: m.colors?.toUpperCase() || 'Colorless',
+          Identity: m.identity || 'Colorless',
+          'Mana value': m.cmc ?? 'Unknown',
+          Rarity: m.rarity,
+          Set: c.set,
+          Quantity: c.count,
+          None: 'Cards',
+        }[by] ?? 'Unknown'
+      )
     }
-    for (const groupName of TYPE_ORDER) {
-      const cards = items.filter((entry) => primaryGroup(entry.name) === groupName).sort(byName)
-      if (!cards.length) continue
-      const section = document.createElement('details')
-      section.open = !collapsed.has(groupName)
-      section.ontoggle = () => {
-        if (!section.isConnected) return
-        if (section.open) collapsed.delete(groupName)
-        else collapsed.add(groupName)
+    const groups = new Map()
+    for (const c of items
+      .slice()
+      .sort(
+        (a, b) =>
+          String(value(a, sort)).localeCompare(String(value(b, sort)), undefined, { numeric: true }) ||
+          a.name.localeCompare(b.name),
+      )) {
+      const m = metaMap.get(key(c)) || {}
+      const match = find.startsWith('mv:')
+        ? m.maintype !== 'Land' && (find === 'mv:6+' ? m.cmc >= 6 : m.cmc === Number(find.slice(3)))
+        : [c.name, c.set, m.type, m.text, ...(c.tags || []).map((t) => '#' + t)]
+            .join(' ')
+            .toLowerCase()
+            .includes(find)
+      if (!match && el('deHide').checked) continue
+      for (const name of group === 'Tag' ? (c.tags?.length ? c.tags : ['Untagged']) : [value(c, group)]) {
+        if (!groups.has(name)) groups.set(name, [])
+        groups.get(name).push({ c, match })
       }
-      const heading = document.createElement('summary')
-      heading.className = 'de-group-head'
-      const count = document.createElement('span')
-      count.textContent = cards.reduce((sum, c) => sum + c.count, 0)
-      heading.append(groupName, count)
-      section.append(heading)
-      for (const entry of cards) section.append(buildCardRow(zone, entry))
+    }
+    if (!groups.size) container.append(node('p', 'No matching cards. Clear the highlight to show all.'))
+    for (const [name, list] of [...groups].sort(([a], [b]) =>
+      group === 'Type'
+        ? TYPE_ORDER.indexOf(a) - TYPE_ORDER.indexOf(b)
+        : String(a).localeCompare(String(b), undefined, { numeric: true }),
+    )) {
+      const section = node('details'),
+        heading = node('summary', String(name), 'de-group-head'),
+        cards = node('div', '', 'brew-cards')
+      section.open = !collapsed.has(name)
+      section.ontoggle = () => {
+        if (section.isConnected) {
+          if (section.open) collapsed.delete(name)
+          else collapsed.add(name)
+        }
+      }
+      heading.append(node('span', String(count(list.map((x) => x.c)))))
+      for (const { c, match } of list) {
+        const row = buildCardRow(zone, c)
+        const problem = zone !== 'considering' && issues.find((s) => s.startsWith(c.name + ' · '))
+        if (problem) {
+          row.title = problem
+          row.classList.add('invalid')
+          const title = row.querySelector('.de-name')
+          if (title) title.title = problem
+        }
+        row.classList.toggle('highlight', !!find && match)
+        cards.append(row)
+      }
+      section.append(heading, cards)
       container.append(section)
     }
   }
 
+  function query() {
+    const q = quickSearch(el('deSearch').value, zone)
+    const parts = [q.query]
+    for (const [id, token] of [
+      ['deType', 't'],
+      ['deOracle', 'o'],
+      ['deColors', 'c'],
+      ['deIdentity', 'id'],
+      ['deMana', 'mv'],
+    ]) {
+      const value = el(id).value.trim().replaceAll('"', '')
+      if (value) parts.push(token + ':' + (value.includes(' ') ? '"' + value + '"' : value))
+    }
+    if (el('deLegal').checked) parts.push('legal:commander')
+    const colors = identity(current, metaMap)
+    if (el('deFit').checked && colors != null) parts.push('id<=' + (colors || 'c'))
+    return { ...q, query: parts.join(' ').trim() }
+  }
   function renderSearchResults(loading = false) {
     const box = el('deSearchResults')
     clearRows(box)
-    const searching = el('deSearch').value.trim().length >= 2
+    const searching = query().query.length >= 2
     const results = searching ? searchResults : current[zone]
     el('deResultsTitle').textContent = searching
       ? 'Search results'
@@ -507,6 +654,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
       box.append(p)
       return
     }
+    const target = query()
     for (const card of results) {
       const row = document.createElement('div')
       row.className = 'de-search-row'
@@ -517,8 +665,8 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
       const infoBtn = document.createElement('button')
       infoBtn.type = 'button'
       infoBtn.className = 'de-search-main'
-      infoBtn.title = searching ? `Add ${card.name} to mainboard` : `Preview ${card.name}`
-      infoBtn.onclick = searching ? () => addCardTo('main', card) : preview
+      infoBtn.title = searching ? `Add ${card.name} to ${sections[target.zone]}` : `Preview ${card.name}`
+      infoBtn.onclick = searching ? () => addCardTo(target.zone, card, target.quantity) : preview
       const name = document.createElement('strong')
       name.textContent = card.name
       if (gallery) {
@@ -529,14 +677,14 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
         infoBtn.append(name, sub)
       }
       row.append(infoBtn)
-      for (const dest of ['main', 'side']) {
+      for (const dest of Object.keys(sections)) {
         const add = document.createElement('button')
         add.type = 'button'
         add.className = 'de-mini'
-        add.textContent = dest === 'main' ? '+M' : '+S'
-        add.title = `Add ${card.name} to ${dest === 'main' ? 'mainboard' : 'sideboard / commander'}`
+        add.textContent = { main: '+M', side: '+C', considering: '+?' }[dest]
+        add.title = `Add ${card.name} to ${sections[dest]}`
         add.setAttribute('aria-label', add.title)
-        add.onclick = () => addCardTo(dest, card)
+        add.onclick = () => addCardTo(dest, card, target.quantity)
         row.append(add)
       }
       box.append(row)
@@ -546,10 +694,12 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
   for (const [id, key] of [
     ['deMainTab', 'main'],
     ['deSideTab', 'side'],
+    ['deMaybeTab', 'considering'],
   ]) {
     el(id).onclick = () => {
       zone = key
       renderDeckList()
+      renderSearchResults()
       if (previewContext) {
         const first = current[zone][0]
         if (first) showPreview(first, { zoneKey: zone, entry: first })
@@ -570,7 +720,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
 
   async function runSearch() {
     const seq = ++searchSeq
-    const q = el('deSearch').value.trim()
+    const q = query().query
     if (q.length < 2) {
       searchResults = []
       renderSearchResults(false)
@@ -603,10 +753,13 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     zone = current.main.length || !current.side.length ? 'main' : 'side'
     collapsed.clear()
     el('deName').value = current.name || 'Untitled Deck'
-    el('deComments').value = current.comments || ''
+    el('deFind').value = ''
+    el('deSearch').value = ''
+    el('deClear').click()
+    clearPreview()
     renderDeckList()
     renderCurve()
-    const allNames = [...current.main, ...current.side].map((c) => c.name)
+    const allNames = allCards(current).map((c) => c.name)
     hydrateMeta(allNames)
     const first = current[zone][0]
     if (first) showPreview(first, { zoneKey: zone, entry: first })
@@ -616,7 +769,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
 
   async function resolveMissingPrintUuids(deckObj) {
     if (!window.trice?.resolvePrints) return
-    const all = [...(deckObj.main || []), ...(deckObj.side || [])]
+    const all = allCards(deckObj)
     const need = all.filter((c) => c.set && !c.print)
     if (!need.length) return
     try {
@@ -630,7 +783,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
         if (hit?.id) {
           c.print = hit.id
           if (hit.collectorNumber && !c.collectorNumber) c.collectorNumber = hit.collectorNumber
-          if (hit.meta) metaMap.set(c.name.toLowerCase(), hit.meta)
+          if (hit.meta && !metaMap.has(c.name.toLowerCase())) metaMap.set(c.name.toLowerCase(), hit.meta)
           updated = true
         }
       }
@@ -653,92 +806,225 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
 
   el('deName').oninput = () => {
     current.name = el('deName').value
+    lib.save(current, 'Notes and title')
+    el('deUndo').disabled = false
+    el('deRedo').disabled = true
   }
-  el('deComments').oninput = () => {
-    current.comments = el('deComments').value
+  function undo(redo) {
+    const d = lib.undo(redo)
+    if (d) loadDeckObject(d)
   }
-  el('deGroupToggle').onchange = () => {
-    groupByType = el('deGroupToggle').checked
-    renderDeckList()
-  }
-  el('deSearch').oninput = () => {
+  el('deUndo').onclick = () => undo(false)
+  el('deRedo').onclick = () => undo(true)
+  for (const id of ['deFind', 'deHide', 'deView', 'deGroup', 'deSort', 'deSize'])
+    el(id).oninput = renderDeckList
+  el('deFilters').oninput = el('deSearch').oninput = () => {
     clearTimeout(searchTimer)
     searchSeq++
     searchResults = []
-    searchTimer = setTimeout(runSearch, 240)
+    searchTimer = setTimeout(runSearch, 260)
   }
-  el('deSearchForm').onsubmit = (e) => {
-    e.preventDefault()
-    clearTimeout(searchTimer)
-    if (searchResults.length) {
-      const q = el('deSearch').value.trim().toLowerCase()
-      const exact = searchResults.find((c) => c.name.toLowerCase() === q)
-      if (exact) {
-        addCardTo('main', exact)
-        return
-      }
+  el('deClear').onclick = () => {
+    for (const input of el('deFilters').querySelectorAll('input')) {
+      if (input.type === 'checkbox') input.checked = false
+      else input.value = ''
     }
+    clearTimeout(searchTimer)
     runSearch()
   }
-
+  el('deSearchForm').onsubmit = async (e) => {
+    e.preventDefault()
+    clearTimeout(searchTimer)
+    const q = query()
+    if (!searchResults.length) await runSearch()
+    if (q.query !== query().query) return
+    const exact = searchResults.find(
+      (c) => key(c) === quickSearch(el('deSearch').value, zone).query.toLowerCase(),
+    )
+    if (exact) addCardTo(q.zone, exact, q.quantity)
+    else el('deSearchResults').querySelector('button')?.focus()
+  }
+  el('deckEditorDialog').onkeydown = (e) => {
+    const editing = e.target.matches('input,textarea,select')
+    if (e.key === '/' && !editing) {
+      e.preventDefault()
+      el('deSearch').focus()
+      return
+    }
+    if ((e.ctrlKey || e.metaKey) && !editing && ['z', 'y'].includes(e.key.toLowerCase())) {
+      e.preventDefault()
+      undo(e.shiftKey || e.key.toLowerCase() === 'y')
+      return
+    }
+    if (e.target === el('deSearch') && e.shiftKey && e.key === 'Enter') {
+      e.preventDefault()
+      if (searchResults[0]) addCardTo(query().zone, searchResults[0], query().quantity)
+    }
+    if (
+      ['ArrowDown', 'ArrowUp'].includes(e.key) &&
+      (e.target === el('deSearch') || el('deSearchResults').contains(e.target))
+    ) {
+      e.preventDefault()
+      const inputs = [el('deSearch'), ...el('deSearchResults').querySelectorAll('.de-search-main')]
+      inputs[inputs.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+    }
+    if (e.altKey && previewContext && /^[1234]$/.test(e.key)) {
+      const { zoneKey, entry } = previewContext
+      if (!current[zoneKey].includes(entry)) return
+      e.preventDefault()
+      if (e.key === '1' || e.key === '2') adjustCard(zoneKey, entry, e.key === '1' ? 1 : -1)
+      else swapCardZone(zoneKey, entry, e.key === '3' ? 'side' : 'considering')
+    }
+  }
   el('deNewBtn').onclick = () => {
-    loadDeckObject(createEmptyDeck('Untitled Deck'))
-    toast('Started a new deck')
+    loadDeckObject(lib.start(createEmptyDeck()))
+    el('deName').select()
   }
   el('deOpenBtn').onclick = async () => {
     try {
       const raw = await window.trice.deck()
       if (!raw) return
-      const parsed = /<cockatrice_deck\b/i.test(raw) ? parseCod(raw) : parseDeckText(raw, 'Imported Deck')
-      loadDeckObject(parsed)
-      const c = deckCounts(parsed)
-      toast(`Loaded ${parsed.name} (${c.main} main, ${c.side} side)`)
-    } catch (err) {
-      toast(err?.message || 'Could not read that deck file')
+      if (!/<cockatrice_deck\b/i.test(raw)) return openImport(raw)
+      loadDeckObject(lib.start(parseCod(raw)))
+    } catch (e) {
+      toast(e.message)
     }
   }
   el('deSaveBtn').onclick = async () => {
-    current.name = el('deName').value.trim() || 'Untitled Deck'
-    current.comments = el('deComments').value
-    const xml = serializeCod(current)
-    const res = await window.trice.saveDeck(xml, current.name)
-    if (res?.ok) toast(`Saved ${current.name}.cod`)
+    const res = await window.trice.saveDeck(serializeCod(current), current.name)
+    if (res?.ok) toast('Saved ' + current.name + '.cod')
     else if (!res?.canceled) toast(res?.error || 'Could not save deck')
   }
-  el('deImportTextBtn').onclick = () => {
-    el('deTextArea').value = serializeDeckText(current)
+  let pending = null,
+    importSeq = 0
+  const area = el('deTextArea'),
+    report = el('deReport')
+  function resetImport() {
+    importSeq++
+    pending = null
+    report.replaceChildren()
+    el('deReplace').hidden = el('deAsNew').hidden = true
+  }
+  function openImport(raw) {
+    resetImport()
+    area.value = raw
     el('deckTextDialog').showModal()
-    el('deTextArea').focus()
+    area.select()
   }
-  el('deTextForm').onsubmit = (e) => {
+  area.oninput = resetImport
+  el('deImportTextBtn').onclick = () => openImport(serializeDeckText(current))
+  el('deTextForm').onsubmit = async (e) => {
     e.preventDefault()
-    const raw = el('deTextArea').value
-    const parsed = /<cockatrice_deck\b/i.test(raw)
-      ? parseCod(raw)
-      : parseDeckText(raw, el('deName').value.trim() || 'Imported Deck')
-    if (el('deName').value.trim() && parsed.name === 'Imported Deck') parsed.name = el('deName').value.trim()
-    parsed.comments = el('deComments').value
-    el('deckTextDialog').close()
-    loadDeckObject(parsed)
-    const c = deckCounts(parsed)
-    toast(`Imported ${c.main} main, ${c.side} side`)
-  }
-  el('deCopyTextBtn').onclick = async () => {
-    const text = serializeDeckText(current)
+    resetImport()
+    const seq = importSeq
+    report.textContent = 'Checking cards…'
     try {
-      await navigator.clipboard?.writeText(text)
-      toast('Decklist copied to clipboard')
+      let raw = area.value.trim()
+      if (/^https?:\/\//i.test(raw)) {
+        try {
+          raw = await window.trice.importDeckUrl(raw)
+        } catch {
+          throw new Error(
+            'Could not fetch this deck. Paste an exported list from Moxfield or Archidekt, or use a public raw GitHub link.',
+          )
+        }
+      }
+      const xml = /<cockatrice_deck\b/i.test(raw),
+        lines = new Map()
+      const d = xml ? parseCod(raw) : parseDeckText(raw, current.name, lines)
+      const cards = allCards(d)
+      if (!cards.length) throw new Error('Add cards to preview this list.')
+      if (cards.length > 500) throw new Error('Preview supports up to 500 distinct entries.')
+      if (seq !== importSeq) return
+      report.replaceChildren(
+        node(
+          'strong',
+          count(d.main) +
+            ' main · ' +
+            count(d.side) +
+            ' commander · ' +
+            count(d.considering) +
+            ' considering',
+        ),
+      )
+      const checking = node('p', 'Checking card names in the background…')
+      report.append(checking)
+      const pick = node('select')
+      if (!d.side.length && d.main.length) {
+        pick.setAttribute('aria-label', 'Choose commander from list')
+        pick.add(new Option('Keep list without a commander', ''))
+        d.main.forEach((c, i) => pick.add(new Option(c.name, String(i))))
+        report.append(node('p', 'No commander heading. Confirm your commander before importing.'), pick)
+      }
+      let touched = false
+      pick.onchange = () => {
+        touched = true
+      }
+      hydrateMeta(cards.map((c) => c.name)).then(() => {
+        if (seq !== importSeq) return
+        const unknown = cards.filter((c) => !metaMap.has(key(c)))
+        checking.textContent = unknown.length
+          ? 'Unverified cards (check spelling or connection)\n' +
+            unknown
+              .map((c) => (lines.has(key(c)) ? 'Line ' + lines.get(key(c)) + ' · ' : '') + c.name)
+              .join('\n')
+          : 'Card names checked'
+        if (pick.isConnected && !touched && !xml && !/^deck\s*$/im.test(raw)) {
+          const suggestion = [d.main[0], d.main.at(-1)].find(
+            (c) => eligible(metaMap.get(key(c))) && c.count === 1,
+          )
+          if (suggestion) pick.value = String(d.main.indexOf(suggestion))
+        }
+      })
+      pending = { d, xml }
+      el('deAsNew').hidden = el('deReplace').hidden = false
+    } catch (err) {
+      if (seq === importSeq) report.textContent = err.message
+    }
+  }
+  function applyImport(fresh) {
+    if (!pending) return
+    importSeq++
+    const { d, xml } = pending
+    const choice = report.querySelector('select')?.value
+    if (choice) {
+      const c = d.main[Number(choice)]
+      mergeCardEntry(d.side, { ...c, count: 1 })
+      if (!--c.count) d.main.splice(Number(choice), 1)
+    }
+    if (!xml && !fresh) {
+      for (const c of allCards(d)) {
+        const original = allCards(current).find(
+          (x) => key(x) === key(c) && c.set === x.set && c.collectorNumber === x.collectorNumber,
+        )
+        if (original) c.print = original.print
+      }
+      Object.assign(d, {
+        comments: current.comments,
+        tags: current.tags,
+        bannerCard: current.bannerCard,
+        bannerProviderId: current.bannerProviderId,
+        folder: current.folder,
+        favorite: current.favorite,
+      })
+    }
+    if (fresh) lib.start(d)
+    else lib.save(d, 'Bulk edit')
+    el('deckTextDialog').close()
+    loadDeckObject(d)
+  }
+  el('deReplace').onclick = () => applyImport(false)
+  el('deAsNew').onclick = () => applyImport(true)
+  el('deCopyTextBtn').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(area.value)
+      toast('Copied list')
     } catch {
-      el('deTextArea').select()
+      area.select()
       toast('Select and copy the decklist text')
     }
   }
-  el('dePracticeBtn').onclick = () => {
-    const c = deckCounts(current)
-    if (!c.main) return toast('Add at least one card to Mainboard first')
-    el('deckEditorDialog').close()
-    onPracticeDeck?.(current)
-  }
+  el('dePracticeBtn').onclick = () => launch([current])
   el('deSubmitServerBtn').onclick = async () => {
     const c = deckCounts(current)
     if (!c.main) return toast('Add at least one card to Mainboard first')
@@ -748,17 +1034,11 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
   }
 
   return {
-    open(initialDeck = null) {
-      if (initialDeck) loadDeckObject(initialDeck)
-      else {
-        el('deName').value = current.name
-        el('deComments').value = current.comments
-        el('deGroupToggle').checked = groupByType
-        renderDeckList()
-        renderCurve()
-        if (el('deSearch').value.trim().length >= 2) renderSearchResults()
-      }
+    async open(initialDeck = null) {
+      await ready
+      el('deCardsPane').click()
       el('deckEditorDialog').showModal()
+      loadDeckObject(initialDeck ? lib.start(initialDeck) : current)
       el('deSearch').focus()
     },
     getDeck: () => current,

@@ -265,7 +265,7 @@ test('createLobby persists last created game settings across sessions while rese
         .el('cgTypes')
         .querySelectorAll('input:checked')
         .map((i) => Number(i.value)),
-      [],
+      [5],
     )
 
     // 2) Failed submit must NOT overwrite defaults

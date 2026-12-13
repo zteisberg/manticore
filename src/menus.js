@@ -800,7 +800,7 @@ export function createMenus({
       'sep',
       { label: 'Move to Graveyard', onClick: () => moveFromDeckView(c, 'grave') },
       { label: 'Move to Exile', onClick: () => moveFromDeckView(c, 'rfg') },
-      { label: 'Move to Sideboard', onClick: () => moveFromDeckView(c, 'sb') },
+      { label: 'Move to commander reserve', onClick: () => moveFromDeckView(c, 'sb') },
       { label: 'Move to Top of Library', onClick: () => moveFromDeckView(c, 'deck', { x: 0 }) },
       { label: 'Move to Bottom of Library', onClick: () => moveFromDeckView(c, 'deck', { x: -1 }) },
     ])
@@ -895,7 +895,7 @@ export function createMenus({
       },
       'sep',
       { label: 'View library', shortcut: 'F3', onClick: () => openDeckView({ numberCards: -1 }) },
-      { label: 'View sideboard', shortcut: 'Ctrl+F3', onClick: () => browse(0, 'sb') },
+      { label: 'View commanders', shortcut: 'Ctrl+F3', onClick: () => browse(0, 'stack') },
       {
         label: 'View top cards…',
         shortcut: 'Ctrl+W',
@@ -1014,6 +1014,11 @@ export function createMenus({
           onClick: () => move(card, { x: 0, z: 2 }),
         })
       }
+      if (card.side === 0 && card.leader != null && card.zone !== 'stack')
+        items.push({
+          label: 'Return to command zone',
+          onClick: () => move(card, { x: 0, z: 0 }, { side: 0, zone: 'stack' }),
+        })
       if (!card.hidden && card.zone === 'table' && spawnLocalToken) {
         items.push({ label: 'Clone as token', onClick: () => cloneCardAsToken(card) })
       }
@@ -1131,7 +1136,7 @@ export function createMenus({
         { label: `Move to ${stackLabel}`, onClick: () => moveCardCmd(card, 'stack') },
         { label: 'Move to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveCardCmd(card, 'grave') },
         { label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') },
-        { label: 'Move to Sideboard', onClick: () => moveCardCmd(card, 'sb') },
+        { label: 'Move to commander reserve', onClick: () => moveCardCmd(card, 'sb') },
         { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
         {
           label: 'Move to Bottom of Library',
@@ -1150,7 +1155,7 @@ export function createMenus({
         { label: `Move to ${stackLabel}`, onClick: () => moveCardCmd(card, 'stack') },
         { label: 'Move to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveCardCmd(card, 'grave') },
         { label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') },
-        { label: 'Move to Sideboard', onClick: () => moveCardCmd(card, 'sb') },
+        { label: 'Move to commander reserve', onClick: () => moveCardCmd(card, 'sb') },
         { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
         {
           label: 'Move to Bottom of Library',
@@ -1175,7 +1180,7 @@ export function createMenus({
           : []),
         ...(card.zone !== 'rfg' ? [{ label: 'Move to Exile', onClick: () => moveCardCmd(card, 'rfg') }] : []),
         ...(card.zone !== 'sb'
-          ? [{ label: 'Move to Sideboard', onClick: () => moveCardCmd(card, 'sb') }]
+          ? [{ label: 'Move to commander reserve', onClick: () => moveCardCmd(card, 'sb') }]
           : []),
         { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
         { label: 'Move to Bottom of Library', onClick: () => moveCardCmd(card, 'deck', { x: -1 }) },
@@ -1366,7 +1371,7 @@ export function createMenus({
     items.push(
       { label: 'Move all to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveAll('grave') },
       { label: 'Move all to Exile', onClick: () => moveAll('rfg') },
-      { label: 'Move all to Sideboard', onClick: () => moveAll('sb') },
+      { label: 'Move all to commander reserve', onClick: () => moveAll('sb') },
       { label: 'Move all to Top of Library', onClick: () => moveAll('deck', { x: 0 }) },
       {
         label: 'Move all to Bottom of Library',

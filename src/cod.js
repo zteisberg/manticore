@@ -51,7 +51,8 @@ export function createEmptyDeck(name = 'Untitled Deck') {
     bannerProviderId: '',
     tags: [],
     main: [],
-    side: [],
+    side: [], // Cockatrice stores commanders in the side zone.
+    considering: [],
   }
 }
 
@@ -72,10 +73,19 @@ export function mergeCardEntry(list, entry) {
       (c.set || '') === set &&
       (c.collectorNumber || '') === collectorNumber,
   )
+  const tags = [...new Set([...(existing?.tags || []), ...(entry.tags || [])])]
   if (existing) {
+    if (tags.length) existing.tags = tags
     existing.count = Math.min(999, existing.count + count)
   } else {
-    list.push({ name, count: Math.min(999, count), print, set, collectorNumber })
+    list.push({
+      name,
+      count: Math.min(999, count),
+      print,
+      set,
+      collectorNumber,
+      ...(tags.length ? { tags } : {}),
+    })
   }
 }
 
@@ -168,48 +178,52 @@ export function serializeCod(deck) {
   return lines.join('\n') + '\n'
 }
 
-export function parseDeckText(text, fallbackName = 'Imported Deck') {
+export function parseDeckText(text, fallbackName = 'Imported Deck', lines = new Map()) {
   const deck = createEmptyDeck(fallbackName)
-  let inSide = false
-  let sawMainCards = false
-
-  for (const rawLine of String(text || '').split(/\r?\n/)) {
+  let section = 'main'
+  let total = 0
+  let about = false
+  for (const [i, rawLine] of String(text || '')
+    .split(/\r?\n/)
+    .entries()) {
     const line = rawLine.trim()
-    if (!line) {
-      if (sawMainCards && !inSide) {
-        // Blank line alone doesn't force sideboard unless followed by header, keep in main.
-      }
+    if (!line) continue
+    if (/^about$/i.test(line)) {
+      about = true
       continue
     }
-    if (/^(\/\/|#)/.test(line)) {
-      const header = line.replace(/^(\/\/|#)\s*/, '').toLowerCase()
-      if (/^(sideboard|commander|command zone|companion)\b/.test(header)) inSide = true
-      else if (/^(main|mainboard|deck|library)\b/.test(header)) inSide = false
+    if (about && /^name\s+/i.test(line)) {
+      deck.name = line.slice(5).trim()
       continue
     }
-    if (/^(sideboard|commander|command zone|companion)\s*:?$/i.test(line)) {
-      inSide = true
+    const header = line.replace(/^(\/\/|#)\s*/, '').replace(/\s*(?:\(\d+\))?\s*:?\s*$/, '')
+    if (/^(sideboard|commanders?|command zone)$/i.test(header)) {
+      section = 'side'
       continue
     }
-    if (/^(main|mainboard|deck|library)\s*:?$/i.test(line)) {
-      inSide = false
+    if (/^(considering|maybeboard|companion)$/i.test(header)) {
+      section = 'considering'
       continue
     }
-
-    let zone = inSide ? deck.side : deck.main
+    if (/^(main|main ?deck|mainboard|deck|library)$/i.test(header)) {
+      section = 'main'
+      about = false
+      continue
+    }
+    if (/^(\/\/|#)/.test(line)) continue
+    let zone = deck[section]
     let body = line
-    if (/^SB:\s*/i.test(body)) {
+    if (/^(SB|CMDR|commander):\s*/i.test(body) || /\s+\*CMDR\*/i.test(body)) {
       zone = deck.side
-      body = body.replace(/^SB:\s*/i, '')
+      body = body.replace(/^(SB|CMDR|commander):\s*/i, '').replace(/\s+\*CMDR\*/i, '')
     }
-
     const m = /^(\d+)\s*[xX]?\s+(.+)$/.exec(body)
-    let count = 1
-    let name = body
-    if (m) {
-      count = Math.max(1, Math.min(999, Number(m[1]) || 1))
-      name = m[2]
-    }
+    const count = m ? Number(m[1]) : 1
+    let name = m ? m[2] : body
+    total += count
+    if (!count || count > 999 || total > 4096 || /^\d+x?$/i.test(name))
+      throw new Error('Check quantity or card name on line ' + (i + 1))
+    const tags = Array.from(name.matchAll(/\s+#!?([^#\s]+)/g), (m) => m[1])
     // Capture Arena/Moxfield trailing set/collector annotations e.g. "(C21) 263 *F*" or "[M11]"
     let set = ''
     let collectorNumber = ''
@@ -229,9 +243,9 @@ export function parseDeckText(text, fallbackName = 'Imported Deck') {
         name = name.slice(0, bracketMatch.index).trim()
       }
     }
-    if (!name) continue
-    if (zone === deck.main) sawMainCards = true
-    mergeCardEntry(zone, { name, count, print: '', set, collectorNumber })
+    if (!name) throw new Error('Missing card name on line ' + (i + 1))
+    lines.set(name.toLowerCase(), i + 1)
+    mergeCardEntry(zone, { name, count, print: '', set, collectorNumber, tags })
   }
 
   return deck
@@ -241,6 +255,7 @@ export function serializeDeckText(deck) {
   const formatLine = (c) => {
     let suffix = ''
     if (c.set) suffix = ` (${c.set})` + (c.collectorNumber ? ` ${c.collectorNumber}` : '')
+    for (const tag of c.tags || []) suffix += ' #' + tag
     return `${c.count} ${c.name}${suffix}`
   }
   const lines = []
@@ -250,9 +265,10 @@ export function serializeDeckText(deck) {
   const side = (deck?.side || []).filter((c) => c?.name && c.count > 0)
   if (side.length) {
     if (lines.length) lines.push('')
-    lines.push('Sideboard')
+    lines.push('Commander')
     for (const c of side) lines.push(formatLine(c))
   }
+  if (deck?.considering?.length) lines.push('', 'Considering', ...deck.considering.map(formatLine))
   return lines.join('\n') + (lines.length ? '\n' : '')
 }
 

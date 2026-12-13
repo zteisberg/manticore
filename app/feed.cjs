@@ -77,8 +77,6 @@ function decode(line) {
 }
 
 const zones = ['hand', 'table', 'stack', 'grave', 'rfg', 'sb']
-const COMMANDER_TYPE_RE = /commander|edh|brawl|oathbreaker/i
-const COMMANDER_DESC_RE = /\b(commander|c?edh|brawl|oathbreaker)\b/i
 const PHASE_NAMES = [
   'Untap',
   'Upkeep',
@@ -123,14 +121,7 @@ class Match {
     this.id = packet.id
     this.client = packet.client
     this.me = packet.join?.spectator ? null : (packet.join?.player_id ?? null)
-    const typeIds = new Set(many(packet.join?.game_info?.game_types).map(Number))
-    const joinTypes = many(packet.join?.game_types)
-      .filter((t) => typeIds.has(Number(t.game_type_id)))
-      .map((t) => t.description || '')
-    const typeNames = [...(Array.isArray(packet.gameTypeNames) ? packet.gameTypeNames : []), ...joinTypes]
-    const desc = String(packet.join?.game_info?.description || '')
-    this.commander =
-      typeNames.some((n) => COMMANDER_TYPE_RE.test(String(n || ''))) || COMMANDER_DESC_RE.test(desc)
+    this.commander = true
     this.active = -1
     this.phase = -1
     this.turn = 0
@@ -148,7 +139,7 @@ class Match {
         grave: 'their graveyard',
         rfg: 'exile',
         deck: 'their library',
-        sb: 'their sideboard',
+        sb: 'their commander reserve',
       }[z] || z
     )
   }
