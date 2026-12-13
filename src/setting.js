@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
 import { scenery, surfaceLighting } from './scenery.js'
+import { playmatGeometry } from './playmat-geometry.js'
+import { terrain } from './terrain.js'
 
 const gold = new T.MeshStandardMaterial({ color: 0xbb7c39, metalness: 0.63, roughness: 0.59 })
 const wax = new T.MeshStandardMaterial({ color: 0xba8d5b, roughness: 0.81 })
@@ -118,8 +120,15 @@ export function sceneSetting(scene, centerZ) {
   const playmat = new T.Group()
   playmat.position.z = centerZ - PLAYMAT_LINE_Z
   scene.add(playmat)
-  const mat = new T.MeshStandardMaterial({ roughness: 0.79, metalness: 0.07 })
-  const table = mesh(playmat, new T.PlaneGeometry(27.6, 17.8), mat)
+  const mat = new T.MeshStandardMaterial({ roughness: 0.79, metalness: 0.07, vertexColors: true })
+  const table = mesh(playmat, new T.BufferGeometry(), mat)
+  const rim = mesh(
+    table,
+    new T.BufferGeometry(),
+    new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: T.DoubleSide }),
+  )
+  rim.castShadow = table.castShadow = true
+  mat.shadowSide = T.DoubleSide
   table.rotation.x = -Math.PI / 2
   table.receiveShadow = true
   const under = mesh(
@@ -127,7 +136,7 @@ export function sceneSetting(scene, centerZ) {
     new T.BoxGeometry(80, 0.45, 60),
     new T.MeshStandardMaterial({ color: 0x110f10 }),
     0,
-    -0.25,
+    -1.27,
     0,
   )
   under.receiveShadow = true
@@ -160,6 +169,12 @@ export function sceneSetting(scene, centerZ) {
     }
     // Keep the old scene until the latest requested image is decoded.
     if (version !== request) return false
+    const { face, wall, depth } = playmatGeometry(theme)
+    table.geometry.dispose()
+    rim.geometry.dispose()
+    table.geometry = face
+    rim.geometry = wall
+    under.position.y = -depth - 0.22
     if (props) discard(props)
     mat.map?.dispose()
     mat.map = art ? texture(art) : felt()
@@ -167,6 +182,7 @@ export function sceneSetting(scene, centerZ) {
     surfaceLighting(mat, theme.id, time)
     props = new T.Group()
     playmat.add(props)
+    if (theme.image) terrain(props, theme.id)
     animate = theme.id === 'classic' ? astrolabe(props) : scenery(props, theme.id)
     animate?.align?.(clearCorner)
     time.value = 0
@@ -194,7 +210,7 @@ function astrolabe(playmat) {
   playmat.add(nearCorner)
   for (const side of [-1, 1]) {
     const corner = side === 1 ? playmat : nearCorner
-    const x = side === 1 ? 10.54 : -8.83,
+    const x = side === 1 ? 10.84 : -8.83,
       z = side === 1 ? -4.22 : 5.66
     tick.push(
       candle(corner, x, z, 1.75, 0.42),
@@ -205,7 +221,7 @@ function astrolabe(playmat) {
     light.position.set(x - 0.5 * side, 2.92, z + 0.38 * side)
     corner.add(light)
     tick.push((t) => (light.intensity = 13 + 1.72 * Math.sin(t * 7 * side) + 1.16 * Math.sin(t * 13)))
-    crystals(playmat, side === 1 ? -10.77 : 9.94, side === 1 ? -1.1 : 1.34, side === 1 ? 0xb65aff : 0x127694)
+    crystals(playmat, side === 1 ? -10.77 : 10.33, side === 1 ? -1.1 : 1.34, side === 1 ? 0xb65aff : 0x127694)
     for (let j = 0; j < 9; j++) {
       const u = x + side * Math.sin(j * 43) * 0.88,
         v = z + side * (1.52 + 0.58 * Math.cos(j * 65))
