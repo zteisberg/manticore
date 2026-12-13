@@ -61,7 +61,9 @@ import { version } from '../package.json'
 import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
 import { pod } from './pods.js'
-import { layout, seatAt, accents, worldToGrid, dropZoneAt } from './layout.js'
+import { layout, seatAt, accents, worldToGrid, dropZoneAt, fieldOffset } from './layout.js'
+import { loadBoard, saveBoard } from './board-layout.js'
+import { setupBoardEditor } from './board-editor.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
 import { animateMenuHair } from './menu-hair.js'
@@ -264,6 +266,7 @@ let step = 0,
       return false
     }
   })(),
+  board = loadBoard(),
   handSort = loadHandSortSettings(),
   handManualOrder = [],
   handSortVersion = 0
@@ -1121,8 +1124,12 @@ function tap(card) {
   sfx.play(card.tapped ? 'tap' : 'untap')
   render()
 }
+function fieldCenter(side) {
+  const seat = seatAt(side, game.players.length)
+  return { ...seat, x: seat.x + fieldOffset(side, game.players.length, board) }
+}
 function move(card, p, under = null) {
-  const targetZone = dropZoneAt(game, p, under)
+  const targetZone = dropZoneAt(game, p, under, board)
   if (canPlay()) {
     if (card.ownerId !== game.meId) return
     if (targetZone === 'hand') {
@@ -1168,7 +1175,7 @@ function move(card, p, under = null) {
       )
       return
     }
-    const { gx, gy } = worldToGrid(game, card.side, p)
+    const { gx, gy } = worldToGrid(game, card.side, p, board)
     sfx.play('play', { local: true })
     runGameCmd(
       window.trice.game.moveCard(game.gameId, {
@@ -1212,19 +1219,23 @@ function move(card, p, under = null) {
     return
   }
   if (deck) castCommander(game, card)
-  const other = layout(game).positions.filter((o) => o.card.zone === 'table' && card.uid !== o.card.uid)
+  const other = layout(game, board).positions.filter(
+    (o) => o.card.zone === 'table' && card.uid !== o.card.uid,
+  )
+  const x = Math.min(10, Math.max(-10, p.x))
   if (card.zone === 'grave') game.players[card.side].grave = Math.max(0, game.players[card.side].grave - 1)
   if (card.zone === 'rfg') game.players[card.side].rfg = Math.max(0, game.players[card.side].rfg - 1)
   Object.assign(card, {
     zone: 'table',
     world: true,
     scale: seatAt(card.side, game.players.length).scale,
-    x: Math.min(10, Math.max(-10, p.x)),
+    // Practice stores positions relative to the original mat across layout and seat changes.
+    x: x - fieldOffset(card.side, game.players.length, board),
     z: Math.min(6, Math.max(-6, p.z)),
   })
   card.lift = Math.max(
     0.075,
-    ...other.filter((o) => Math.hypot(o.x - card.x, o.z - card.z) < 1.95 * o.scale).map((o) => o.y + 0.095),
+    ...other.filter((o) => Math.hypot(o.x - x, o.z - card.z) < 1.95 * o.scale).map((o) => o.y + 0.095),
   )
   render()
   sfx.play('play')
@@ -1236,7 +1247,7 @@ function moveMany(cards, p, under = null) {
     move(list[0], p, under)
     return
   }
-  const targetZone = dropZoneAt(game, p, under)
+  const targetZone = dropZoneAt(game, p, under, board)
   if (canPlay()) {
     const owned = list.filter((c) => c.ownerId === game.meId)
     if (!owned.length) return
@@ -1282,7 +1293,7 @@ function moveMany(cards, p, under = null) {
       }
       return
     }
-    const { gx, gy } = worldToGrid(game, 0, p)
+    const { gx, gy } = worldToGrid(game, 0, p, board)
     sfx.play('play', { local: true, count: owned.length, echoCount: owned.length })
     owned.forEach((card, i) => {
       runGameCmd(
@@ -1336,7 +1347,7 @@ function moveMany(cards, p, under = null) {
       zone: 'table',
       world: true,
       scale,
-      x: Math.min(10, Math.max(-10, startX + i * stepX)),
+      x: Math.min(10, Math.max(-10, startX + i * stepX)) - fieldOffset(0, game.players.length, board),
       z: Math.min(6, Math.max(-6, p.z)),
       lift: 0.075,
     })
@@ -1404,8 +1415,7 @@ function dblclickMany(cards) {
     table?.clearSelection?.()
     return
   }
-  const s = seatAt(0, game.players.length)
-  moveMany(playableCards, { x: s.x, z: s.z })
+  moveMany(playableCards, fieldCenter(0))
 }
 function dblclick(card) {
   if (card.zone === 'table') {
@@ -1430,8 +1440,7 @@ function dblclick(card) {
       return
     }
     if (!edit()) return
-    const s = seatAt(card.side, game.players.length)
-    move(card, { x: s.x, z: s.z })
+    move(card, fieldCenter(card.side))
   }
 }
 function draw(side) {
@@ -1834,7 +1843,7 @@ function inspect(card, img) {
       })
   } else if (!live)
     action('Play to table', () => {
-      const s = seatAt(card.side, game.players.length)
+      const s = fieldCenter(card.side)
       move(card, { x: s.x + 4.7 * s.scale, z: s.z - s.sign * 1.3 * s.scale })
     })
   d.showModal()
@@ -2652,6 +2661,17 @@ el('menuPractice').onclick = () => el('importDeck').click()
 el('menuDeckEditor').onclick = () => deckEditor?.open()
 el('menuDisconnect').onclick = () => lobby.disconnect()
 el('menuHelp').onclick = () => el('guide').showModal()
+setupBoardEditor(
+  () => board,
+  (next) => {
+    board = next
+    const saved = saveBoard(board)
+    if (!inMenu) el('settingsDialog').close()
+    render(true)
+    el('boardStorageWarning').hidden = saved
+    if (!saved && !inMenu) toast('Board layout applied for this session only')
+  },
+)
 el('menuSettings').onclick = el('settingsBtn').onclick = () => {
   el('optPlaymatGrid').checked = playmatGrid
   syncHandSortUi()
@@ -2754,6 +2774,7 @@ async function start() {
     editable: () => !live || canPlay(),
     selectingByTouch,
     playmatGrid,
+    boardLayout: () => board,
     camera: (name) => {
       el('camera').querySelector('span').textContent = name
       el('camera').title = `Camera: ${name} · Click to cycle angles (C)`

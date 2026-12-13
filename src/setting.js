@@ -146,23 +146,26 @@ export function sceneSetting(scene, board, centerZ = PLAYMAT_LINE_Z) {
   key.shadow.radius = 3
   scene.add(key)
   const tick = []
+  const nearCorner = new T.Group()
+  playmat.add(nearCorner)
   for (const side of [-1, 1]) {
+    const corner = side === 1 ? playmat : nearCorner
     const x = side === 1 ? 10.54 : -8.83,
       z = side === 1 ? -4.22 : 5.66
     tick.push(
-      candle(playmat, x, z, 1.75, 0.42),
-      candle(playmat, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32),
-      candle(playmat, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28),
+      candle(corner, x, z, 1.75, 0.42),
+      candle(corner, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32),
+      candle(corner, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28),
     )
     const light = new T.PointLight(0xff892e, 18, 7, 1.65)
     light.position.set(x - 0.5 * side, 2.92, z + 0.38 * side)
-    playmat.add(light)
+    corner.add(light)
     tick.push((t) => (light.intensity = 13 + 1.72 * Math.sin(t * 7 * side) + 1.16 * Math.sin(t * 13)))
     crystals(playmat, side === 1 ? -10.77 : 9.94, side === 1 ? -1.1 : 1.34, side === 1 ? 0xb65aff : 0x127694)
     for (let j = 0; j < 9; j++) {
       const u = x + side * Math.sin(j * 43) * 0.88,
         v = z + side * (1.52 + 0.58 * Math.cos(j * 65))
-      const coin = mesh(playmat, new T.CylinderGeometry(0.18, 0.19, 0.05, 24), gold, u, 0.04 + j * 0.014, v)
+      const coin = mesh(corner, new T.CylinderGeometry(0.18, 0.19, 0.05, 24), gold, u, 0.04 + j * 0.014, v)
       coin.rotation.z = Math.sin(j * 5) * 0.18
       coin.castShadow = true
       mesh(coin, new T.TorusGeometry(0.126, 0.013, 5, 22), gold, 0, 0.031, 0).rotation.x = Math.PI / 2
@@ -199,8 +202,9 @@ export function sceneSetting(scene, board, centerZ = PLAYMAT_LINE_Z) {
     geo.attributes.position.needsUpdate = true
     heart.material.opacity = 0.58 + 0.16 * Math.cos(t * 1.8)
   }
-  update.align = (z) => {
+  update.align = (z, clearCorner) => {
     playmat.position.z = z - PLAYMAT_LINE_Z
+    nearCorner.position.x = clearCorner ? -2.27 : 0
   }
   return update
 }

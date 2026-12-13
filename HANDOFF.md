@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Custom board layout
+
+- Added **Settings → Board layout** for moving the battlefield and arranging four zones in three side columns. The editor supports drag, tap, keyboard, swaps, reset and cancel. Cards, playmat guides and drop targets use the same local layout.
+- Verified `83b61b7` merged with `2ca06bb` on 0.5.1. All 101 tests, both builds and Electron `Table ready` passed. Checked 2–8 seat geometry, mouse, simulated touch, keyboard, reload, reset and drawing from the relocated deck. No public match or new package.
+
 ### 2026-12-12 — Commander setup and opening hands
 
 - New live games move the local player's lone sideboard card to the command zone and deal up to seven if the hand is empty. Reconnects and spectators skip setup. Live games and Practice seats review the full hand until **Starting Hand Ready**, with unlimited free redraws, London bottom selection and custom sizes.
@@ -321,6 +326,8 @@
 ---
 
 ## 1. Current State Summary
+
+The [board layout](README.md#board-layout) is stored in `manticore:boardLayout` for the viewing seat only. Practice keeps original mat coordinates across seat rotations. Live commands use the existing Cockatrice grid.
 
 The [turn notice](src/turn-notice.js) and [match sounds](src/sfx.js) share turn and phase detection. A combined change prioritizes the player's name and shows the phase above it. The notice respects reduced motion and leaves the table clickable.
 

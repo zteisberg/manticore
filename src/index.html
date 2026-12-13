@@ -86,7 +86,7 @@
           type="button"
           class="link-btn"
           id="menuSettings"
-          title="Playmat grid, hand sorting, and audio preferences"
+          title="Board layout, playmat grid, hand sorting, and audio preferences"
         >
           Settings
         </button>
@@ -139,7 +139,7 @@
           ><button id="sound" title="Toggle sound effects (M)" aria-label="Toggle sound"></button
           ><button
             id="settingsBtn"
-            title="Settings — playmat grid, hand sorting, and audio"
+            title="Settings — board layout, playmat grid, hand sorting, and audio"
             aria-label="Settings"
           ></button
           ><button id="help" title="Keyboard shortcuts and table controls (?)" aria-label="Controls"></button>
@@ -642,12 +642,35 @@
       </form>
     </dialog>
 
+    <dialog id="boardDialog" class="panel" aria-labelledby="boardTitle">
+      <button class="close" title="Cancel changes (Esc)"></button>
+      <small>Settings</small>
+      <h2 id="boardTitle">Board layout</h2>
+      <p>Drag a zone or select it and tap its destination. Occupied slots swap places.</p>
+      <div id="boardGrid" role="group" aria-label="Your board" aria-describedby="boardHint"></div>
+      <div class="board-hand">Your hand</div>
+      <p id="boardHint" role="status"></p>
+      <div class="board-actions">
+        <button id="boardReset">Reset to default</button>
+        <button id="boardCancel" class="action">Cancel</button>
+        <button id="boardSave" class="action primary">Save layout</button>
+      </div>
+    </dialog>
     <dialog id="settingsDialog" class="panel compact-panel">
       <button class="close" title="Close (Esc)"></button>
       <small>Manticore</small>
       <h2>Settings</h2>
       <section class="settings-section">
         <small>Appearance</small>
+        <button class="setting-row" id="editBoard">
+          <span class="setting-copy">
+            <strong>Board layout</strong>
+            <span>Arrange the battlefield and zones for your seat.</span>
+            <span id="boardStorageWarning" hidden
+              >Storage unavailable. Layout applied for this session only.</span
+            >
+          </span>
+        </button>
         <label class="setting-row">
           <span class="setting-copy">
             <strong>Playmat grid</strong>
