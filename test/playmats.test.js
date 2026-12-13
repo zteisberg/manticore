@@ -87,6 +87,38 @@ test('animated scenes honor reduced motion, switch cleanly and leave felt free o
   }
 })
 
+test('scenery shares local textures, keeps UVs in range and frees maps on a switch to felt', async (t) => {
+  const { room, mat } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'tides'))
+  const maps = new Map()
+  const props = mat.children.find((o) => o.isGroup)
+  props.traverse((obj) => {
+    if (!obj.isMesh || !obj.material.map) return
+    const { map, bumpMap, alphaTest } = obj.material
+    const path = map.image.src
+    assert.ok(existsSync('assets/' + path))
+    if (maps.has(path)) assert.equal(map, maps.get(path))
+    maps.set(path, map)
+    if (path.endsWith('foliage.webp')) assert.ok(alphaTest > 0)
+    else assert.equal(bumpMap, map)
+    const { uv, normal, position } = obj.geometry.attributes
+    assert.equal(uv.count, position.count)
+    assert.equal(normal.count, position.count)
+    assert.ok(normal.array.every(Number.isFinite))
+    assert.ok(uv.array.every((value) => value >= 0 && value <= 1))
+  })
+  assert.deepEqual([...maps.keys()].sort(), [
+    'playmats/dial.webp',
+    'playmats/foliage.webp',
+    'playmats/surfaces.webp',
+  ])
+  const released = []
+  for (const map of maps.values()) map.addEventListener('dispose', () => released.push(map))
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(released.length, maps.size)
+  assert.equal(new Set(released).size, maps.size)
+})
+
 test('stale or failed image decodes cannot replace the current playmat', async (t) => {
   const { room, surface } = setup(t)
   const pending = Promise.withResolvers()

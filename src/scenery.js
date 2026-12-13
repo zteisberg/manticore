@@ -1,9 +1,9 @@
 import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
+import { finishMaterial, landscape } from './model-materials.js'
 
 const { sin, cos, PI } = Math
 const tau = 2 * PI
-const solid = (color) => new T.MeshStandardMaterial({ color, flatShading: true })
 const luminous = (color) => new T.MeshBasicMaterial({ color })
 
 // Modulate light on the painted surface in linear space. UVs stay fixed to
@@ -66,8 +66,25 @@ function group(parent, x, y, z) {
   return obj
 }
 
-function cylinder(parent, material, top, bottom, height, y, sides = 16) {
+function cylinder(parent, material, top, bottom, height, y, sides = 32) {
   return mesh(parent, new T.CylinderGeometry(top, bottom, height, sides), material, 0, y)
+}
+
+function turned(parent, material, profile, segments = 48) {
+  return mesh(
+    parent,
+    new T.LatheGeometry(
+      profile.map(([r, y]) => new T.Vector2(r, y)),
+      segments,
+    ),
+    material,
+  )
+}
+
+function band(parent, material, y, r, width) {
+  const ring = mesh(parent, new T.TorusGeometry(r, width, 8, 56), material, 0, y)
+  ring.rotation.x = PI / 2
+  return ring
 }
 
 function light(parent, color, intensity, height) {
@@ -118,30 +135,76 @@ function drift(parent, color, size, speed, count = 110) {
 
 // Broken stone spires cradle levitating soul lights. A trailing helix of
 // emissive mist curls around each one.
-function ghostlight(root, tick) {
-  const stone = solid(0x223843),
-    trim = solid(0x759284)
-  const core = solid(0x55ffce)
+function ghostlight(root, tick, maps) {
+  const stone = finishMaterial(maps, 'tracery', { color: 0x77969a }),
+    trim = finishMaterial(maps, 'brass', { color: 0xb4caba })
+  const core = finishMaterial(maps, 'jade', { roughness: 0.13, envMapIntensity: 0.94, flatShading: true })
   core.emissive.setHex(0x1c976a)
   for (const side of [-1, 1]) {
     const shrine = group(root, side * 10.96, 0, -side * 2.45)
-    cylinder(shrine, stone, 0.79, 0.91, 0.2, 0.1, 8)
-    cylinder(shrine, trim, 0.74, 0.79, 0.07, 0.23, 8)
-    cylinder(shrine, stone, 0.49, 0.67, 0.35, 0.43, 8)
-    cylinder(shrine, trim, 0.68, 0.49, 0.15, 0.66, 8)
-    cylinder(shrine, stone, 0.52, 0.42, 0.04, 0.75)
+    turned(
+      shrine,
+      stone,
+      [
+        [0.93, 0],
+        [0.93, 0.08],
+        [0.79, 0.17],
+        [0.79, 0.24],
+        [0.69, 0.28],
+        [0.58, 0.39],
+        [0.5, 0.48],
+        [0.5, 0.59],
+        [0.68, 0.68],
+        [0.68, 0.74],
+        [0.51, 0.78],
+        [0, 0.75],
+      ],
+      16,
+    )
+    for (const [y, r] of [
+      [0.1, 0.88],
+      [0.22, 0.8],
+      [0.53, 0.5],
+      [0.7, 0.68],
+    ])
+      band(shrine, trim, y, r, 0.031)
     mesh(shrine, new T.TorusGeometry(0.42, 0.025, 6, 32), luminous(0x53ffba), 0, 0.79).rotation.x = PI / 2
     for (let i = 0; i < 5; i++) {
       const a = (tau * i) / 5
       const claw = group(shrine, 0, 0, 0)
       claw.rotation.y = a
       const h = 1.17 - 0.4 * cos(a)
-      const spike = cylinder(claw, stone, 0, 0.195, h, 0.52 + h / 2, 4)
+      const spike = turned(
+        claw,
+        trim,
+        [
+          [0.19, 0],
+          [0.11, 0.26 * h],
+          [0.145, 0.45 * h],
+          [0.072, 0.75 * h],
+          [0, h],
+        ],
+        8,
+      )
+      spike.position.y = 0.52
+      const vertices = spike.geometry.attributes.position
+      for (let j = 0; j < vertices.count; j++)
+        vertices.setZ(j, vertices.getZ(j) + 0.17 * sin((vertices.getY(j) * PI) / h))
+      spike.geometry.computeVertexNormals()
       spike.position.z = 0.64
       spike.rotation.x = 0.12
     }
-    const gem = mesh(shrine, new T.OctahedronGeometry(0.29), core)
-    gem.scale.y = 2
+    const gem = turned(
+      shrine,
+      core,
+      [
+        [0, -0.52],
+        [0.29, -0.06],
+        [0.29, 0.06],
+        [0, 0.52],
+      ],
+      7,
+    )
     const glow = radiance(shrine, 0x18ffab, 2.7)
     const lamp = light(shrine, 0x00ffbf, 6, 1.3)
     const trail = new T.CatmullRomCurve3(
@@ -180,20 +243,74 @@ function ghostlight(root, tick) {
   tick.push(drift(root, 0x68ffce, 0.23, 0.12))
 }
 
-function voyage(root, tick) {
-  const wood = solid(0x613328),
-    brass = solid(0xf9b850),
-    ink = solid(0x102737)
-  const sail = solid(0xffedc5),
-    red = solid(0xd62d32)
+function voyage(root, tick, maps) {
+  const wood = finishMaterial(maps, 'oak', { color: 0xa67958 }),
+    brass = finishMaterial(maps, 'brass')
+  const sail = finishMaterial(maps, 'linen'),
+    red = finishMaterial(maps, 'linen', { color: 0xc32729 })
   sail.side = red.side = T.DoubleSide
   const mooring = group(root, -8.82, 0, 5.72)
-  const vessel = group(mooring, 0, 0.18, 0)
+  const vessel = group(mooring, 0, 0.086, 0)
   vessel.scale.setScalar(0.8)
   const ship = group(vessel, 0, 0, 0)
-  cylinder(ship, wood, 0.53, 0.34, 0.35, 0, 10).scale.z = 2.25
-  cylinder(ship, brass, 0.54, 0.53, 0.07, 0.21, 10).scale.z = 2.25
-  cylinder(ship, wood, 0.47, 0.47, 0.03, 0.25, 10).scale.z = 2.25
+  // Sweep the hull to a narrow prow and lift the deck at bow and stern.
+  for (const [material, r, h, y] of [
+    [wood, 0.54, 0.36, 0],
+    [brass, 0.55, 0.05, 0.205],
+    [wood, 0.49, 0.045, 0.25],
+  ]) {
+    const hull = cylinder(ship, material, r, r * (y === 0 ? 0.58 : 1), h, y, 48)
+    const p = hull.geometry.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getZ(i) / r
+      p.setXYZ(i, p.getX(i) * (0.81 + 0.28 * u), p.getY(i) + 0.135 * u * u, u * 1.16)
+    }
+    hull.geometry.computeVertexNormals()
+  }
+  // Cap the bulwarks with a brass handrail and follow the deck camber.
+  const fittings = landscape(maps)
+  const post = new T.CylinderGeometry(1, 1, 1, 7)
+  const beam = new T.BoxGeometry()
+  const rail = []
+  for (let i = 0; i < 32; i++) {
+    const a = (tau * i) / 32,
+      u = cos(a)
+    const x = 0.48 * sin(a) * (0.81 + 0.28 * u),
+      y = 0.27 + 0.135 * u * u,
+      z = 1.14 * u
+    fittings.part(post, 'oak', x, y + 0.06, z, 0.017, 0.15, 0.017)
+    rail.push(new T.Vector3(x, y + 0.129, z))
+  }
+  fittings.part(
+    new T.TubeGeometry(new T.CatmullRomCurve3(rail, true), 64, 0.018, 6, true),
+    'brass',
+    0,
+    0,
+    0,
+    1,
+    1,
+    1,
+  )
+  fittings.part(beam, 'oak', 0, 0.415, 0.83, 0.51, 0.25, 0.36)
+  fittings.part(beam, 'brass', 0, 0.545, 0.83, 0.59, 0.033, 0.43)
+  for (const side of [-1, 1]) {
+    for (let j = 0; j < 3; j++)
+      fittings.part(
+        beam,
+        'linen',
+        side * 0.26,
+        0.465,
+        0.72 + j * 0.113,
+        0.015,
+        0.082,
+        0.08,
+        0,
+        0,
+        0,
+        0xffb447,
+      )
+  }
+  fittings.finish(ship)
   mesh(ship, new T.BoxGeometry(0.05, 0.05, 1.03), wood, 0, 0.33, -1.06).rotation.x = 0.23
   for (const [z, scale] of [
     [-0.5, 0.73],
@@ -223,12 +340,28 @@ function voyage(root, tick) {
       cloth.computeVertexNormals()
       mesh(mast, cloth, height > 1.5 ? red : sail, 0, height, -0.025)
     }
-    const pennant = mesh(mast, new T.ConeGeometry(0.11, 0.55, 3), red, 0, 1.77, 0.26)
-    pennant.rotation.x = PI / 2
+    const pennant = mesh(mast, new T.PlaneGeometry(0.61, 0.22, 12, 1), red, 0, 1.74, 0.3)
+    pennant.rotation.y = -PI / 2
+    const p = pennant.geometry.attributes.position
+    for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) * (0.5 - p.getX(i) / 0.61))
+    tick.push((t) => {
+      for (let i = 0; i < p.count; i++)
+        p.setZ(i, 0.066 * sin(17 * p.getX(i) - t * 4) * (0.5 + p.getX(i) / 0.61))
+      p.needsUpdate = true
+      pennant.geometry.computeVertexNormals()
+    })
+    for (const side of [-1, 1]) {
+      const path = new T.CatmullRomCurve3([
+        new T.Vector3(0, 1.64, 0),
+        new T.Vector3(0.24 * side, 0.74, 0.06),
+        new T.Vector3(0.44 * side, 0, 0.18),
+      ])
+      mesh(mast, new T.TubeGeometry(path, 8, 0.012, 5), wood)
+    }
   }
   for (const side of [-1, 1]) {
     const foam = new T.MeshBasicMaterial({ color: 0xc6fffa, transparent: true, depthWrite: false })
-    const wake = mesh(vessel, new T.TorusGeometry(0.56, 0.02, 5, 32, 2.4), foam, 0, -0.16, 0)
+    const wake = mesh(vessel, new T.TorusGeometry(0.56, 0.02, 5, 32, 2.4), foam, 0, -0.075, 0)
     wake.rotation.x = PI / 2
     wake.rotation.z = side === 1 ? -1.3 : 2.05
     tick.push((t) => {
@@ -238,22 +371,34 @@ function voyage(root, tick) {
     })
   }
   const compass = group(root, 10.81, 0, -2.13)
-  cylinder(compass, brass, 1.03, 1.08, 0.17, 0.09, 48)
-  cylinder(compass, ink, 0.91, 0.91, 0.05, 0.19, 48)
-  for (let i = 0; i < 24; i++) {
-    const a = (i * tau) / 24
-    mesh(
-      compass,
-      new T.BoxGeometry(0.032, 0.035, i % 3 ? 0.09 : 0.24),
-      brass,
-      0.79 * sin(a),
-      0.23,
-      0.79 * cos(a),
-    ).rotation.y = a
-  }
+  turned(
+    compass,
+    brass,
+    [
+      [1.02, 0],
+      [1.075, 0.06],
+      [1.075, 0.14],
+      [1.03, 0.23],
+      [0.99, 0.235],
+      [0.94, 0.19],
+      [0, 0.19],
+    ],
+    72,
+  )
+  band(compass, brass, 0.22, 0.99, 0.035)
+  band(compass, brass, 0.098, 1.075, 0.013)
+  const dial = new T.MeshStandardMaterial({
+    map: maps.dial,
+    bumpMap: maps.dial,
+    bumpScale: 0.64,
+    roughness: 0.47,
+    envMap: brass.envMap,
+    envMapIntensity: 0.45,
+  })
+  mesh(compass, new T.CircleGeometry(0.968, 72), dial, 0, 0.2).rotation.x = -PI / 2
   const needle = group(compass, 0, 0.28, 0)
   for (const side of [-1, 1]) {
-    mesh(needle, new T.ConeGeometry(0.16, 0.82, 4), side === 1 ? sail : red, 0, 0, side * 0.41).rotation.x =
+    mesh(needle, new T.ConeGeometry(0.114, 0.78, 4), side === 1 ? brass : red, 0, 0, side * 0.39).rotation.x =
       (side * PI) / 2
   }
   cylinder(compass, brass, 0.1, 0.12, 0.16, 0.32)
@@ -262,7 +407,7 @@ function voyage(root, tick) {
     vessel.rotation.y = -1.96 + 0.12 * cos(t * 0.34)
     ship.rotation.z = 0.085 * sin(t * 1.7)
     ship.rotation.x = 0.06 * cos(t * 1.35)
-    ship.position.y = 0.06 * sin(t * 2)
+    ship.position.y = 0.04 * sin(t * 2)
     needle.rotation.y = 0.41 + 0.43 * sin(t * 0.72) + 0.09 * cos(t * 2.2)
   })
   return (clearCorner) => {
@@ -272,43 +417,77 @@ function voyage(root, tick) {
   }
 }
 
-function orchard(root, tick) {
+function orchard(root, tick, maps) {
   const mill = group(root, 11.14, 0, 1.27)
   mill.scale.setScalar(0.91)
   mill.rotation.y = -0.45
-  const oak = solid(0x6b3b27),
-    roof = solid(0xc54726),
-    plaster = solid(0xffe6af)
-  const linen = solid(0xfff6d4)
+
+  const oak = finishMaterial(maps, 'oak', { color: 0xb58868 }),
+    roof = finishMaterial(maps, 'tile'),
+    plaster = finishMaterial(maps, 'plaster')
+  const brass = finishMaterial(maps, 'brass')
   cylinder(mill, plaster, 0.47, 0.69, 1.63, 0.82)
-  cylinder(mill, oak, 0.7, 0.72, 0.16, 0.08)
+  cylinder(mill, finishMaterial(maps, 'masonry'), 0.7, 0.72, 0.21, 0.105)
   cylinder(mill, oak, 0.6, 0.59, 0.14, 1.58)
-  cylinder(mill, roof, 0.05, 0.76, 0.93, 2.1)
-  cylinder(mill, oak, 0.04, 0.08, 0.22, 2.63)
-  mesh(mill, new T.BoxGeometry(0.32, 0.6, 0.12), oak, 0, 0.3, 0.64)
-  for (let i = 0; i < 6; i++) {
-    const a = (tau * i) / 6
-    mesh(mill, new T.BoxGeometry(0.19, 0.32, 0.08), oak, 0.55 * sin(a), 1.08, 0.55 * cos(a)).rotation.y = a
+  turned(mill, roof, [
+    [0.56, 1.58],
+    [0.76, 1.61],
+    [0.76, 1.665],
+    [0.57, 1.82],
+    [0.51, 1.94],
+    [0.43, 2.14],
+    [0.3, 2.3],
+    [0.11, 2.46],
+    [0, 2.55],
+  ])
+  band(mill, oak, 1.64, 0.749, 0.035)
+  band(mill, oak, 0.78, 0.601, 0.035)
+  cylinder(mill, brass, 0.022, 0.099, 0.25, 2.55)
+  mesh(mill, new T.SphereGeometry(0.067), brass, 0, 2.68)
+  const frame = landscape(maps),
+    box = new T.BoxGeometry()
+  frame.part(box, 'oak', 0, 0.3, 0.64, 0.32, 0.6, 0.12)
+  const glass = luminous(0xffbe56)
+  for (let i = 0; i < 8; i++) {
+    const a = (tau * i) / 8
+    const x = 0.55 * sin(a),
+      z = 0.55 * cos(a)
+    frame.part(box, 'oak', x, 1.1, z, 0.22, 0.37, 0.08, -0.13, a)
+    const pane = mesh(mill, new T.BoxGeometry(0.155, 0.294, 0.022), glass, 1.08 * x, 1.1, 1.08 * z)
+    pane.rotation.set(-0.13, a, 0, 'YXZ')
+    frame.part(box, 'oak', 1.11 * x, 1.1, 1.11 * z, 0.018, 0.32, 0.024, -0.13, a)
+    frame.part(box, 'oak', 1.11 * x, 1.1, 1.11 * z, 0.18, 0.022, 0.024, -0.13, a)
   }
+  frame.finish(mill)
   mesh(mill, new T.BoxGeometry(0.11, 0.11, 0.72), oak, 0, 1.64, 0.73)
   const hub = group(mill, 0, 1.64, 1.07)
-  hub.rotation.x = -0.72
+  hub.rotation.x = -0.51
   const blades = group(hub, 0, 0, 0)
+  const rotor = landscape(maps)
   for (let i = 0; i < 4; i++) {
-    const blade = group(blades, 0, 0, 0)
-    blade.rotation.z = (i * PI) / 2
-    mesh(blade, new T.BoxGeometry(0.07, 1.38, 0.07), oak, 0, 0.69, 0)
-    mesh(blade, new T.BoxGeometry(0.26, 0.96, 0.04), linen, 0.16, 0.88, 0).rotation.y = 0.22
-    for (const y of [0.43, 0.87, 1.32]) mesh(blade, new T.BoxGeometry(0.32, 0.038, 0.04), roof, 0.15, y, 0.03)
+    const a = (i * PI) / 2
+    function bar(name, x, y, z, w, h, d) {
+      rotor.part(box, name, x * cos(a) - y * sin(a), x * sin(a) + y * cos(a), z, w, h, d, 0, 0, a)
+    }
+    bar('oak', 0, 0.69, 0, 0.065, 1.38, 0.069)
+    bar('linen', 0.16, 0.89, 0, 0.265, 0.92, 0.019)
+    bar('oak', 0.299, 0.89, 0, 0.023, 0.98, 0.027)
+    for (let k = 0; k <= 7; k++) bar('oak', 0.15, 0.42 + k * 0.135, 0.017, 0.34, 0.024, 0.025)
   }
-  mesh(blades, new T.SphereGeometry(0.15, 12, 8), roof)
+  rotor.finish(blades)
+  mesh(blades, new T.TorusGeometry(0.144, 0.034, 8, 32), oak)
+  mesh(blades, new T.SphereGeometry(0.132, 24, 12), brass)
   tick.push((t) => (blades.rotation.z = 0.6 - t * 0.55))
   // Two lobes on each wing pivot together around the butterfly's body.
   for (let i = 0; i < 6; i++) {
     const x = (i % 2 ? -1 : 1) * (10.86 + 0.32 * cos(i))
     const z = i % 2 ? 1.65 * (i - 3) : -4.3 + i * 0.82
     const butterfly = group(root, x, 0, z)
-    const color = luminous([0xffbb3a, 0xfff3d8, 0xff9482][i % 3])
+    const color = finishMaterial(maps, 'linen', {
+      color: [0xffb53b, 0xfff3d8, 0xff9482][i % 3],
+      bumpScale: 0.2,
+    })
+    mesh(butterfly, new T.SphereGeometry(0.025, 8, 5), oak).scale.z = 5
     const wings = [-1, 1].map((side) => {
       const wing = group(butterfly, 0, 0, 0)
       mesh(wing, new T.SphereGeometry(0.12, 10, 6), color, 0.14 * side, 0, -0.08).scale.set(1.25, 0.14, 0.92)
@@ -325,9 +504,13 @@ function orchard(root, tick) {
   tick.push(drift(root, 0xffe78b, 0.17, 0.08))
 }
 
-function caldera(root, tick) {
-  const basalt = solid(0x73342b)
-  const magma = luminous(0xff6814),
+function caldera(root, tick, maps) {
+  const basalt = finishMaterial(maps, 'basalt', { roughness: 0.66 })
+  const magma = finishMaterial(maps, 'lava', {
+      emissive: 0xffbd69,
+      emissiveMap: maps.surfaces,
+      emissiveIntensity: 1.9,
+    }),
     sparks = luminous(0xffea88)
   for (const side of [-1, 1]) {
     const vent = group(root, side * 11.16, 0, side * 2.46)
@@ -336,10 +519,22 @@ function caldera(root, tick) {
     for (let i = 0; i < 13; i++) {
       const a = (tau * i) / 13
       const h = 0.61 + 0.24 * sin(i * 17) - 0.16 * cos(a)
-      const rock = cylinder(vent, basalt, 0.24 + 0.1 * sin(i * 9), 0.53, h, h / 2, 5)
+      const r = 0.23 + 0.085 * sin(i * 9)
+      const rock = turned(
+        vent,
+        basalt,
+        [
+          [0.52, -0.05],
+          [0.44, h * 0.36],
+          [r * 1.16, h * 0.86],
+          [r, h],
+          [0, h * 1.04],
+        ],
+        6 + (i % 3),
+      )
       rock.position.x = 0.95 * sin(a)
       rock.position.z = 0.95 * cos(a)
-      rock.rotation.set(-0.24 * cos(a), a, 0.24 * sin(a))
+      rock.rotation.set(-0.22 * cos(a) + 0.14 * sin(i * 5), a, 0.24 * sin(a))
     }
     const pool = cylinder(vent, magma, 0.86, 0.75, 0.23, 0.39, 32)
     const heat = light(vent, 0xff5010, 9, 0.96)
@@ -349,7 +544,7 @@ function caldera(root, tick) {
       const pulse = sin(2 * t + side) + 0.4 * cos(5.2 * t)
       pool.position.y = 0.38 + 0.068 * pulse
       lava.scale.setScalar(2.3 + 0.4 * pulse)
-      heat.intensity = 11 + 2.6 * pulse
+      heat.intensity = 8 + 2.6 * pulse
       flare.material.opacity = 0.73 + 0.16 * pulse
     })
     for (let i = 0; i < 11; i++) {
@@ -370,15 +565,14 @@ function caldera(root, tick) {
   tick.push(drift(root, 0xff8624, 0.25, 0.32, 175))
 }
 
-function glacier(root, tick) {
-  const ice = new T.MeshStandardMaterial({
-    color: 0x87deff,
-    emissive: 0x135db0,
+function glacier(root, tick, maps) {
+  const ice = finishMaterial(maps, 'ice', {
+    emissive: 0x08254d,
     flatShading: true,
-    roughness: 0.19,
-    metalness: 0.18,
+    roughness: 0.16,
+    envMapIntensity: 0.85,
     transparent: true,
-    opacity: 0.58,
+    opacity: 0.78,
     side: T.DoubleSide,
   })
   for (const side of [-1, 1]) {
@@ -391,8 +585,25 @@ function glacier(root, tick) {
       const prism = group(shard, 0, 0, i === 7 ? 0 : 0.57)
       prism.rotation.x = i === 7 ? 0.14 : 0.48 + 0.18 * sin(i)
       const r = i === 7 ? 0.38 : 0.23
-      cylinder(prism, ice, r, r * 1.34, h, h / 2, 5)
-      cylinder(prism, ice, 0, r, 1.83 * r, h + 0.915 * r, 5)
+      const shardMesh = turned(
+        prism,
+        ice,
+        [
+          [r * 1.35, 0],
+          [r * 1.23, h * 0.27],
+          [r, h],
+          [r * 0.81, h + 0.33 * r],
+          [0, h + 1.83 * r],
+        ],
+        6,
+      )
+      const p = shardMesh.geometry.attributes.position
+      for (let j = 0; j < p.count; j++) {
+        const y = p.getY(j)
+        p.setY(j, y + p.getX(j) * 0.65 * sin(i + 1) + p.getZ(j) * 0.42)
+        p.setX(j, p.getX(j) + y * 0.12 * cos(i))
+      }
+      shardMesh.geometry.computeVertexNormals()
       const glint = radiance(prism, 0xafffff, 1.12, 0, h + 1.66 * r, 0)
       tick.push(
         (t) =>
@@ -411,13 +622,13 @@ function glacier(root, tick) {
 
 const scenes = { hollow: ghostlight, tides: voyage, meadow: orchard, caldera, frost: glacier }
 
-export function scenery(parent, id) {
+export function scenery(parent, id, maps) {
   const build = scenes[id]
   if (!build) return
   const tick = []
-  const align = build(parent, tick)
+  const align = build(parent, tick, maps)
   parent.traverse((obj) => {
-    if (obj.isMesh && !obj.material.transparent) obj.castShadow = true
+    if (obj.isMesh && !obj.material.transparent) obj.castShadow = obj.receiveShadow = true
   })
   const update = (t) => {
     for (const step of tick) step(t)

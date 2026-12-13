@@ -3,12 +3,10 @@ import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
 import { scenery, surfaceLighting } from './scenery.js'
 import { playmatGeometry } from './playmat-geometry.js'
 import { terrain } from './terrain.js'
+import { loadDetails, dressProps, finishMaterial } from './model-materials.js'
 
-const gold = new T.MeshStandardMaterial({ color: 0xbb7c39, metalness: 0.63, roughness: 0.59 })
-const wax = new T.MeshStandardMaterial({ color: 0xba8d5b, roughness: 0.81 })
-const dark = new T.MeshStandardMaterial({ color: 0x392217, metalness: 0.5 })
 const tau = 2 * Math.PI
-function candle(parent, x, z, h, r) {
+function candle(parent, x, z, h, r, { gold, wax, dark }) {
   const group = new T.Group()
   parent.add(group)
   group.position.set(x, 0, z)
@@ -20,7 +18,26 @@ function candle(parent, x, z, h, r) {
   ring(r * 1.67, 0.09, 0.04)
   cylinder(r * 1.3, r * 1.35, 0.11, 0.14, gold)
   ring(r * 1.25, 0.18, 0.035)
-  cylinder(r, r, h - 0.15, h / 2 + 0.075, wax).castShadow = true
+  const profile = [
+    [0, 0.15],
+    [r, 0.15],
+    [r, h - 0.045],
+    [r * 0.96, h],
+    [r * 0.74, h - 0.055],
+    [r * 0.52, h - 0.108],
+    [0, h - 0.11],
+  ]
+  const body = new T.LatheGeometry(
+    profile.map(([u, v]) => new T.Vector2(u, v)),
+    48,
+  )
+  const p = body.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const a = Math.atan2(p.getX(i), p.getZ(i))
+    if (p.getY(i) > h - 0.09) p.setY(i, p.getY(i) + 0.024 * Math.sin(5 * a) + 0.018 * Math.cos(9 * a))
+  }
+  body.computeVertexNormals()
+  mesh(group, body, wax).castShadow = true
   ring(r * 1.03, 0.23, 0.035)
   for (let i = 0; i < 12; i++) {
     const a = (tau * i) / 12,
@@ -65,19 +82,18 @@ function candle(parent, x, z, h, r) {
     aura.scale.setScalar(2.8 * f)
   }
 }
-function crystals(scene, x, z, tint) {
+function crystals(scene, x, z, tint, maps) {
   const group = new T.Group()
   scene.add(group)
   group.position.set(x, 0, z)
-  const mat = new T.MeshPhysicalMaterial({
+  const mat = finishMaterial(maps, 'ice', {
     color: tint,
     metalness: 0.32,
     roughness: 0.14,
     flatShading: true,
     emissive: tint,
     emissiveIntensity: 0.15,
-    clearcoat: 1,
-    iridescence: 0.42,
+    envMapIntensity: 0.85,
   })
   const fill = new T.PointLight(tint, 2.3, 3.2, 1.6)
   fill.position.set(0.58, 1.65, 0.45)
@@ -153,15 +169,16 @@ export function sceneSetting(scene, centerZ) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const time = { value: 0 }
   let props,
+    maps,
     animate,
     clearCorner,
     request = 0
   async function select(theme) {
     const version = ++request
-    let art
+    let art, createMaps
     if (theme.image) {
       try {
-        art = await image(theme.image)
+        ;[art, createMaps] = await Promise.all([image(theme.image), loadDetails(theme.id)])
       } catch (err) {
         if (version !== request) return false
         throw err
@@ -176,14 +193,17 @@ export function sceneSetting(scene, centerZ) {
     rim.geometry = wall
     under.position.y = -depth - 0.22
     if (props) discard(props)
+    if (maps) for (const map of Object.values(maps)) map.dispose()
+    maps = createMaps?.()
     mat.map?.dispose()
     mat.map = art ? texture(art) : felt()
     mat.color.set(theme.color ?? 0xffffff)
     surfaceLighting(mat, theme.id, time)
     props = new T.Group()
     playmat.add(props)
-    if (theme.image) terrain(props, theme.id)
-    animate = theme.id === 'classic' ? astrolabe(props) : scenery(props, theme.id)
+    if (maps) terrain(props, theme.id, maps)
+    animate = theme.id === 'classic' ? astrolabe(props, maps) : scenery(props, theme.id, maps)
+    dressProps(props)
     animate?.align?.(clearCorner)
     time.value = 0
     animate?.(0, 0)
@@ -204,7 +224,13 @@ export function sceneSetting(scene, centerZ) {
   }
 }
 
-function astrolabe(playmat) {
+function astrolabe(playmat, maps) {
+  const gold = finishMaterial(maps, 'brass')
+  const metals = {
+    gold,
+    wax: finishMaterial(maps, 'plaster', { color: 0xfbd899, bumpScale: 0.18 }),
+    dark: finishMaterial(maps, 'brass', { color: 0x623e2c }),
+  }
   const tick = []
   const nearCorner = new T.Group()
   playmat.add(nearCorner)
@@ -213,15 +239,21 @@ function astrolabe(playmat) {
     const x = side === 1 ? 10.84 : -8.83,
       z = side === 1 ? -4.22 : 5.66
     tick.push(
-      candle(corner, x, z, 1.75, 0.42),
-      candle(corner, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32),
-      candle(corner, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28),
+      candle(corner, x, z, 1.75, 0.42, metals),
+      candle(corner, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32, metals),
+      candle(corner, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28, metals),
     )
     const light = new T.PointLight(0xff892e, 18, 7, 1.65)
     light.position.set(x - 0.5 * side, 2.92, z + 0.38 * side)
     corner.add(light)
     tick.push((t) => (light.intensity = 13 + 1.72 * Math.sin(t * 7 * side) + 1.16 * Math.sin(t * 13)))
-    crystals(playmat, side === 1 ? -10.77 : 10.33, side === 1 ? -1.1 : 1.34, side === 1 ? 0xb65aff : 0x127694)
+    crystals(
+      playmat,
+      side === 1 ? -10.77 : 10.33,
+      side === 1 ? -1.1 : 1.34,
+      side === 1 ? 0xb65aff : 0x127694,
+      maps,
+    )
     for (let j = 0; j < 9; j++) {
       const u = x + side * Math.sin(j * 43) * 0.88,
         v = z + side * (1.52 + 0.58 * Math.cos(j * 65))
