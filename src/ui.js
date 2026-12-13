@@ -393,6 +393,9 @@ function syncHandSortUi(source = game) {
     game.players.length > 0 &&
     (!live || (Boolean(game.started) && !game.spectating))
   if (bar) bar.hidden = !showBar
+  el('openHand').hidden = !showBar
+  el('handCount').textContent = source.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
+  if (!showBar && el('library').classList.contains('hand-screen')) el('library').close()
   const visibleCount = visibleOwnHand(source).length
   const sortBtn = el('handSortBtn')
   if (sortBtn) {
@@ -1656,7 +1659,8 @@ function refreshZones() {
   }
   selectedSeat = Math.min(selectedSeat, game.players.length - 1)
   const p = game.players[selectedSeat]
-  el('seatName').textContent = p.name
+  const handScreen = el('library').classList.contains('hand-screen')
+  el('seatName').textContent = handScreen ? 'Hand (' + el('handCount').textContent + ')' : p.name
   el('seatPicker').replaceChildren(
     ...game.players.map((x, i) => new Option(x.name, i, false, i === selectedSeat)),
   )
@@ -1700,7 +1704,7 @@ function refreshZones() {
     msg.textContent = 'No cards in this zone.'
     list.append(msg)
   }
-  for (const c of selected.slice(0, 240)) {
+  for (const c of handScreen ? selected : selected.slice(0, 240)) {
     const b = document.createElement('button'),
       pic = new Image(),
       name = document.createElement('span')
@@ -1718,21 +1722,43 @@ function refreshZones() {
       e.preventDefault()
       if (!b.disabled) menus?.openCardMenu(c, e.clientX, e.clientY)
     }
-    list.append(b)
+    if (handScreen && !hidden && (!live || (canPlay() && c.ownerId === game.meId))) {
+      const tile = document.createElement('div')
+      const play = document.createElement('button')
+      play.className = 'hand-play'
+      play.textContent = 'Play'
+      play.setAttribute('aria-label', 'Play ' + c.name)
+      play.onclick = () => {
+        el('library').close()
+        dblclick(c)
+      }
+      tile.append(b, play)
+      list.append(tile)
+    } else list.append(b)
   }
-  if (selected.length > 240) {
+  if (!handScreen && selected.length > 240) {
     const msg = document.createElement('p')
     msg.textContent = 'Showing the first 240 cards.'
     list.append(msg)
   }
 }
-function browse(seat = 0, zone = 'table') {
+el('openHand').onclick = () => browse(0, 'hand', true)
+el('library').addEventListener('close', () => {
+  if (el('library').open || !el('library').classList.contains('hand-screen')) return
+  el('library').classList.remove('hand-screen')
+  el('openHand').after(el('handSortBar'))
+})
+function browse(seat = 0, zone = 'table', handScreen = false) {
   if (!game.players.length) return toast('Waiting for a game')
+  el('library').classList.toggle('hand-screen', handScreen)
+  if (handScreen) el('handTools').append(el('handSortBar'))
+  else el('openHand').after(el('handSortBar'))
   pause()
   selectedSeat = seat
   selectedZone = zone === 'sb' ? 'stack' : zone
   refreshZones()
   el('library').showModal()
+  el('collection').scrollTop = 0
 }
 el('seatPicker').onchange = () => {
   selectedSeat = Number(el('seatPicker').value)

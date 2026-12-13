@@ -1,5 +1,10 @@
 import { defaultBoard } from './board-layout.js'
 
+export const handRenderLimit = 28
+export function needsHandScreen(width, height, count) {
+  return width <= 720 || height <= 500 || count > handRenderLimit
+}
+
 // Local table coordinates are independent of the camera. Player zero is the
 // viewing seat, remaining players run clockwise around the table.
 export const accents = [
@@ -150,7 +155,7 @@ export function layout(game, board) {
     }
     if (front || !multi) {
       // The full hand count stays in the HUD even when a draw creates a huge pile.
-      const visible = hand.slice(-28)
+      const visible = hand.slice(-handRenderLimit)
       visible.forEach((card, i) => {
         const u = i - (visible.length - 1) * 0.5
         const x = u * Math.min(front ? 1.25 : 0.87, (front ? 8.7 : 5.9) / Math.max(1, visible.length))

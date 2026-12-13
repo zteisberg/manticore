@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 - Dedicated hand screen
+
+- Replaced phone paging with a Hand count button on tables up to 720 px wide or 500 px high and for hands over 28 cards. The hand screen reuses zone inspection, sorting and Play without the zone list cap.
+- Verified 580cc0c with 115 tests, both builds and Electron Table ready. Checked 874x402 and 390x844 web renders, demo Play and simulated 28/29/241-card hands. Physical phone and live server testing remain open.
+
 ### 2026-12-13 — Playmat grid contrast
 
 - Brightened the optional grid and gave the row guides, zone frames and labels a dark edge for contrast across all ten mats. The overlay still uses one cached texture. The default and off state are unchanged.
