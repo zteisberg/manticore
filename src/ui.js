@@ -55,6 +55,9 @@ import { createMenus } from './menus.js'
 import { animateMenuHair } from './menu-hair.js'
 import { createMenuMusic } from './menu-music.js'
 import { showCost } from './mana.js'
+import { panel, button, node } from './brew.js'
+import { startPractice, rotatePractice, castCommander } from './practice.js'
+import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
 const sfx = createSfx()
@@ -178,7 +181,7 @@ let previousLife = [],
   status = {},
   privateHand = false,
   deck = null,
-  sideboardDeck = [],
+  practiceFromFile = false,
   stock = [],
   inspecting = null
 const emptyTable = () => ({ phase: -1, active: -1, turn: 0, players: [], cards: [], arrows: [] })
@@ -484,7 +487,7 @@ function updateMenu() {
   el('menuDisconnect').hidden = !connected
   el('menuSubtitle').textContent = connected
     ? `Connected to ${s.server?.name || s.server?.host} as ${s.user?.name || 'Player'}`
-    : '3D tabletop for Cockatrice'
+    : 'Commander tabletop for Cockatrice'
 }
 function openMenu() {
   pause()
@@ -587,7 +590,7 @@ function render(instant = false) {
     }
     box.querySelector('.name').textContent = p.name
     box.querySelector('.life').textContent = p.life
-    if (playable && idx === 0) {
+    if (deck || (playable && idx === 0)) {
       portrait.title = p.name + ' · Click to focus · Middle-click to modify life (Ctrl+L)'
       portrait.onmousedown = (e) => {
         if (e.button === 1) {
@@ -599,7 +602,8 @@ function render(instant = false) {
         if (e.button === 1) {
           e.preventDefault()
           e.stopPropagation()
-          openLifeDialog()
+          if (deck) el('practiceCounters').click()
+          else openLifeDialog()
         }
       }
       for (const [cls, label, stepDelta] of [
@@ -613,6 +617,11 @@ function render(instant = false) {
         btn.title = `${stepDelta > 0 ? '+' : '−'}1 life (Shift for ±5)`
         btn.onclick = (e) => {
           e.stopPropagation()
+          if (deck) {
+            p.life += stepDelta * (e.shiftKey ? 5 : 1)
+            render()
+            return
+          }
           runGameCmd(
             window.trice.game.incCounter(game.gameId, p.lifeId ?? 0, stepDelta * (e.shiftKey ? 5 : 1)),
           )
@@ -639,6 +648,11 @@ function render(instant = false) {
       const n = document.createElement('span')
       n.textContent = num
       numbers.append(createElement(shape), n)
+    }
+    if (deck && p.tax?.some(Boolean)) {
+      const tax = node('span', 'Tax +' + p.tax.join(' / +'))
+      tax.title = p.leaders.map((name, i) => name + ' +' + p.tax[i]).join('\n')
+      numbers.append(tax)
     }
     const pCounters = Array.isArray(p.counters) ? p.counters : []
     const visibleCounters = playable && idx === 0 ? pCounters : pCounters.filter((c) => c.count)
@@ -717,6 +731,9 @@ function render(instant = false) {
   el('demo').hidden = live || !!deck
   el('liveInfo').hidden = !live && !deck
   el('redeal').hidden = !deck
+  el('practiceEdit').hidden = !deck
+  el('practiceCounters').hidden = !deck
+  el('practiceSeat').hidden = !deck || deck.length < 2
   el('loadGameDeck').hidden = !(interactive && !game.started && !game.spectating)
   el('readyBtn').hidden = !(interactive && !game.started && !game.spectating)
   el('forceStartBtn').hidden = !(interactive && !game.started && !game.spectating && isHost)
@@ -886,7 +903,7 @@ function move(card, p, under = null) {
     if (targetZone === 'deck') {
       const idx = game.cards.indexOf(card)
       if (idx >= 0) game.cards.splice(idx, 1)
-      if (deck) stock.push({ name: card.name, print: card.print })
+      if (deck) stock.push({ name: card.name, print: card.print, leader: card.leader })
       game.players[0].deck = (game.players[0].deck || 0) + 1
     } else {
       Object.assign(card, { zone: targetZone, tapped: false })
@@ -898,6 +915,7 @@ function move(card, p, under = null) {
     sfx.play(zoneCue(targetZone))
     return
   }
+  if (deck) castCommander(game, card)
   const other = layout(game).positions.filter((o) => o.card.zone === 'table' && card.uid !== o.card.uid)
   if (card.zone === 'grave') game.players[card.side].grave = Math.max(0, game.players[card.side].grave - 1)
   if (card.zone === 'rfg') game.players[card.side].rfg = Math.max(0, game.players[card.side].rfg - 1)
@@ -1005,7 +1023,7 @@ function moveMany(cards, p, under = null) {
       if (targetZone === 'deck') {
         const idx = game.cards.indexOf(card)
         if (idx >= 0) game.cards.splice(idx, 1)
-        if (deck) stock.push({ name: card.name, print: card.print })
+        if (deck) stock.push({ name: card.name, print: card.print, leader: card.leader })
         game.players[0].deck = (game.players[0].deck || 0) + 1
       } else {
         Object.assign(card, { zone: targetZone, tapped: false })
@@ -1017,6 +1035,7 @@ function moveMany(cards, p, under = null) {
     }
     if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
     if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+    if (deck) castCommander(game, card)
     Object.assign(card, {
       zone: 'table',
       world: true,
@@ -1131,11 +1150,11 @@ function draw(side) {
   if (!p.deck) return
   if (game.cards.filter((c) => c.zone === 'hand' && c.side === side).length >= 16)
     return toast('Play a card to make room')
-  if (deck && side === 0) {
-    const drawn = stock.pop()
+  if (deck && p.stock) {
+    const drawn = p.stock.pop()
     if (!drawn) return
-    p.deck = stock.length
-    game.cards.push({ ...drawn, uid: 'practice' + uid++, side: 0, zone: 'hand' })
+    p.deck = p.stock.length
+    game.cards.push({ ...drawn, uid: 'practice' + uid++, side, hidden: side !== 0, zone: 'hand' })
     render()
     sfx.play('draw')
     return
@@ -1223,7 +1242,6 @@ const zoneLabels = () => ({
   stack: game.commander ? 'Command Zone' : 'Stack',
   grave: 'Graveyard',
   rfg: 'Exile',
-  sb: 'Sideboard',
 })
 let selectedSeat = 0,
   selectedZone = 'table',
@@ -1265,14 +1283,18 @@ function refreshZones() {
     ...game.players.map((x, i) => new Option(x.name, i, false, i === selectedSeat)),
   )
   const mine = game.cards.filter((c) => c.side === selectedSeat)
-  const selected = mine.filter((c) => c.zone === selectedZone)
-  if (canPlay() && selectedSeat === 0 && selectedZone === 'sb' && selected.some((c) => c.hidden)) {
+  const reserve = mine.filter((c) => c.zone === 'sb')
+  const selected = mine.filter(
+    (c) => c.zone === selectedZone || (selectedZone === 'stack' && c.zone === 'sb'),
+  )
+  if (canPlay() && selectedSeat === 0 && selectedZone === 'stack' && reserve.some((c) => c.hidden)) {
     requestSideboardDump()
   }
   el('tabs').replaceChildren(
     ...Object.entries(zoneLabels()).map(([zone, label]) => {
       const b = document.createElement('button')
-      const n = p[zone] ?? mine.filter((c) => c.zone === zone).length
+      const n =
+        (p[zone] ?? mine.filter((c) => c.zone === zone).length) + (zone === 'stack' ? reserve.length : 0)
       b.textContent = label + '  ' + n
       b.setAttribute('aria-pressed', zone === selectedZone)
       b.onclick = () => {
@@ -1283,6 +1305,23 @@ function refreshZones() {
     }),
   )
   list.replaceChildren()
+  if (canPlay() && selectedSeat === 0 && selectedZone === 'stack' && reserve.some((c) => !c.hidden)) {
+    const deploy = button('Place in command zone', () => {
+      for (const c of reserve.filter((c) => !c.hidden))
+        runGameCmd(
+          window.trice.game.moveCard(game.gameId, {
+            startPlayerId: game.meId,
+            startZone: 'sb',
+            cardId: c.cardId,
+            targetPlayerId: game.meId,
+            targetZone: 'stack',
+            x: 0,
+            y: 0,
+          }),
+        )
+    })
+    list.append(deploy)
+  }
   if (!selected.length) {
     const msg = document.createElement('p')
     msg.textContent = 'No cards in this zone.'
@@ -1294,7 +1333,7 @@ function refreshZones() {
       name = document.createElement('span')
     const hidden = c.hidden || (c.zone === 'hand' && privateHand)
     const ownFaceDown = c.faceDown && canPlay() && c.ownerId === game.meId && c.zone === 'table'
-    name.textContent = hidden ? 'Face down' : c.name
+    name.textContent = hidden ? 'Face down' : c.zone === 'sb' ? c.name + ' · In reserve' : c.name
     b.disabled = Boolean(hidden && !ownFaceDown)
     pic.alt = name.textContent
     pic.dataset.uid = c.uid
@@ -1317,7 +1356,7 @@ function browse(seat = 0, zone = 'table') {
   if (!game.players.length) return toast('Waiting for a game')
   pause()
   selectedSeat = seat
-  selectedZone = zone
+  selectedZone = zone === 'sb' ? 'stack' : zone
   refreshZones()
   el('library').showModal()
 }
@@ -1424,7 +1463,7 @@ function inspect(card, img) {
       action(game.commander ? 'Command Zone' : 'Stack', () => moveTo('stack'))
       action('Graveyard', () => moveTo('grave'))
       action('Exile', () => moveTo('rfg'))
-      action('Sideboard', () => moveTo('sb'))
+      action('Commander reserve', () => moveTo('sb'))
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
       action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
 
@@ -1472,7 +1511,7 @@ function inspect(card, img) {
       if (card.zone !== 'stack') action(game.commander ? 'Command Zone' : 'Stack', () => moveTo('stack'))
       if (card.zone !== 'grave') action('Graveyard', () => moveTo('grave'))
       if (card.zone !== 'rfg') action('Exile', () => moveTo('rfg'))
-      if (card.zone !== 'sb') action('Sideboard', () => moveTo('sb'))
+      if (card.zone !== 'sb') action('Commander reserve', () => moveTo('sb'))
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
       action('Bottom of Deck', () => moveTo('deck', { x: -1 }))
     }
@@ -1609,6 +1648,21 @@ window.onkeydown = (e) => {
       el('full').click()
       return
     }
+    if (deck && key === 'l') {
+      e.preventDefault()
+      el('practiceCounters').click()
+      return
+    }
+    if (deck && key === 'd') {
+      e.preventDefault()
+      draw(0)
+      return
+    }
+    if (key === 'f3' && (deck || canPlay())) {
+      e.preventDefault()
+      browse(0, 'stack')
+      return
+    }
     if (!canPlay()) return
     if (key === 'u') {
       e.preventDefault()
@@ -1641,9 +1695,6 @@ window.onkeydown = (e) => {
     } else if (key === 'l') {
       e.preventDefault()
       openLifeDialog()
-    } else if (key === 'f3') {
-      e.preventDefault()
-      browse(0, 'sb')
     } else if (key === 'w') {
       e.preventDefault()
       menus?.openDeckView({ numberCards: 3, isReversed: e.shiftKey })
@@ -1903,6 +1954,7 @@ function demo() {
   el('reset').click()
 }
 function practice() {
+  if (!deck) return
   pause()
   clearPreview()
   live = false
@@ -1911,66 +1963,68 @@ function practice() {
   privateHand = false
   updateMenu()
   step = 0
-  stock = deck.slice()
-  for (let i = stock.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[stock[i], stock[j]] = [stock[j], stock[i]]
-  }
-  game = showcase(0)
-  game.cards = game.cards.filter((c) => c.side !== 0)
-  game.players[0] = {
-    name: 'You',
-    life: game.players.length > 2 ? 40 : 20,
-    deck: 0,
-    grave: 0,
-    rfg: 0,
-    sb: sideboardDeck.length,
-  }
-  game.active = 0
-  game.turn = 1
-  game.phase = 3
-  game.arrows = []
-  for (const card of stock.splice(0, 7))
-    game.cards.push({ ...card, uid: 'practice' + uid++, side: 0, zone: 'hand' })
-  for (const card of sideboardDeck) game.cards.push({ ...card, uid: 'practice' + uid++, side: 0, zone: 'sb' })
-  game.players[0].deck = stock.length
+  game = startPractice(deck, () => 'practice' + uid++, Number(el('count').value))
+  stock = game.players[0].stock
   table.reset()
   render(true)
   updateSources()
   el('connect').close()
   sfx.play('shuffle')
-  toast('Drag cards from your hand to the table')
+  toast('Drag cards from your hand or command zone to the table')
+}
+function launchPractice(decks, fromFile = false) {
+  deck = structuredClone(decks)
+  practiceFromFile = fromFile
+  prewarmCardNames(deck.flatMap((d) => [...d.main, ...d.side].map((c) => c.name)))
+  practice()
+}
+el('practiceSeat').onclick = () => {
+  if (!deck || deck.length < 2) return
+  clearPreview()
+  rotatePractice(game)
+  stock = game.players[0].stock
+  table.reset()
+  render(true)
+  toast(game.players[0].name)
+}
+el('practiceEdit').onclick = () => {
+  deckEditor.open(practiceFromFile ? deck[0] : null)
+  practiceFromFile = false
+}
+el('practiceCounters').onclick = () => {
+  const { row, heading, line } = panel('Life & commander tax')
+  for (const p of game.players) {
+    heading(p.name)
+    const counter = (label, obj, k, step) => {
+      const value = node('strong', String(obj[k]))
+      function change(delta) {
+        obj[k] = step === 2 ? Math.max(0, obj[k] + delta) : obj[k] + delta
+        value.textContent = obj[k]
+        render()
+      }
+      row(
+        node('span', label),
+        button('−' + step, () => change(-step)),
+        value,
+        button('+' + step, () => change(step)),
+      )
+    }
+    counter('Life', p, 'life', 1)
+    p.leaders?.forEach((name, i) => counter(name, p.tax, i, 2))
+  }
+  line(
+    'Playing a commander from the command zone adds two to its next tax. Adjust here for moves that were not casts.',
+  )
 }
 el('importDeck').onclick = async () => {
   try {
     const xml = await window.trice.deck()
     if (!xml) return
-    if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error()
-    const doc = new DOMParser().parseFromString(xml, 'application/xml')
-    const list = []
-    for (const c of doc.querySelectorAll('cockatrice_deck > zone[name="main"] > card')) {
-      const name = c.getAttribute('name'),
-        print = c.getAttribute('providerId') || c.getAttribute('uuid') || ''
-      const count = Number(c.getAttribute('number') || 1)
-      if (!name || !Number.isInteger(count) || count < 1 || count + list.length > 4096) throw new Error()
-      for (let i = 0; i < count; i++) list.push({ name, print })
-    }
-    if (!list.length) throw new Error()
-    const sbList = []
-    for (const c of doc.querySelectorAll('cockatrice_deck > zone[name="side"] > card')) {
-      const name = c.getAttribute('name'),
-        print = c.getAttribute('providerId') || c.getAttribute('uuid') || ''
-      const count = Number(c.getAttribute('number') || 1)
-      if (!name || !Number.isInteger(count) || count < 1 || count + sbList.length > 512) continue
-      for (let i = 0; i < count; i++) sbList.push({ name, print })
-    }
-    deck = list
-    sideboardDeck = sbList
-    prewarmCardNames([...list, ...sbList].map((c) => c.name))
-    practice()
+    const d = parseCod(xml)
+    if (!d.main.length) throw new Error()
+    launchPractice([d], true)
   } catch {
-    el('connection').textContent = 'Could not read the main zone of this deck.'
-    toast('Could not read the main zone of this deck')
+    toast('Could not read the main deck in this file')
   }
 }
 el('source').onclick = async () => {
@@ -2050,7 +2104,7 @@ el('shuffleBtn').onclick = () => {
   sfx.play('shuffle', { local: true })
   runGameCmd(window.trice.game.shuffle(game.gameId))
 }
-let counterDialogState = { id: 0, label: 'life', base: 20 }
+let counterDialogState = { id: 0, label: 'life', base: 40 }
 function syncCounterDialog(nextVal) {
   const val = Math.max(-9999, Math.min(9999, Math.trunc(Number(nextVal) || 0)))
   const diff = val - counterDialogState.base
@@ -2075,7 +2129,7 @@ function openCounterDialog({ id, label, value }) {
 function openLifeDialog() {
   const me = game.players[0]
   if (!me) return
-  openCounterDialog({ id: me.lifeId ?? 0, label: 'life', value: Number(me.life ?? 20) })
+  openCounterDialog({ id: me.lifeId ?? 0, label: 'life', value: Number(me.life ?? 40) })
 }
 el('lifePresets').onclick = (e) => {
   const btn = e.target.closest('button[data-delta]')
@@ -2358,21 +2412,7 @@ async function start() {
     el,
     toast,
     getGame: () => game,
-    onPracticeDeck: (deckObj) => {
-      const mainList = []
-      for (const c of deckObj.main || []) {
-        for (let i = 0; i < (c.count || 0); i++) mainList.push({ name: c.name, print: c.print || '' })
-      }
-      const sbList = []
-      for (const c of deckObj.side || []) {
-        for (let i = 0; i < (c.count || 0); i++) sbList.push({ name: c.name, print: c.print || '' })
-      }
-      if (!mainList.length) return
-      deck = mainList
-      sideboardDeck = sbList
-      prewarmCardNames([...mainList, ...sbList].map((c) => c.name))
-      practice()
-    },
+    onPracticeDeck: (decks) => launchPractice(decks),
     onSubmitServerDeck: async (xml) => {
       if (!game.interactive || game.gameId == null) return false
       const res = await lobby.selectDeck(game.gameId, xml)

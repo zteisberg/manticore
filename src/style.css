@@ -3438,3 +3438,423 @@ details[open] > .de-group-head:before {
     line-height: 1.85;
   }
 }
+
+/* Commander workspace */
+.brew-bar,
+.brew-flow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.48rem;
+  align-items: center;
+}
+.brew-bar {
+  background: #08141f;
+  border-bottom: 1px solid var(--edge);
+  padding: 0.4rem var(--pad);
+  gap: 0.25rem;
+}
+.brew-bar button,
+.brew-flow button,
+.brew-flow input,
+.brew-flow select {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 0.87rem;
+  padding: 0.35rem 0.6rem;
+  height: 2.25rem;
+}
+.brew-bar button {
+  color: var(--cream);
+}
+#deCheck {
+  color: var(--gold);
+  margin-right: auto;
+}
+.brew-flow input:not([type='checkbox'], [type='number']) {
+  flex: 1 1 7rem;
+  width: 7rem;
+}
+.brew-flow input[type='number'] {
+  width: 5rem;
+}
+.brew-flow input[type='checkbox'] {
+  height: 1rem;
+  vertical-align: middle;
+}
+.brew-flow select {
+  max-width: min(100%, 25rem);
+}
+.brew-flow label {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.brew-filter summary {
+  cursor: pointer;
+  color: var(--gold);
+  font-size: 0.9rem;
+}
+.brew-filter[open] {
+  max-height: 42%;
+  overflow: auto;
+}
+.brew-filter .brew-flow {
+  margin-top: 0.4rem;
+}
+.de-tabs {
+  gap: 1rem;
+  flex-wrap: wrap;
+  min-height: 3.35rem;
+}
+.de-tabs button {
+  gap: 0.35rem;
+  font-size: 0.95rem;
+  min-height: 2.4rem;
+}
+#deCounts {
+  display: block;
+  white-space: nowrap;
+  color: var(--gold);
+}
+.de-list-bar select {
+  font-size: 0.8rem;
+  padding-inline: 0.35rem;
+}
+.de-list-bar {
+  gap: 0.35rem;
+}
+#deList .highlight {
+  outline: 1px solid var(--gold);
+  outline-offset: -1px;
+  background: #d4af3722;
+}
+#deList[data-view='Compact'] .de-card-row {
+  min-height: 1.8rem;
+  padding: 0 0.2rem;
+}
+#deList[data-view='Compact'] .de-card-row img {
+  display: none;
+}
+#deList[data-view='Compact'] .de-name {
+  font-size: 0.88rem;
+  height: 1.7rem;
+}
+#deList:is([data-view='Grid'], [data-view='Stacks']) .brew-cards,
+.brew-hand,
+.brew-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-size, 7rem)), 1fr));
+  gap: 0.55rem;
+}
+#deList:is([data-view='Grid'], [data-view='Stacks']) .de-card-row,
+.brew-cover > button,
+.brew-hand button {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  padding: 0;
+  align-items: stretch;
+  min-width: 0;
+  height: auto;
+  cursor: pointer;
+  overflow: hidden;
+}
+#deList .brew-cards .de-card-row:has(> button:only-of-type) img,
+.brew-hand img,
+.brew-face {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5/7;
+  object-fit: cover;
+  border-radius: 0.52rem;
+  background: #132939;
+}
+#deList .brew-cards .de-card-row > button:only-of-type,
+.brew-hand button,
+.brew-cover > button {
+  font-size: 0.84rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 0.3rem;
+  min-height: 2rem;
+  height: auto;
+}
+#deList[data-view='Stacks'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-size)), 1fr));
+  gap: 0.75rem;
+  align-content: start;
+}
+#deList[data-view='Stacks'] .brew-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+#deList[data-view='Stacks'] .de-card-row:not(:last-child):not(:hover):not(:focus-within) {
+  height: 2.35rem;
+  min-height: 0;
+}
+#deList[data-view='Stacks'] .de-group-head {
+  font-size: 0.82rem;
+  gap: 0.25rem;
+}
+.gallery .de-search-main + .de-mini + .de-mini {
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+}
+.gallery .de-mini {
+  min-width: 1.7rem;
+  padding: 0 0.15rem;
+}
+#deCurve button {
+  height: 100%;
+  padding: 0;
+}
+.brew-panel {
+  width: min(58rem, 96vw);
+  max-width: 96vw;
+  max-height: 92dvh;
+}
+#brewBody {
+  max-height: 68dvh;
+  overflow: auto;
+  padding: 0.2rem 0.65rem 0.5rem 0;
+}
+#brewBody p,
+#deReport p,
+#deTextForm > p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  color: var(--muted);
+  user-select: text;
+}
+#brewBody h3 {
+  font: 600 1.1rem Cinzel;
+  color: var(--gold);
+  margin: 1.3rem 0 0.5rem;
+}
+#brewBody .brew-flow {
+  margin: 0.6rem 0;
+}
+#brewBody textarea {
+  width: 100%;
+  min-height: 8rem;
+  resize: vertical;
+}
+#brewBody meter {
+  flex: 1;
+  height: 1.2rem;
+}
+.brew-label {
+  min-width: 7rem;
+}
+.brew-face {
+  max-width: 13rem;
+  float: left;
+  margin: 0 1.2rem 0.6rem 0;
+}
+.brew-covers {
+  --card-size: 13rem;
+}
+.brew-cover {
+  min-width: 0;
+  padding: 0.75rem;
+  background: #101f2e;
+  border: 1px solid var(--edge);
+  border-radius: 0.55rem;
+}
+.brew-cover > button {
+  width: 100%;
+  font-size: 1.12rem;
+  margin-bottom: 0.45rem;
+}
+.brew-cover img {
+  height: 6rem;
+  object-fit: cover;
+  object-position: center 28%;
+  width: 100%;
+}
+.brew-cover small {
+  overflow-wrap: anywhere;
+}
+#deReport {
+  max-height: 20vh;
+  overflow: auto;
+  color: var(--gold);
+}
+#deReport select {
+  max-width: 100%;
+}
+#deckTextDialog {
+  width: min(42rem, 96vw);
+  max-height: 94dvh;
+  overflow: auto;
+}
+#deckTextDialog textarea {
+  height: 32vh;
+  min-height: 5rem;
+}
+#deckTextDialog .row-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 1000px) {
+  .de-header {
+    flex-wrap: wrap;
+  }
+  .de-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+  }
+  .brew-bar {
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .brew-bar button {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 790px) {
+  .de-header {
+    min-height: auto;
+    padding-block: 0.4rem;
+  }
+  .de-actions .action {
+    height: 2rem;
+    font-size: 0.8rem;
+  }
+  .de-body {
+    grid-template-columns: min(18rem, 78vw) min(33rem, 94vw) min(18rem, 80vw);
+  }
+  .de-col {
+    padding: 0.7rem;
+  }
+  .de-tabs {
+    gap: 0.45rem;
+  }
+  .de-tabs button {
+    font-size: 0.8rem;
+  }
+  .brew-face {
+    max-width: 8rem;
+  }
+}
+
+#deLeaders {
+  flex-wrap: nowrap;
+  gap: 0.35rem;
+}
+#deLeaders button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: block;
+  text-align: left;
+  color: var(--gold);
+  min-width: 0;
+  flex: 1;
+  border-color: #dec58b42;
+  background: linear-gradient(100deg, #c59d5120, transparent);
+}
+#deLeaders img {
+  width: 2.8rem;
+  height: 1.5rem;
+  object-fit: cover;
+  object-position: 50% 32%;
+  vertical-align: middle;
+  border-radius: 0.25rem;
+  margin-right: 0.55rem;
+}
+#deLeaders .de-cost {
+  display: flex;
+  margin-left: auto;
+  gap: 0.12rem;
+}
+.de-list-bar select,
+.de-list-bar input[type='search'],
+.brew-panel :is(input:not([type='checkbox']), textarea, select),
+#deReport select {
+  color: var(--cream);
+  border: 1px solid var(--edge);
+  border-radius: 0.34rem;
+  background: #05111c;
+  padding: 0.4rem 0.5rem;
+}
+.brew-panel textarea {
+  font:
+    0.95rem/1.5 DM,
+    sans-serif;
+}
+.brew-panel meter::-webkit-meter-bar {
+  background: #152e3d;
+  border: 0;
+}
+.brew-panel meter::-webkit-meter-optimum-value {
+  background: linear-gradient(90deg, #846331, var(--gold));
+}
+#deSize {
+  accent-color: var(--gold);
+}
+#deList .de-card-row.invalid .de-name {
+  color: #ffbe94;
+}
+
+#dePanes {
+  display: none;
+}
+@media (max-width: 790px) {
+  #dePanes {
+    display: flex;
+    border-bottom: 1px solid var(--edge);
+  }
+  #dePanes button {
+    flex: 1;
+    height: 2.4rem;
+    white-space: nowrap;
+  }
+  #dePanes button[aria-pressed='true'] {
+    color: var(--gold);
+    box-shadow: inset 0 -2px var(--gold);
+  }
+  #deBody {
+    display: flex;
+    overflow: hidden;
+  }
+  #deBody > .de-col {
+    width: 100%;
+    gap: 0.55rem;
+  }
+  #deBody:not([data-pane='deCardsPane']) .de-list-col,
+  #deBody:not([data-pane='deFindPane']) .de-search-col,
+  #deBody:not([data-pane='deArtPane']) .de-preview-col {
+    display: none;
+  }
+  .de-tabs {
+    min-height: 2.65rem;
+  }
+  .de-tabs button {
+    height: 2rem;
+    gap: 0.2rem;
+  }
+  .de-tabs button span {
+    padding-inline: 0.15rem;
+  }
+  .de-list-bar select {
+    max-width: 31%;
+  }
+  .de-actions {
+    gap: 0.27rem;
+  }
+  .de-header {
+    padding-right: var(--pad);
+  }
+  .de-title-block {
+    flex-basis: 100%;
+    max-width: 82%;
+  }
+  #deTools {
+    flex-shrink: 0;
+  }
+}

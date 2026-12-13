@@ -24,7 +24,7 @@
           <img src="icon.svg" alt="" draggable="false" />
         </div>
         <h1>Manticore</h1>
-        <p id="menuSubtitle">3D tabletop for Cockatrice</p>
+        <p id="menuSubtitle">Commander tabletop for Cockatrice</p>
         <div class="menu-actions">
           <button type="button" class="action primary" id="menuResume" hidden>Return to game</button>
           <button type="button" class="action primary" id="menuConnect">
@@ -135,6 +135,9 @@
           <button id="rollBtn" title="Roll dice (Ctrl+I)" hidden>Roll dice <kbd>Ctrl I</kbd></button>
           <button id="moreActionsBtn" title="Mulligan, draw multiple, undo draw, concede" hidden>More</button
           ><button id="leaveGameBtn" title="Leave this server game" hidden>Leave</button
+          ><button id="practiceEdit" hidden>Edit deck</button
+          ><button id="practiceSeat" hidden>Switch seat</button
+          ><button id="practiceCounters" hidden>Life &amp; tax</button
           ><button id="redeal" title="Reshuffle practice deck" hidden>Redeal</button>
         </div>
         <div class="rail view">
@@ -175,7 +178,7 @@
       <div class="de-header">
         <img src="icon.svg" alt="" draggable="false" />
         <div class="de-title-block">
-          <small>Deck editor</small>
+          <small>Commander · <span id="deSaved">Local library</span></small>
           <label class="de-title-row"
             ><input
               id="deName"
@@ -187,27 +190,53 @@
           /></label>
         </div>
         <div class="de-actions">
-          <button type="button" class="action" id="deNewBtn">New</button>
+          <button type="button" class="action" id="deLibrary">My decks</button
+          ><button type="button" class="action" id="deNewBtn">New</button>
           <button type="button" class="action" id="deOpenBtn">Open .cod</button>
           <button type="button" class="action" id="deImportTextBtn" title="Import or export a text decklist">
-            Import text
+            Import / Edit
           </button>
           <button type="button" class="action primary" id="deSaveBtn">Save .cod</button>
           <button type="button" class="action" id="dePracticeBtn" disabled>Practice</button>
           <button type="button" class="action primary" id="deSubmitServerBtn" hidden>Use in game</button>
         </div>
       </div>
-      <div class="de-body">
+      <div id="deTools" class="brew-bar">
+        <button id="deUndo" title="Undo (Ctrl+Z)">Undo</button
+        ><button id="deRedo" title="Redo (Ctrl+Y)">Redo</button> <button id="deCheck">Deck check</button
+        ><button id="deStats">Analysis</button><button id="deHands">Sample hands</button>
+        <button id="deOrganize">Packages &amp; collection</button><button id="dePrimer">Primer</button>
+        <button id="deHistory">History &amp; compare</button><button id="dePod">Practice pod</button>
+      </div>
+      <div id="dePanes" role="group" aria-label="Deck editor panels">
+        <button id="deCardsPane" aria-pressed="true">Deck</button>
+        <button id="deFindPane" aria-pressed="false">Search</button>
+        <button id="deArtPane" aria-pressed="false">Preview</button>
+      </div>
+      <div class="de-body" id="deBody" data-pane="deCardsPane">
         <section class="de-col de-search-col">
           <form id="deSearchForm" class="de-search-form">
             <input
               id="deSearch"
               type="search"
-              placeholder="Search cards…"
+              placeholder="Search or add 4 Forest…"
               aria-label="Search cards"
               autocomplete="off"
             />
           </form>
+          <details class="brew-filter">
+            <summary>Search filters</summary>
+            <div id="deFilters" class="brew-flow">
+              <input id="deType" placeholder="Type" aria-label="Card type" />
+              <input id="deOracle" placeholder="Oracle text" aria-label="Oracle text" />
+              <input id="deColors" placeholder="Colors (WU)" aria-label="Colors" />
+              <input id="deIdentity" placeholder="Identity (WUB)" aria-label="Color identity" />
+              <input id="deMana" type="number" min="0" placeholder="Mana value" aria-label="Mana value" />
+              <label><input type="checkbox" id="deLegal" /> Legal in Commander</label>
+              <label><input type="checkbox" id="deFit" /> Match commander colors</label>
+              <button id="deClear">Clear filters</button>
+            </div>
+          </details>
           <div class="de-search-head">
             <small id="deResultsTitle">Card search</small>
             <button id="deGridBtn" title="Card gallery" aria-pressed="true"></button>
@@ -217,24 +246,45 @@
         </section>
         <section class="de-col de-list-col">
           <div class="de-tabs" role="group" aria-label="Deck zone">
-            <button id="deMainTab" aria-pressed="true">Mainboard <span id="deMainCount">0</span></button>
-            <button id="deSideTab" aria-pressed="false" title="Sideboard / Commander">
-              Sideboard <span id="deSideCount">0</span>
-            </button>
+            <button id="deSideTab" aria-pressed="false">Commander <span id="deSideCount">0</span></button>
+            <button id="deMainTab" aria-pressed="true">Main deck <span id="deMainCount">0</span></button>
+            <button id="deMaybeTab" aria-pressed="false">Considering <span id="deMaybeCount">0</span></button>
             <span id="deCounts"></span>
           </div>
-          <div class="de-list-bar">
-            <label class="check compact">
-              <input type="checkbox" id="deGroupToggle" checked /> Group by type
-            </label>
+          <div id="deLeaders" class="brew-flow"></div>
+          <div class="de-list-bar brew-flow">
+            <select id="deView" aria-label="Deck layout">
+              <option>List</option>
+              <option>Compact</option>
+              <option>Grid</option>
+              <option>Stacks</option>
+            </select>
+            <select id="deGroup" aria-label="Group cards by" title="Group by">
+              <option>Type</option>
+              <option>Tag</option>
+              <option>Mana value</option>
+              <option>Color</option>
+              <option>Identity</option>
+              <option>Set</option>
+              <option>Rarity</option>
+              <option>None</option>
+            </select>
+            <select id="deSort" aria-label="Sort cards by" title="Sort by">
+              <option>Name</option>
+              <option>Mana value</option>
+              <option>Color</option>
+              <option>Set</option>
+              <option>Rarity</option>
+              <option>Quantity</option>
+            </select>
+            <input id="deSize" type="range" aria-label="Card size" min="90" max="230" value="136" hidden />
             <input
-              id="deComments"
-              type="text"
-              class="de-comments"
-              placeholder="Deck notes…"
-              aria-label="Deck notes"
-              autocomplete="off"
+              id="deFind"
+              type="search"
+              placeholder="Highlight name, type, #tag…"
+              aria-label="Highlight cards"
             />
+            <label><input type="checkbox" id="deHide" /> Isolate</label>
           </div>
           <div id="deList" class="de-scroll"></div>
         </section>
@@ -266,6 +316,11 @@
       </div>
     </dialog>
 
+    <dialog class="panel brew-panel" id="brewDialog">
+      <button class="close" title="Close"></button><small>Commander</small>
+      <h2 id="brewTitle"></h2>
+      <div id="brewBody"></div>
+    </dialog>
     <dialog id="printingDialog" class="panel deck-view-panel">
       <button class="close" title="Close (Esc)"></button>
       <small id="printMeta">Choose printing</small>
@@ -282,19 +337,26 @@
     <dialog id="deckTextDialog" class="panel compact-panel">
       <button class="close" title="Close (Esc)"></button>
       <small>Text decklist</small>
-      <h2>Import / Export text</h2>
+      <h2>Import or edit deck</h2>
       <form id="deTextForm">
+        <p>
+          Use Deck, Commander and Considering headings. Card tags and Considering stay in your local library
+          and text exports. Cockatrice files contain playable cards only.
+        </p>
+        <div id="deReport" role="status"></div>
         <label class="field">
-          <span>Paste Moxfield / Archidekt / MTGO / .cod text</span>
+          <span>Paste a deck list, .cod, raw GitHub link or public Archidekt link (desktop)</span>
           <textarea
             id="deTextArea"
             rows="12"
             class="de-textarea"
-            placeholder="1 Sol Ring&#10;4 Lightning Bolt&#10;&#10;Sideboard&#10;1 Atraxa, Praetors' Voice"
+            placeholder="1 Sol Ring&#10;4 Lightning Bolt&#10;&#10;Commander&#10;1 Atraxa, Praetors' Voice"
           ></textarea>
         </label>
         <div class="row-actions">
-          <button type="submit" class="action primary">Load into editor</button>
+          <button type="submit" class="action primary">Preview</button>
+          <button type="button" class="action" id="deReplace" hidden>Apply edits</button>
+          <button type="button" class="action" id="deAsNew" hidden>Import as new</button>
           <button type="button" class="action" id="deCopyTextBtn">Copy text</button>
         </div>
       </form>
@@ -413,13 +475,13 @@
         <dd>Click deck / Right-drag card (Red · Shift Green · Alt Blue · Ctrl Yellow)</dd>
         <dt>Clear all your arrows</dt>
         <dd>Ctrl+R</dd>
-        <dt>Mana / Storm counters</dt>
+        <dt>Mana / Commander tax</dt>
         <dd>Left +1 · Right −1 · Middle modify</dd>
         <dt>Untap all / Draw / Draw N / Undo draw</dt>
         <dd>Ctrl+U / Ctrl+D / Ctrl+E / Ctrl+Shift+D</dd>
         <dt>Shuffle / Mulligan / Token / Roll dice</dt>
         <dd>Ctrl+S / Ctrl+M / Ctrl+T / Ctrl+I</dd>
-        <dt>Library / Sideboard / Top N / Graveyard / Chat</dt>
+        <dt>Library / Commanders / Top N / Graveyard / Chat</dt>
         <dd>F3 / Ctrl+F3 / Ctrl+W / F4 / Shift+Enter</dd>
         <dt>Phases (Untap…Cleanup) / Next / Pass</dt>
         <dd>F5–F10 / Tab or Ctrl+Space / Ctrl+Enter</dd>
@@ -814,7 +876,7 @@
 
     <dialog id="lifeDialog" class="panel compact-panel">
       <button class="close" title="Close (Esc)"></button>
-      <small id="lifeDialogMeta">Current life: 20</small>
+      <small id="lifeDialogMeta">Current life: 40</small>
       <h2 id="lifeDialogTitle">Modify life</h2>
       <form id="lifeForm">
         <div class="dice-presets" id="lifePresets">

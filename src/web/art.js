@@ -1,3 +1,4 @@
+import deckData from '../../app/deck-data.cjs'
 // Browser Scryfall art, card metadata, and token resolver.
 // - Separate queues: fast concurrent queue for static CDN (cards.scryfall.io) vs strict <=10 req/s for api.scryfall.com.
 // - Micro-batched /cards/collection lookup for cards missing UUIDs (up to 75 per API call) capturing both CDN URLs & Oracle text.
@@ -18,7 +19,7 @@ const TRANSIENT_FAIL_TTL_MS = 15 * 1000
 const SEARCH_TTL_MS = 10 * 60 * 1000
 const META_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const ART_CACHE_NAME = '3dtrice-art-v1'
-const IDB_NAME = '3dtrice-meta-v1'
+const IDB_NAME = '3dtrice-meta-v2'
 const IDB_STORE = 'cards'
 
 function foldName(name) {
@@ -295,6 +296,7 @@ function mapScryfallCard(card) {
 
   return {
     meta: {
+      ...deckData.commanderFields(card),
       maintype: primaryType(type),
       type,
       manacost: card.mana_cost || face.mana_cost || '',

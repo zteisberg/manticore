@@ -792,6 +792,10 @@ export function createLobby({
     el('cgOnlyReg').checked = prefs.onlyRegistered
     const types = active.gameTypes || []
     const checkedTypes = selectedGameTypeIds(types, prefs)
+    if (!stored && !checkedTypes.size) {
+      const commander = types.find((t) => /^(commander|edh|commander\s*\/\s*edh)$/i.test(t.name.trim()))
+      if (commander) checkedTypes.add(Number(commander.id))
+    }
     el('cgTypesWrap').hidden = !types.length
     el('cgTypes').replaceChildren(
       ...types.map((t) => {

@@ -2,11 +2,12 @@ import { showcase, library } from './showcase.js'
 
 export function pod(step, size) {
   const g = showcase(step)
-  if (size === 2) return g
+  g.commander = true
   for (const p of g.players) {
     p.life += 19
     p.deck += 34
   }
+  if (size === 2) return g
   const names = ['Liora', 'Veyr', 'Kael', 'Selene', 'Orin', 'Corvus', 'Rhea', 'Nyx']
   const rows = [
     [2, 0, 9, 9, 3, 9],

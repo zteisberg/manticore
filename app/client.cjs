@@ -968,7 +968,7 @@ class StandaloneClient extends EventEmitter {
         spectators_can_talk: options.spectatorsCanTalk !== false,
         spectators_see_everything: Boolean(options.spectatorsSeeEverything),
         game_type_ids: Array.isArray(options.gameTypeIds) ? options.gameTypeIds.map(Number) : [],
-        starting_life_total: Math.max(1, Number(options.startingLife) || 20),
+        starting_life_total: Math.max(1, Number(options.startingLife) || 40),
         share_decklists_on_load: Boolean(options.shareDecklists),
       },
     })

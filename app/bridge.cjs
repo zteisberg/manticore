@@ -255,14 +255,15 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
       w.postMessage({ type: 'resolvePrints', id, entries: clean })
     })
   })
-  ipcMain.handle('cardMeta', (_, names = []) => {
+  ipcMain.handle('importDeckUrl', (_, url) => require('./deck-data.cjs').importDeckUrl(url))
+  ipcMain.handle('cardMeta', (_, names = [], deck = false) => {
     const clean = Array.isArray(names) ? names.slice(0, 500).map((n) => String(n || '').slice(0, 256)) : []
     if (!clean.length) return {}
     const w = ensureWorker()
     const id = ++index
     return new Promise((resolve) => {
       pending.set(id, (res) => resolve(res && typeof res === 'object' ? res : {}))
-      w.postMessage({ type: 'meta', id, names: clean })
+      w.postMessage({ type: 'meta', id, names: clean, deck })
     })
   })
   ipcMain.handle('relatedCards', (_, name = '') => {

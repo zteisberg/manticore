@@ -1,14 +1,30 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# 3Dtrice
+# Manticore
 
-A Windows 3D tabletop companion for Cockatrice. Open **3Dtrice.exe** in the latest build folder and keep the other files beside it. The opening table is a four-player demo with original art. Pick two through eight seats in the lower left.
+Manticore is a Commander tabletop and deck builder for Cockatrice, available on Windows and the web.
+
+## Build a Commander deck
+
+Open **Deck editor** and choose a commander or pair. The 100-card count includes the commanders. **Considering** keeps candidates out of your library, sample hands, Cockatrice file and server submission. **Deck check** warns about size, duplicate copies, commander pairing, color identity and format legality. Checks depend on available card data and do not prevent play.
+
+- Use **Import / Edit** to paste text from Moxfield, Arena or MTGO. Preview the result, check unrecognized names and confirm the commander when the list has no Commander heading. Choose **Apply edits** or **Import as new**. Public Archidekt links work on desktop. Browser imports depend on the source's cross-origin policy. Public raw GitHub text links are also accepted.
+- Search with a quantity or destination such as `4 Forest` or `considering: 2 Island`. Press **/** to focus search, use the arrow keys to select a result and press **Enter** to add it. **Shift+Enter** adds the first result. **+M**, **+C** and **+?** add to the main deck, Commander and Considering.
+- Click a card name or right-click a row to change tags, copies, section, cover or printing. Group by tag and use **Isolate** with `#Ramp` to review a role. Click a mana curve bar to isolate its cards.
+- **My decks** stores decks, favorites and folders in the current browser or desktop profile. **History & compare** keeps up to 24 previous edits per deck. Use **Undo** and **Redo** to step through them. There is no cloud sync. Keep text exports for tags and Considering. **Save .cod** writes playable cards and deck notes using Cockatrice's side zone for commanders.
+- **Analysis** includes a 500-hand simulation, mana sources, draw odds and related tokens. **Sample hands** compares two lists and supports a free first mulligan. **Packages & collection** accepts quantities and card names. The collection matches by name across printings. **Primer** supports headings, bold and card links such as `[[Sol Ring]]`.
+
+### Practice and live play
+
+**Practice** shuffles the main deck, deals up to seven and places commanders in the command zone. **Edit deck** returns to the editor. Select **Practice** again to restart with changes. **Practice pod** loads two to eight saved lists for local play. **Switch seat** rotates the table and hides other hands. **Life & tax** adjusts life and tax for each commander. Moving a commander from the command zone onto the battlefield counts as a cast. Adjust tax manually for exceptions.
+
+In a live game, **Ctrl+F3** shows the command zone including the private commander reserve. **Place in command zone** moves your reserved cards onto the shared table. Check the reserve first when using an older file with extra cards in its side zone.
 
 ## Try a table
 
 - **Demo match** — Space plays or pauses a sequence. The arrows step between moments. Drag a face-up card, right-click to tap it, shift-drag from one card to another to target, and click a deck to draw. Click a card to inspect it and change counters. Each new moment resets your edits.
-- **Practice** — Choose the player count first, then **Connect → Open deck**. Select a Cockatrice .cod file. The viewer shuffles the main zone, deals up to seven cards and keeps the other seats as examples. Click your deck to draw or use **Redeal** to start over. Edits are temporary. The viewer does not apply game rules.
-- **Live** — Close the regular Cockatrice window before starting. Choose **Connect**, select **Include online games** only if needed, then **Launch Cockatrice**. Start a local game or join a game in the newly launched client. Continue playing in Cockatrice. The viewer is read-only. Use the source menu to switch between open games, practice, and the demo.
+- **Practice with a deck** opens a Cockatrice .cod file directly. Click the library to draw or use **Redeal** to start over.
+- **Watch Cockatrice** — Close the regular Cockatrice window before starting. Choose **Connect**, select **Include online games** only if needed, then **Launch Cockatrice**. Start a local game or join a game in the newly launched client. Continue playing in Cockatrice. The viewer is read-only. Use the source menu to switch between open games, practice, and the demo.
 
 ### Live capture and privacy
 

@@ -10,7 +10,7 @@ const WEB_CSP = [
   "img-src 'self' data: blob: https://cards.scryfall.io",
   "font-src 'self'",
   "media-src 'self'",
-  "connect-src 'self' wss: ws: https://cards.scryfall.io https://api.scryfall.com",
+  "connect-src 'self' wss: ws: https://cards.scryfall.io https://api.scryfall.com https://archidekt.com https://raw.githubusercontent.com https://gist.githubusercontent.com",
 ].join('; ')
 
 export async function buildWeb(outDir = 'dist-web') {
