@@ -18,7 +18,9 @@ Open **Deck editor** and choose a commander or pair. The 100-card count includes
 
 **Practice** shuffles the main deck, deals up to seven and places commanders in the command zone. **Edit deck** returns to the editor. Select **Practice** again to restart with changes. **Practice pod** loads two to eight saved lists for local play. **Switch seat** rotates the table and hides other hands. **Life & tax** adjusts life and tax for each commander. Moving a commander from the command zone onto the battlefield counts as a cast. Adjust tax manually for exceptions.
 
-In a live game, **Ctrl+F3** shows the command zone including the private commander reserve. **Place in command zone** moves your reserved cards onto the shared table. Check the reserve first when using an older file with extra cards in its side zone.
+When a live game starts, Manticore moves a single sideboard card to your command zone and draws up to seven if your hand is empty. With multiple sideboard cards, use **Ctrl+F3** to review your private reserve and **Place in command zone** to move them. Reconnecting to a game in progress skips automatic setup.
+
+In live games and Practice, the opening hand stays on screen until you choose **Starting Hand Ready**. Use **Free mulligan** as often as your group allows to draw another seven without a penalty. After the first redraw, **London mulligan** also becomes available. Only London mulligans add cards to put on the bottom when you keep. Select them in order, with the last card deepest. **Redraw to** lets you draw a specific hand size directly.
 
 ## Try a table
 

@@ -1328,6 +1328,118 @@ dialog::backdrop {
   background: #020610a6;
   backdrop-filter: blur(7px);
 }
+#openingHand[open] {
+  display: grid;
+  grid-template-rows: auto minmax(7rem, 1fr) auto;
+  width: min(96vw, 92rem);
+  max-width: 96vw;
+  padding: clamp(1rem, 2vw, 2rem);
+  gap: 1rem;
+}
+.opening-heading,
+.opening-actions,
+#openingSizes,
+#openingPresets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+.opening-heading > div,
+#openingHint {
+  flex: 1 1 15rem;
+  overflow-wrap: anywhere;
+}
+#openingHand h2,
+#openingHand p {
+  margin: 0;
+}
+#openingCount,
+#openingSizes {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+#openingWarning {
+  color: #ffba9d;
+}
+#openingCards {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  justify-content: center;
+  align-content: start;
+  gap: 0.65rem;
+  overflow: auto;
+  padding: 0.35rem;
+  min-height: 0;
+}
+#openingCards:empty::before {
+  content: 'No cards in hand';
+  color: var(--muted);
+  text-align: center;
+  padding-block: 2rem;
+}
+#openingCards button {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  width: 100%;
+  max-width: 16rem;
+  justify-self: center;
+  grid-template-columns: 100%;
+  height: auto;
+  padding: 0;
+  font-size: 0.85rem;
+  opacity: 1;
+}
+#openingCards img {
+  width: 100%;
+  aspect-ratio: 5/7;
+  border-radius: 5% / 3.6%;
+  box-shadow: 0 0.4rem 0.7rem #0006;
+}
+#openingCards span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#openingCards [aria-pressed='true'] img {
+  outline: 3px solid var(--gold);
+}
+#openingCards [aria-pressed='true']::after {
+  content: attr(data-order);
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  background: var(--brass);
+  color: #241905;
+  padding: 0.35rem 0.65rem;
+  border-radius: 50%;
+  font-weight: 800;
+}
+#openingSizes {
+  padding-top: 1rem;
+  border-top: 1px solid var(--edge);
+}
+#openingSizes .tool-row {
+  grid-template-columns: 4.5rem auto;
+}
+#openingHand :is(.action, input) {
+  min-height: 44px;
+}
+#openingPresets button {
+  min-width: 44px;
+}
+@media (max-width: 760px) {
+  #openingCards {
+    grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  }
+  #openingHand[open] {
+    gap: 0.6rem;
+  }
+  #openingHand .action {
+    padding-inline: 0.6rem;
+  }
+}
 .panel {
   padding: 2.2rem;
   width: 30rem;

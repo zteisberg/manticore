@@ -69,6 +69,7 @@ import { createMenuMusic } from './menu-music.js'
 import { showCost } from './mana.js'
 import { panel, button, node } from './brew.js'
 import { startPractice, rotatePractice, castCommander } from './practice.js'
+import { commanderMove, createOpeningHand } from './opening-hand.js'
 import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
@@ -184,6 +185,10 @@ function openFeedback() {
 }
 function setupDialogs() {
   for (const d of document.querySelectorAll('dialog')) {
+    if (d.getAttribute('closedby') === 'none') {
+      d.oncancel = (event) => event.preventDefault()
+      continue
+    }
     d.onclick = (e) => {
       if (
         e.target === d &&
@@ -613,6 +618,16 @@ function onPhaseClick(i) {
   if (game.phase !== i) runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
 }
 const canPlay = () => !inMenu && live && !!game.interactive && !!game.started && !game.spectating
+const opening = createOpeningHand({
+  el,
+  api: window.trice.game,
+  picture: (pic, card) => loadArt(pic, table.picture(card)),
+  uid: () => 'practice' + uid++,
+  refreshPractice: () => {
+    clearPreview()
+    render()
+  },
+})
 async function runGameCmd(promise, okToast = '') {
   try {
     const res = await promise
@@ -749,6 +764,7 @@ function resumeGame() {
 }
 function menu() {
   pause()
+  opening.sync(null)
   deck = null
   live = false
   activeSession = false
@@ -1053,6 +1069,7 @@ function render(instant = false) {
       : displayGame,
     instant,
   )
+  opening.sync(game, !!deck, privateHand)
 }
 function pause() {
   clearTimeout(autotimer)
@@ -1590,17 +1607,7 @@ function refreshZones() {
       'Place in command zone',
       () => {
         for (const c of reserve.filter((c) => !c.hidden))
-          runGameCmd(
-            window.trice.game.moveCard(game.gameId, {
-              startPlayerId: game.meId,
-              startZone: 'sb',
-              cardId: c.cardId,
-              targetPlayerId: game.meId,
-              targetZone: 'stack',
-              x: 0,
-              y: 0,
-            }),
-          )
+          runGameCmd(window.trice.game.moveCard(game.gameId, commanderMove(game, c.cardId)))
       },
       'Move your commander(s) from reserve onto the command zone',
     )
@@ -2239,6 +2246,7 @@ function updateSources() {
 }
 function follow(data, reset = false) {
   const last = game
+  opening.prune(data.games)
   if (live && data.errors > (status.errors || 0)) toast('Missed a game event · Rejoin to resync')
   status = data
   updateSources()
@@ -2328,7 +2336,6 @@ function practice() {
   updateSources()
   el('connect').close()
   sfx.play('shuffle')
-  toast('Drag cards from your hand or command zone to the table')
 }
 function launchPractice(decks, fromFile = false) {
   deck = structuredClone(decks)
@@ -2729,8 +2736,10 @@ async function start() {
     },
     live: () => live,
     art: (card, img) => {
-      if (el('library').open) {
-        for (const pic of el('collection').querySelectorAll('button:not(:disabled) img')) {
+      if (el('library').open || el('openingHand').open) {
+        for (const pic of document.querySelectorAll(
+          '#collection button:not(:disabled) img, #openingCards img[data-face]',
+        )) {
           const current = game.cards.find((c) => c.uid === pic.dataset.uid)
           if (current?.name === card.name && current.print === card.print) loadArt(pic, img)
         }

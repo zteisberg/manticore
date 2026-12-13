@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Commander setup and opening hands
+
+- New live games move the local player's lone sideboard card to the command zone and deal up to seven if the hand is empty. Reconnects and spectators skip setup. Live games and Practice seats review the full hand until **Starting Hand Ready**, with unlimited free redraws, London bottom selection and custom sizes.
+- Verified `df1da6a` merged with `72407db` on 0.5.1. All 96 tests, both builds and Electron `Table ready` passed. Checked 12 free redraws, delayed simulated server updates, rematches, Escape and backdrop clicks, and desktop through phone layouts. No public match or new package.
+
 ### 2026-12-12 — Phase and turn announcements
 
 - Added a gold-trimmed tabletop notice with phase icons and a crown for the active player's turn. Rapid changes replace the animation and chime immediately. Demo and Practice seat rotation use the same notices. Added original phase and turn chimes and retained the existing personal turn alert and audio preferences.
@@ -321,7 +326,7 @@ The [turn notice](src/turn-notice.js) and [match sounds](src/sfx.js) share turn 
 
 The [landscape iPad controls](README.md#landscape-ipad) use touch capability even when a trackpad is attached. F toggles fullscreen or fit mode when the browser cannot enter fullscreen. One finger pans empty space unless Select is on. Mouse and trackpad drags still box-select. A half-second hold opens the tabletop menu. Two fingers take over camera control until both lift.
 
-Commander is the only supported deck format. See [the deck guide](README.md#build-a-commander-deck). The [library](src/deck-library.js) uses profile-local IndexedDB. Cockatrice files and server submissions keep the main and side zones for playable cards and commanders. Card tags and Considering stay in local storage and text exports. Use Ctrl+F3 to move reserved commanders to the shared command zone in live play.
+Commander is the only supported deck format. See [the deck guide](README.md#build-a-commander-deck). The [library](src/deck-library.js) uses profile-local IndexedDB. Cockatrice files and server submissions keep the main and side zones for playable cards and commanders. Card tags and Considering stay in local storage and text exports. [Opening hands](src/opening-hand.js) handle single-commander placement and mulligans. Use Ctrl+F3 for multiple reserved cards in live play.
 
 Each agent works in its own checkout, installs its own dependencies and adds the handoff entry when merging. A successful push to `master` starts the Pages deployment.
 
@@ -377,7 +382,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 - Browsers can require interaction before music starts. The menu retries automatically on a click, tap or keypress. Physical mobile devices still need a check.
 - Very large displays still enlarge the 1254 px portrait. Display changes were emulated in Chromium. Check menu motion and portrait sharpness on physical mixed-DPI monitors.
 - Deck checks depend on available card metadata and cover common pairing and copy rules. Verify unusual cards and cold-cache imports. Browser cross-origin restrictions can prevent Archidekt fetches. Paste exported lists for Moxfield or if a URL fails. The library is local to the app profile.
-- Practice pods are local hot-seat sessions. Tax assumes a move from the command zone to the battlefield is a cast, with manual corrections. Live placement from reserve still needs a server playtest.
+- Practice pods are local hot-seat sessions. Tax assumes a move from the command zone to the battlefield is a cast, with manual corrections. Automatic commander placement and opening draws have been tested with simulated server events only.
 - **Live public server verification**: Rooster Ranges (`server.cockatrice.us:443` WSS) login, auto-join room, and game list verified live. Joining/creating a match and playing a full round live is next to exercise.
 - **WebSocket automated test**: `openWebSocket()` is now verified live against Rooster Ranges over WSS, though `test/client.test.cjs` still tests TCP only.
 - T3's worktree default is project-local. Agents in other environments follow the manual setup in [AGENTS.md](AGENTS.md). A busy or dirty primary checkout can lag behind `origin/master`.
@@ -389,7 +394,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-Prioritize Commander playtesting with real partner decks, long names and 2–8 seats. Exercise the live commander reserve with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
+Prioritize Commander playtesting with real partner decks, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 
 For the next independent task, fetch `origin/master` before editing and reuse the worktree assigned to that task.
 
