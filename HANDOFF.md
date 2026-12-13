@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Deck deletion in local library
+
+- Added `remove(record)` to `src/deck-library.js` (deleting the IndexedDB entry atomically, switching to the most recently updated remaining deck when deleting the active deck, or creating a fresh `Untitled Deck` if the last deck is removed) and added a `Delete` button with inline `Confirm delete` / `Cancel` confirmation on each tile in **My decks** (`src/brew.js`), along with a `Current` label on the active deck.
+- Verified `87dc63c` on `0.5.1` with all 66 tests (`test/commander.test.js` deletion coverage), desktop and web builds, and Electron `Table ready`. No new Windows package.
+
 ### 2026-12-12 — Commander deck builder and Practice pods
 
 - Added a Commander, main deck and Considering workflow, a local deck library with history, text import preview, search filters, tags, card views, packages, collection, primers, analysis and sample hands. Practice supports local seat rotation, 40 life, automatic command zone setup and per-commander tax. Live games use Commander labels even without a server format tag.

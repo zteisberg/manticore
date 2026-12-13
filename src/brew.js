@@ -96,6 +96,7 @@ export function createBrew({
     line('Stored on this device. Export text to keep a portable list with card tags and Considering.')
     const grid = node('div', '', 'brew-covers')
     body.append(grid)
+    let confirmId = null
     function display() {
       grid.replaceChildren()
       for (const r of records().sort((a, b) => Number(!!b.deck.favorite) - Number(!!a.deck.favorite))) {
@@ -116,7 +117,13 @@ export function createBrew({
         if (cover) open.prepend(thumb(cover))
         tile.append(
           open,
-          node('small', (d.folder || 'Unfiled') + ' · ' + new Date(r.updated).toLocaleDateString()),
+          node(
+            'small',
+            (d.folder || 'Unfiled') +
+              ' · ' +
+              new Date(r.updated).toLocaleDateString() +
+              (r === lib.active ? ' · Current' : ''),
+          ),
         )
         const folder = field(d.folder, 'Folder')
         const update = () => {
@@ -131,23 +138,62 @@ export function createBrew({
           update()
         }
         const bar = node('div', '', 'brew-flow')
-        bar.append(
-          folder,
-          button(
-            d.favorite ? '★' : '☆',
+        if (confirmId === r.id) {
+          const confirmBtn = button(
+            'Confirm delete',
             () => {
-              d.favorite = !d.favorite
-              update()
+              const replacement = lib.remove(r)
+              confirmId = null
+              if (replacement) load(replacement)
               display()
             },
-            'Toggle favorite',
-          ),
-        )
+            'Permanently delete ' + d.name,
+          )
+          confirmBtn.classList.add('danger')
+          bar.append(
+            confirmBtn,
+            button(
+              'Cancel',
+              () => {
+                confirmId = null
+                display()
+              },
+              'Keep ' + d.name,
+            ),
+          )
+        } else {
+          const delBtn = button(
+            'Delete',
+            () => {
+              confirmId = r.id
+              display()
+            },
+            'Delete ' + d.name,
+          )
+          delBtn.classList.add('danger')
+          bar.append(
+            folder,
+            button(
+              d.favorite ? '★' : '☆',
+              () => {
+                confirmId = null
+                d.favorite = !d.favorite
+                update()
+                display()
+              },
+              'Toggle favorite',
+            ),
+            delBtn,
+          )
+        }
         tile.append(bar)
         grid.append(tile)
       }
     }
-    filter.oninput = display
+    filter.oninput = () => {
+      confirmId = null
+      display()
+    }
     display()
   }
   function card(zone, c) {
