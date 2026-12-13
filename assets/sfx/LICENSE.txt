@@ -1,4 +1,6 @@
-Audio effects in this directory are curated, trimmed, and peak-normalized from
+phase.mp3 and turn.mp3 are original synthesized chimes for Manticore.
+
+The remaining effects are curated, trimmed, and peak-normalized from
 Kenney's CC0 1.0 Universal (Public Domain) audio packs:
 - Casino Audio (https://kenney.nl/assets/casino-audio)
 - RPG Audio (https://kenney.nl/assets/rpg-audio)

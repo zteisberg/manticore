@@ -36,7 +36,11 @@ function mockAudioPool() {
       preservesPitch: true,
       currentTime: 0,
       load() {},
+      pause() {
+        this.paused = true
+      },
       play() {
+        this.paused = false
         played.push({ src, volume: this.volume, playbackRate: this.playbackRate })
         return Promise.resolve()
       },
@@ -247,6 +251,18 @@ test('gating respects mute, categories, volume=0, and alwaysMyTurn override', ()
 
   sfx.setSettings({ alerts: true, volume: 0, alwaysMyTurn: true })
   assert.equal(sfx.play('myTurn'), false, 'zero volume silences everything including myTurn')
+})
+
+test('fast phase and turn cues replace one another without cutting off table foley', () => {
+  const pool = mockAudioPool()
+  const sfx = createSfx({ createAudio: pool.createAudio })
+  const playing = () => pool.created.filter((voice) => !voice.paused).map((voice) => voice.src)
+  sfx.play('shuffle')
+  sfx.play('phase')
+  sfx.play('turn')
+  assert.deepEqual(playing(), ['sfx/shuffle.mp3', 'sfx/turn.mp3'])
+  sfx.play('combat')
+  assert.deepEqual(playing(), ['sfx/shuffle.mp3', 'sfx/combat.mp3'])
 })
 
 test('local echo suppression deduplicates own server echoes while allowing opponent cues', () => {
