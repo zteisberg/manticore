@@ -208,7 +208,7 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
           renderDeckList()
         }
         col.className = 'curve-col'
-        col.title = `Mana value ${labels[i]}: ${n}`
+        col.title = `Mana value ${labels[i]}: ${n} · Click to filter`
         const count = document.createElement('span')
         count.className = 'curve-n'
         count.textContent = n ? String(n) : ''
@@ -398,7 +398,10 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
       true,
     )
     if (['Stacks', 'Grid'].includes(el('deView').value)) {
-      row.append(thumbnail(entry), button(entry.count + ' ' + entry.name, manage))
+      row.append(
+        thumbnail(entry),
+        button(entry.count + ' ' + entry.name, manage, 'Click to edit tags, copies, printing, or section'),
+      )
       return row
     }
 
@@ -484,14 +487,22 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     const id = identity(current, metaMap)
     if (!current.side.length)
       leaders.append(
-        button('Choose commander', () => {
-          el('deSideTab').click()
-          el('deFindPane').click()
-        }),
+        button(
+          'Choose commander',
+          () => {
+            el('deSideTab').click()
+            el('deFindPane').click()
+          },
+          'Switch to Commander tab and search for a commander',
+        ),
       )
     else {
       for (const c of current.side.slice(0, 2)) {
-        const b = button(c.name, () => brew.card('side', c))
+        const b = button(
+          c.name,
+          () => brew.card('side', c),
+          'Edit commander card, printing, tags, or cover art',
+        )
         b.prepend(thumbnail(c))
         leaders.append(b)
       }
@@ -503,16 +514,24 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     }
     const issues = checkDeck(current, metaMap)
     el('deCheck').textContent = 'Deck check · ' + (issues.length || '✓')
-    el('deCheck').title = issues.join('\n') || 'No issues found'
+    el('deCheck').title = issues.join('\n') || 'Commander legality check · No issues found'
     el('deUndo').disabled = !lib.active?.history.length
     el('deRedo').disabled = !lib.active?.redo.length
+    el('deUndo').title = el('deUndo').disabled ? 'Nothing to undo (Ctrl+Z)' : 'Undo last deck edit (Ctrl+Z)'
+    el('deRedo').title = el('deRedo').disabled ? 'Nothing to redo (Ctrl+Y)' : 'Redo deck edit (Ctrl+Y)'
     el('dePracticeBtn').disabled = !counts.main
+    el('dePracticeBtn').title = counts.main
+      ? 'Test this deck on the 3D practice table'
+      : 'Add cards to the main deck to practice'
     const game = getGame?.()
     const canSubmitServer = Boolean(
       game?.interactive && game?.gameId != null && !game?.started && !game?.spectating,
     )
     el('deSubmitServerBtn').hidden = !canSubmitServer
     el('deSubmitServerBtn').disabled = counts.main === 0
+    el('deSubmitServerBtn').title = counts.main
+      ? 'Submit this deck to your active pre-game server table'
+      : 'Add cards to the main deck first'
 
     const container = el('deList')
     clearRows(container)

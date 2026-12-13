@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Styled tooltip system and UI-wide button tooltip sweep
+
+- Added an Astrolabe-styled top-layer tooltip controller (`src/tooltips.js`, `src/style.css`) wired into `src/ui.js` that replaces slow native OS `title` popups with responsive hover and `:focus-visible` tooltips (warm sibling handoff, viewport clamping, disabled-button detection, modal `<dialog>` top-layer reparenting, live `title` mutation syncing, ancestor native-title suppression, and touch pointer suppression).
+- Swept buttons across the Main Menu, Tabletop HUD header/footer, Player HUD hand/library counts, Card Preview drawer, Practice bar, Deck Editor, Brew sub-dialogs, Server Lobby, Connect dialog, Card Inspector, Zone Browser, Library Viewer, and More Commands (`src/index.html`, `src/ui.js`, `src/deck.js`, `src/brew.js`, `src/lobby.js`, `src/menus.js`), ensuring all icon-only controls have descriptive tooltips and `aria-label`s, dynamic toggles update their tooltips with current state, and `brew.js`'s `button()` helper no longer duplicates labels as `title`.
+- Verified `5970546` merged with `796d994` on `0.5.1`. All 85 tests (`test/tooltips.test.js`), desktop and web builds, and Electron `Table ready` passed. No new Windows package.
+
 ### 2026-12-12 — Persistent browser login, auto-reconnect on reload, and password autofill
 
 - Enabled verifier-only remembered logins in the browser runtime (`src/web/client.js`, `src/web/bridge.js`): `WebStandaloneClient` now emits derived Cockatrice scrypt challenge-response verifiers (`$scrypt$...`) on successful login, `WebServerStore` persists only validated scrypt verifiers (never plaintext passwords) plus `autoReconnectProfileId`, clears stale verifiers on auth rejection, and clears auto-reconnect on explicit disconnect while keeping the saved verifier for one-click sign-in.

@@ -1188,6 +1188,45 @@ form > .action.primary,
 #toast.visible {
   opacity: 1;
 }
+.ui-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  z-index: 10000;
+  pointer-events: none;
+  max-width: min(22rem, calc(100vw - 16px));
+  padding: 0.42rem 0.68rem;
+  border: 1px solid #e8c7895c;
+  border-radius: 0.34rem;
+  background: linear-gradient(180deg, #0d2030f6, #071420f8);
+  color: var(--cream);
+  font:
+    500 0.78rem/1.38 DM,
+    sans-serif;
+  letter-spacing: 0.01em;
+  white-space: pre-line;
+  box-shadow:
+    0 10px 28px #010812cc,
+    0 0 0 1px #040d1680;
+  opacity: 0;
+  transform: translateY(3px);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+.ui-tooltip[data-placement='bottom'] {
+  transform: translateY(-3px);
+}
+.ui-tooltip.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-tooltip {
+    transition: none;
+    transform: none;
+  }
+}
 dialog {
   color: var(--cream);
   border: 1px solid var(--edge);

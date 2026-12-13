@@ -26,14 +26,55 @@
         <h1>Manticore</h1>
         <p id="menuSubtitle">Commander tabletop for Cockatrice</p>
         <div class="menu-actions">
-          <button type="button" class="action primary" id="menuResume" hidden>Return to game</button>
-          <button type="button" class="action primary" id="menuConnect">
+          <button
+            type="button"
+            class="action primary"
+            id="menuResume"
+            title="Return to your active table (Esc)"
+            hidden
+          >
+            Return to game
+          </button>
+          <button
+            type="button"
+            class="action primary"
+            id="menuConnect"
+            title="Sign in to a Cockatrice server for live matches"
+          >
             <span id="menuConnectLabel">Connect to server</span>
           </button>
-          <button type="button" class="action" id="menuDeckEditor">Deck editor</button>
-          <button type="button" class="action" id="menuPractice">Practice with a deck</button>
-          <button type="button" class="action" id="menuCompanion">Watch Cockatrice</button>
-          <button type="button" class="action" id="menuDemo">Demo match</button>
+          <button
+            type="button"
+            class="action"
+            id="menuDeckEditor"
+            title="Build, edit, import, and analyze Commander decks"
+          >
+            Deck editor
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="menuPractice"
+            title="Open a local .cod deck file for solo practice"
+          >
+            Practice with a deck
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="menuCompanion"
+            title="Mirror a local Cockatrice desktop client in read-only 3D"
+          >
+            Watch Cockatrice
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="menuDemo"
+            title="Watch an animated 2–8 player showcase match"
+          >
+            Demo match
+          </button>
           <button type="button" class="action danger" id="menuDisconnect" hidden>
             Disconnect from server
           </button>
@@ -41,10 +82,31 @@
         <div class="menu-ornament" aria-hidden="true"><i></i></div>
       </div>
       <div class="menu-foot">
-        <button type="button" class="link-btn" id="menuSettings">Settings</button>
-        <button type="button" class="link-btn" id="menuHelp">Controls</button>
-        <button type="button" class="link-btn" id="menuFeedback">Suggestions</button>
-        <button type="button" class="link-btn" id="menuFull">Fullscreen</button>
+        <button
+          type="button"
+          class="link-btn"
+          id="menuSettings"
+          title="Playmat grid, hand sorting, and audio preferences"
+        >
+          Settings
+        </button>
+        <button
+          type="button"
+          class="link-btn"
+          id="menuHelp"
+          title="Keyboard shortcuts, mouse gestures, and touch controls"
+        >
+          Controls
+        </button>
+        <button
+          type="button"
+          class="link-btn"
+          id="menuFeedback"
+          title="Open the shared feedback and suggestions document"
+        >
+          Suggestions
+        </button>
+        <button type="button" class="link-btn" id="menuFull" title="Toggle fullscreen (F)">Fullscreen</button>
         <span id="menuVersion"></span>
       </div>
     </main>
@@ -57,15 +119,37 @@
         </div>
         <div id="phaseButtons" class="phase-buttons" role="group" aria-label="Turn phases" hidden></div>
         <nav>
-          <button id="lobbyBtn" title="Server lobby" hidden><span id="lobbyBtnText">Lobby</span></button
-          ><button id="source" title="Table source" hidden><span id="sourceText">Connect</span></button
-          ><button id="feedbackBtn" title="Share feedback or suggestions"><span>Suggestions</span></button
-          ><button id="cardDrawerBtn" title="Toggle card preview drawer (I)" aria-pressed="false"></button
-          ><button id="zones" title="Browse zones (G)"></button
-          ><button id="sound" title="Toggle sound (M)"></button
-          ><button id="settingsBtn" title="Settings"></button><button id="help" title="Controls (?)"></button>
-          <button id="gameChatBtn" title="Table chat and game log (Shift+Enter)" hidden></button>
-          <button id="back" title="Main menu"><span>Menu</span></button>
+          <button id="lobbyBtn" title="Server lobby — rooms, tables, and chat" hidden>
+            <span id="lobbyBtnText">Lobby</span></button
+          ><button id="source" title="Connect to a server, watch Cockatrice, or load a deck" hidden>
+            <span id="sourceText">Connect</span></button
+          ><button
+            id="feedbackBtn"
+            title="Open the shared feedback and suggestions document"
+            aria-label="Suggestions"
+          >
+            <span>Suggestions</span></button
+          ><button
+            id="cardDrawerBtn"
+            title="Show card preview drawer (I)"
+            aria-label="Card preview drawer"
+            aria-pressed="false"
+          ></button
+          ><button id="zones" title="Browse player zones (G)" aria-label="Browse zones"></button
+          ><button id="sound" title="Toggle sound effects (M)" aria-label="Toggle sound"></button
+          ><button
+            id="settingsBtn"
+            title="Settings — playmat grid, hand sorting, and audio"
+            aria-label="Settings"
+          ></button
+          ><button id="help" title="Keyboard shortcuts and table controls (?)" aria-label="Controls"></button>
+          <button
+            id="gameChatBtn"
+            title="Table chat and game log (Shift+Enter)"
+            aria-label="Table chat"
+            hidden
+          ></button>
+          <button id="back" title="Open main menu without leaving the table"><span>Menu</span></button>
         </nav>
       </header>
       <div id="players"></div>
@@ -74,11 +158,27 @@
         <div class="drawer-head">
           <small>Card preview</small>
           <div class="drawer-modes" id="drawerModes" role="group" aria-label="Display mode">
-            <button type="button" data-mode="both" aria-pressed="true">Both</button>
-            <button type="button" data-mode="art" aria-pressed="false">Art</button>
-            <button type="button" data-mode="text" aria-pressed="false">Text</button>
+            <button
+              type="button"
+              data-mode="both"
+              aria-pressed="true"
+              title="Show card art and Oracle rules text"
+            >
+              Both
+            </button>
+            <button type="button" data-mode="art" aria-pressed="false" title="Show card artwork only">
+              Art
+            </button>
+            <button type="button" data-mode="text" aria-pressed="false" title="Show Oracle rules text only">
+              Text
+            </button>
           </div>
-          <button type="button" id="closeCardDrawer" title="Hide preview (I)"></button>
+          <button
+            type="button"
+            id="closeCardDrawer"
+            title="Hide card preview (I)"
+            aria-label="Hide card preview"
+          ></button>
         </div>
         <div id="drawerEmpty" class="drawer-empty">
           Hover any visible card to preview its art and Oracle text.
@@ -104,10 +204,20 @@
           <span>Sort</span>
         </button>
         <div class="hand-sort-by" id="handSortBy" role="group" aria-label="Sort hand by">
-          <button type="button" data-sort="type" aria-pressed="true" title="Sort hand by card type">
+          <button
+            type="button"
+            data-sort="type"
+            aria-pressed="true"
+            title="Order by card type, then mana value"
+          >
             Type
           </button>
-          <button type="button" data-sort="color" aria-pressed="false" title="Sort hand by color">
+          <button
+            type="button"
+            data-sort="color"
+            aria-pressed="false"
+            title="Order by WUBRG color (non-lands before lands)"
+          >
             Color
           </button>
         </div>
@@ -135,16 +245,22 @@
             <option value="8">8 players</option>
           </select>
           <div class="rail">
-            <button id="prev" title="Previous moment (Left)"></button
-            ><button id="play" title="Play or pause (Space)"></button
-            ><button id="next" title="Next moment (Right)"></button><span id="steps"></span
-            ><button id="reset" title="Restart demo (R)"></button>
+            <button id="prev" title="Previous demo step (Left)" aria-label="Previous step"></button
+            ><button id="play" title="Play demo (Space)" aria-label="Play or pause demo"></button
+            ><button id="next" title="Next demo step (Right)" aria-label="Next step"></button
+            ><span id="steps"></span
+            ><button id="reset" title="Restart demo (R)" aria-label="Restart demo"></button>
           </div>
         </div>
         <div id="liveInfo" class="rail" hidden>
-          <span id="status"></span><button id="privacy" title="Hide or show your hand (P)"></button
+          <span id="status"></span
+          ><button
+            id="privacy"
+            title="Hide your hand for screen sharing (P)"
+            aria-label="Hide or show hand"
+          ></button
           ><button id="loadGameDeck" title="Submit a .cod deck to this match" hidden>Load deck</button
-          ><button id="readyBtn" title="Mark ready to start" hidden>Ready</button
+          ><button id="readyBtn" title="Mark ready to start the match" hidden>Ready</button
           ><button
             id="forceStartBtn"
             title="Start game immediately with currently ready players (unready players will be kicked)"
@@ -157,24 +273,30 @@
           <button id="tokenBtn" title="Create token (Ctrl+T)" hidden>Token <kbd>Ctrl T</kbd></button>
           <button id="rollBtn" title="Roll dice (Ctrl+I)" hidden>Roll dice <kbd>Ctrl I</kbd></button>
           <button id="moreActionsBtn" title="Mulligan, draw multiple, undo draw, concede" hidden>More</button
-          ><button id="leaveGameBtn" title="Leave this server game" hidden>Leave</button
-          ><button id="practiceEdit" hidden>Edit deck</button
-          ><button id="practiceSeat" hidden>Switch seat</button
-          ><button id="practiceCounters" hidden>Life &amp; tax</button
-          ><button id="redeal" title="Reshuffle practice deck" hidden>Redeal</button>
+          ><button id="leaveGameBtn" title="Leave this server game and return to the menu" hidden>
+            Leave</button
+          ><button id="practiceEdit" title="Open the active practice deck in the deck editor" hidden>
+            Edit deck</button
+          ><button id="practiceSeat" title="Switch control to the next seat in the practice pod" hidden>
+            Switch seat</button
+          ><button id="practiceCounters" title="Adjust life totals and commander tax for all seats" hidden>
+            Life &amp; tax</button
+          ><button id="redeal" title="Shuffle practice decks and deal fresh opening hands" hidden>
+            Redeal
+          </button>
         </div>
         <div class="rail view">
           <button
             id="touchSelect"
             type="button"
             aria-pressed="false"
-            title="Drag on empty space to select cards"
+            title="Switch empty-space drag from pan to box-select"
           >
             Select
           </button>
-          <button id="camera" title="Cycle camera (C)"><span>Table</span></button
-          ><button id="home" title="Reset view (Home)"></button
-          ><button id="full" title="Fullscreen (F)"></button>
+          <button id="camera" title="Camera: Table · Click to cycle angles (C)"><span>Table</span></button
+          ><button id="home" title="Reset camera view and seat focus (Home)" aria-label="Reset view"></button
+          ><button id="full" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen"></button>
         </div>
         <div class="phase-turn-actions" id="phaseActions" hidden>
           <button id="nextTurnBtn" title="Pass turn (Ctrl+Enter)">Pass turn <kbd>Ctrl ↵</kbd></button>
@@ -221,23 +343,75 @@
           /></label>
         </div>
         <div class="de-actions">
-          <button type="button" class="action" id="deLibrary">My decks</button
-          ><button type="button" class="action" id="deNewBtn">New</button>
-          <button type="button" class="action" id="deOpenBtn">Open .cod</button>
-          <button type="button" class="action" id="deImportTextBtn" title="Import or export a text decklist">
+          <button
+            type="button"
+            class="action"
+            id="deLibrary"
+            title="Switch saved decks, organize folders, or duplicate"
+          >
+            My decks</button
+          ><button
+            type="button"
+            class="action"
+            id="deNewBtn"
+            title="Create a blank deck in your local library"
+          >
+            New
+          </button>
+          <button type="button" class="action" id="deOpenBtn" title="Open a .cod or text deck file from disk">
+            Open .cod
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="deImportTextBtn"
+            title="Bulk edit, copy, or import from text, .cod, or deck URL"
+          >
             Import / Edit
           </button>
-          <button type="button" class="action primary" id="deSaveBtn">Save .cod</button>
-          <button type="button" class="action" id="dePracticeBtn" disabled>Practice</button>
-          <button type="button" class="action primary" id="deSubmitServerBtn" hidden>Use in game</button>
+          <button
+            type="button"
+            class="action primary"
+            id="deSaveBtn"
+            title="Export playable cards as a Cockatrice .cod file"
+          >
+            Save .cod
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="dePracticeBtn"
+            title="Add cards to the main deck to practice"
+            disabled
+          >
+            Practice
+          </button>
+          <button
+            type="button"
+            class="action primary"
+            id="deSubmitServerBtn"
+            title="Submit this deck to your active pre-game server table"
+            hidden
+          >
+            Use in game
+          </button>
         </div>
       </div>
       <div id="deTools" class="brew-bar">
-        <button id="deUndo" title="Undo (Ctrl+Z)">Undo</button
-        ><button id="deRedo" title="Redo (Ctrl+Y)">Redo</button> <button id="deCheck">Deck check</button
-        ><button id="deStats">Analysis</button><button id="deHands">Sample hands</button>
-        <button id="deOrganize">Packages &amp; collection</button><button id="dePrimer">Primer</button>
-        <button id="deHistory">History &amp; compare</button><button id="dePod">Practice pod</button>
+        <button id="deUndo" title="Undo last deck edit (Ctrl+Z)">Undo</button
+        ><button id="deRedo" title="Redo deck edit (Ctrl+Y)">Redo</button>
+        <button id="deCheck">Deck check</button
+        ><button id="deStats" title="Card types, mana sources, draw odds, and opening hand simulator">
+          Analysis</button
+        ><button id="deHands" title="Deal and mulligan sample opening hands">Sample hands</button>
+        <button id="deOrganize" title="Manage reusable card packages and track owned cards">
+          Packages &amp; collection</button
+        ><button id="dePrimer" title="Write deck notes and game plan with [[Card Name]] links">Primer</button>
+        <button id="deHistory" title="Compare deck snapshots and restore earlier edits">
+          History &amp; compare</button
+        ><button id="dePod" title="Choose up to 8 decks to goldfish together by rotating seats">
+          Practice pod
+        </button>
       </div>
       <div id="dePanes" role="group" aria-label="Deck editor panels">
         <button id="deCardsPane" aria-pressed="true">Deck</button>
@@ -270,21 +444,43 @@
           </details>
           <div class="de-search-head">
             <small id="deResultsTitle">Card search</small>
-            <button id="deGridBtn" title="Card gallery" aria-pressed="true"></button>
-            <button id="deListBtn" title="List view" aria-pressed="false"></button>
+            <button
+              id="deGridBtn"
+              title="Show search results as card art gallery"
+              aria-label="Card gallery"
+              aria-pressed="true"
+            ></button>
+            <button
+              id="deListBtn"
+              title="Show search results as a compact list"
+              aria-label="List view"
+              aria-pressed="false"
+            ></button>
           </div>
           <div id="deSearchResults" class="de-scroll"></div>
         </section>
         <section class="de-col de-list-col">
           <div class="de-tabs" role="group" aria-label="Deck zone">
-            <button id="deSideTab" aria-pressed="false">Commander <span id="deSideCount">0</span></button>
+            <button
+              id="deSideTab"
+              aria-pressed="false"
+              title="Commander zone (exported as Cockatrice sideboard)"
+            >
+              Commander <span id="deSideCount">0</span>
+            </button>
             <button id="deMainTab" aria-pressed="true">Main deck <span id="deMainCount">0</span></button>
-            <button id="deMaybeTab" aria-pressed="false">Considering <span id="deMaybeCount">0</span></button>
+            <button
+              id="deMaybeTab"
+              aria-pressed="false"
+              title="Cards under consideration (excluded from .cod export and 100-card total)"
+            >
+              Considering <span id="deMaybeCount">0</span>
+            </button>
             <span id="deCounts"></span>
           </div>
           <div id="deLeaders" class="brew-flow"></div>
           <div class="de-list-bar brew-flow">
-            <select id="deView" aria-label="Deck layout">
+            <select id="deView" aria-label="Deck layout" title="Deck list layout">
               <option>List</option>
               <option>Compact</option>
               <option>Grid</option>
@@ -308,7 +504,16 @@
               <option>Rarity</option>
               <option>Quantity</option>
             </select>
-            <input id="deSize" type="range" aria-label="Card size" min="90" max="230" value="136" hidden />
+            <input
+              id="deSize"
+              type="range"
+              aria-label="Card size"
+              title="Adjust card thumbnail size"
+              min="90"
+              max="230"
+              value="136"
+              hidden
+            />
             <input
               id="deFind"
               type="search"
@@ -335,7 +540,15 @@
             </div>
             <div class="de-print-bar">
               <span id="dePreviewPrint" class="de-print-label">Default printing</span>
-              <button type="button" class="de-swap" id="deChangePrintBtn" hidden>Change printing</button>
+              <button
+                type="button"
+                class="de-swap"
+                id="deChangePrintBtn"
+                title="Choose an alternate set printing or artwork"
+                hidden
+              >
+                Change printing
+              </button>
             </div>
             <p id="dePreviewText" class="drawer-oracle"></p>
           </div>
@@ -348,7 +561,7 @@
     </dialog>
 
     <dialog class="panel brew-panel" id="brewDialog">
-      <button class="close" title="Close"></button><small>Commander</small>
+      <button class="close" title="Close (Esc)"></button><small>Commander</small>
       <h2 id="brewTitle"></h2>
       <div id="brewBody"></div>
     </dialog>
@@ -385,10 +598,39 @@
           ></textarea>
         </label>
         <div class="row-actions">
-          <button type="submit" class="action primary">Preview</button>
-          <button type="button" class="action" id="deReplace" hidden>Apply edits</button>
-          <button type="button" class="action" id="deAsNew" hidden>Import as new</button>
-          <button type="button" class="action" id="deCopyTextBtn">Copy text</button>
+          <button
+            type="submit"
+            class="action primary"
+            title="Validate card names and check commander before importing"
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="deReplace"
+            title="Replace the current deck while preserving notes, tags, and cover"
+            hidden
+          >
+            Apply edits
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="deAsNew"
+            title="Save the imported list as a new deck in your local library"
+            hidden
+          >
+            Import as new
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="deCopyTextBtn"
+            title="Copy the decklist text to your clipboard"
+          >
+            Copy text
+          </button>
         </div>
       </form>
     </dialog>
@@ -465,7 +707,14 @@
                 aria-label="Master volume"
               />
               <span id="optSoundVolumeVal" class="range-val">72%</span>
-              <button type="button" id="optSoundTest" class="mini-btn" title="Preview sound">Test</button>
+              <button
+                type="button"
+                id="optSoundTest"
+                class="mini-btn"
+                title="Play a sample tabletop sound at the current volume"
+              >
+                Test
+              </button>
             </div>
           </div>
           <label class="setting-row">
@@ -561,8 +810,24 @@
       <button class="close" title="Close (Esc)"></button><small>Table source</small>
       <h2>Connect</h2>
       <div class="segmented" role="tablist" aria-label="Connection mode">
-        <button type="button" id="tabStandalone" role="tab" aria-selected="true">Server client</button>
-        <button type="button" id="tabCompanion" role="tab" aria-selected="false">Watch Cockatrice</button>
+        <button
+          type="button"
+          id="tabStandalone"
+          role="tab"
+          aria-selected="true"
+          title="Connect directly to a Cockatrice server for two-way play"
+        >
+          Server client
+        </button>
+        <button
+          type="button"
+          id="tabCompanion"
+          role="tab"
+          aria-selected="false"
+          title="Launch and mirror desktop Cockatrice in read-only 3D"
+        >
+          Watch Cockatrice
+        </button>
       </div>
 
       <section id="paneStandalone">
@@ -726,7 +991,14 @@
           <div class="auth-links">
             <button type="button" class="link-btn" id="modeLogin" hidden>Back to sign in</button>
             <button type="button" class="link-btn" id="modeRegister">Register new account</button>
-            <button type="button" class="link-btn" id="modeActivate">Have an activation token?</button>
+            <button
+              type="button"
+              class="link-btn"
+              id="modeActivate"
+              title="Verify a new account using the email activation token"
+            >
+              Have an activation token?
+            </button>
           </div>
         </form>
       </section>
@@ -756,8 +1028,10 @@
       <div class="extras">
         <small>Offline table</small>
         <p>Load a .cod deck for solo practice or return to the demo match.</p>
-        <button class="action" id="importDeck">Open deck</button>
-        <button class="action" id="demoMode">Demo match</button>
+        <button class="action" id="importDeck" title="Load a local .cod deck for solo practice">
+          Open deck
+        </button>
+        <button class="action" id="demoMode" title="Switch to the animated demo match">Demo match</button>
       </div>
     </dialog>
 
@@ -771,7 +1045,14 @@
         <div class="lobby-head-actions">
           <span class="pill" id="lobbyUserPill"></span>
           <span class="pill muted" id="lobbyPingPill" hidden></span>
-          <button type="button" class="action" id="lobbyRefresh">Refresh</button>
+          <button
+            type="button"
+            class="action"
+            id="lobbyRefresh"
+            title="Reload rooms and active games from the server"
+          >
+            Refresh
+          </button>
           <button type="button" class="action danger" id="lobbyDisconnect">Disconnect</button>
         </div>
       </div>
@@ -799,7 +1080,14 @@
             <label class="check compact">
               <input type="checkbox" id="openGamesOnly" /> Open seats only
             </label>
-            <button type="button" class="action primary small-btn" id="openCreateGame">Create game</button>
+            <button
+              type="button"
+              class="action primary small-btn"
+              id="openCreateGame"
+              title="Host a new table in this room"
+            >
+              Create game
+            </button>
           </div>
 
           <div id="gameList" class="game-list"></div>
@@ -955,7 +1243,9 @@
         <label class="check compact">
           <input type="checkbox" id="deckViewShuffleOnClose" /> Shuffle on close
         </label>
-        <button type="button" class="action" id="deckViewShuffle">Shuffle now</button>
+        <button type="button" class="action" id="deckViewShuffle" title="Shuffle your library now (Ctrl+S)">
+          Shuffle now
+        </button>
       </div>
       <div id="deckViewCards" class="card-grid"></div>
     </dialog>
@@ -1052,14 +1342,42 @@
       <div class="tool-grid">
         <div class="tool-row">
           <input id="actDrawNum" type="number" min="1" max="99" value="3" aria-label="Cards to draw" />
-          <button type="button" class="action" id="actDrawBtn">Draw cards</button>
+          <button
+            type="button"
+            class="action"
+            id="actDrawBtn"
+            title="Draw the specified number of cards (Ctrl+E)"
+          >
+            Draw cards
+          </button>
         </div>
         <div class="tool-row">
           <input id="actMullNum" type="number" min="0" max="99" value="7" aria-label="Mulligan size" />
-          <button type="button" class="action" id="actMullBtn">Mulligan</button>
+          <button
+            type="button"
+            class="action"
+            id="actMullBtn"
+            title="Shuffle your hand back and draw the specified number of cards (Ctrl+M)"
+          >
+            Mulligan
+          </button>
         </div>
-        <button type="button" class="action" id="actUndoDraw">Undo last draw</button>
-        <button type="button" class="action danger" id="actConcede">Concede game</button>
+        <button
+          type="button"
+          class="action"
+          id="actUndoDraw"
+          title="Put the last drawn card back on top of your library (Ctrl+Shift+D)"
+        >
+          Undo last draw
+        </button>
+        <button
+          type="button"
+          class="action danger"
+          id="actConcede"
+          title="Concede the match (you can still spectate or unconcede)"
+        >
+          Concede game
+        </button>
       </div>
     </dialog>
 
