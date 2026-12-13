@@ -151,7 +151,7 @@ header {
   letter-spacing: 0.105em;
   text-transform: uppercase;
 }
-.brand svg {
+.brand img {
   width: 2.1rem;
   height: 2.1rem;
   filter: drop-shadow(0 0 6px #e2974240);
@@ -1850,7 +1850,7 @@ button.action {
 .menu-ornament:after {
   transform: rotate(180deg);
 }
-.menu-crest svg {
+.menu-crest img {
   width: 3.4em;
   height: 3.4em;
   filter: drop-shadow(0 0 0.7em #f8cc724f);
@@ -2170,8 +2170,7 @@ button.action {
   background: linear-gradient(110deg, #11232e, #07121b);
   border-bottom: 1px solid var(--edge);
 }
-.de-header > svg {
-  color: var(--gold);
+.de-header > img {
   flex: none;
   width: 2.7rem;
 }
@@ -2774,7 +2773,7 @@ details[open] > .de-group-head:before {
 }
 @media (max-width: 1010px) {
   .de-actions svg,
-  .de-header > svg,
+  .de-header > img,
   .de-title-row svg {
     display: none;
   }

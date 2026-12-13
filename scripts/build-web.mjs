@@ -2,7 +2,6 @@ import { build } from 'esbuild'
 import { icon } from './windows.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const WEB_CSP = [
   "default-src 'self'",
@@ -18,6 +17,7 @@ export async function buildWeb(outDir = 'dist-web') {
   fs.mkdirSync(outDir, { recursive: true })
   fs.writeFileSync(path.join(outDir, '.nojekyll'), '')
   fs.writeFileSync(path.join(outDir, 'icon.png'), icon(256))
+  fs.copyFileSync('assets/icon.svg', path.join(outDir, 'icon.svg'))
 
   await build({
     entryPoints: ['src/web/entry.js'],
@@ -66,8 +66,7 @@ export async function buildWeb(outDir = 'dist-web') {
   return path.resolve(outDir)
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
+if (import.meta.main) {
   const dir = await buildWeb('dist-web')
   console.log('Built web bundle in ' + dir)
 }

@@ -119,7 +119,6 @@ for (const [id, shape] of Object.entries({
 }
 for (const id of Object.keys(menuIcons)) el(id).append(createElement(ChevronRight))
 el('menuVersion').textContent = 'v' + version
-document.querySelector('.de-header').prepend(document.querySelector('.menu-crest svg').cloneNode(true))
 document.querySelector('.de-title-row').append(createElement(Pencil))
 
 // Scatter lights at the edges and along the forest silhouette. CSS handles all motion after setup.
