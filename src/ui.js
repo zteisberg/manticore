@@ -676,6 +676,9 @@ function toast(message) {
 function updateMenu() {
   const s = lobby?.state()
   const connected = !!s?.connected
+  const busy = ['connecting', 'identifying', 'authenticating', 'registering', 'activating'].includes(
+    s?.status,
+  )
   el('mainMenu').hidden = !inMenu
   syncMenuMusic()
   el('mainMenu').classList.toggle('dismissible', activeSession)
@@ -683,11 +686,17 @@ function updateMenu() {
   el('menuResume').hidden = !activeSession
   el('menuConnect').classList.toggle('primary', !activeSession)
   el('menuCompanion').hidden = Boolean(window.trice?.isWeb)
-  el('menuConnectLabel').textContent = connected ? 'Open server lobby' : 'Connect to server'
-  el('menuDisconnect').hidden = !connected
+  el('menuConnectLabel').textContent = connected
+    ? 'Open server lobby'
+    : busy
+      ? 'Connecting to server…'
+      : 'Connect to server'
+  el('menuDisconnect').hidden = !connected && !busy
   el('menuSubtitle').textContent = connected
     ? `Connected to ${s.server?.name || s.server?.host} as ${s.user?.name || 'Player'}`
-    : 'Commander tabletop for Cockatrice'
+    : busy
+      ? `Signing in to ${s.server?.name || s.server?.host || 'server'}…`
+      : 'Commander tabletop for Cockatrice'
 }
 function openMenu() {
   pause()

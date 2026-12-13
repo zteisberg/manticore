@@ -435,3 +435,297 @@ test('createLobby falls back to in-memory defaults when localStorage throws', as
     dom.restore()
   }
 })
+
+test('createLobby preserves autofilled/typed credentials, integrates PasswordCredential, and clears only on target switch', async () => {
+  const dom = installFakeDom()
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+  const storedCreds = []
+  let preventedSilent = 0
+  let silentCred = null
+  const connectCalls = []
+  let nextConnectResult = null
+
+  const disconnectedState = {
+    status: 'disconnected',
+    connected: false,
+    server: null,
+    user: null,
+    latencyMs: null,
+    activeRoomId: null,
+    rooms: [],
+    joinedGames: [],
+    error: '',
+    needsActivation: null,
+  }
+  const connectedState = {
+    ...disconnectedState,
+    status: 'connected',
+    connected: true,
+    server: { name: 'Rooster Ranges', host: 'server.cockatrice.us', port: 443, transport: 'wss' },
+    user: { name: 'Alice' },
+  }
+  let currentProfiles = {
+    presets: [
+      {
+        id: 'rooster-ranges',
+        name: 'Rooster Ranges',
+        location: 'USA (WSS)',
+        host: 'server.cockatrice.us',
+        port: 443,
+      },
+      { id: 'tetrarch', name: 'Tetrarch', location: 'USA (WSS)', host: 'mtg.tetrarch.co', port: 443 },
+    ],
+    saved: [
+      {
+        id: 'srv-1',
+        name: 'Rooster Ranges',
+        host: 'server.cockatrice.us',
+        port: 443,
+        transport: 'auto',
+        username: 'Alice',
+        rememberSecret: true,
+        hasSecret: false,
+        saved: true,
+      },
+    ],
+    lastProfileId: 'srv-1',
+    autoReconnectProfileId: '',
+    canSaveSecrets: true,
+  }
+
+  class FakePasswordCredential {
+    constructor(data) {
+      this.type = 'password'
+      Object.assign(this, data)
+    }
+  }
+
+  try {
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: {
+        credentials: {
+          async store(cred) {
+            storedCreds.push(cred)
+          },
+          async get() {
+            return silentCred
+          },
+          async preventSilentAccess() {
+            preventedSilent++
+          },
+        },
+      },
+    })
+    globalThis.window = {
+      PasswordCredential: FakePasswordCredential,
+      trice: {
+        isWeb: true,
+        server: {
+          onState: () => {},
+          profiles: async () => currentProfiles,
+          state: async () => disconnectedState,
+          connect: async (params) => {
+            connectCalls.push(params)
+            return nextConnectResult
+          },
+          disconnect: async () => ({ ok: true, state: disconnectedState, profiles: currentProfiles }),
+        },
+      },
+    }
+
+    // Simulate browser autofilling credentials BEFORE lobby.init() finishes
+    dom.el('serverUser').value = 'Alice'
+    dom.el('serverPass').value = 'autofilled-pass'
+    dom.el('saveProfile').checked = true
+
+    const lobby = createLobby({
+      el: dom.el,
+      toast: () => {},
+      onEnterGame: () => {},
+      onLeaveLive: () => {},
+      onStateChange: () => {},
+      storage: mockStorage(),
+    })
+    await lobby.init()
+
+    // init() and openConnect() must NOT wipe browser-autofilled password
+    assert.equal(dom.el('serverHost').value, 'server.cockatrice.us')
+    assert.equal(dom.el('serverUser').value, 'Alice')
+    assert.equal(dom.el('serverPass').value, 'autofilled-pass')
+
+    await lobby.openConnect('standalone')
+    assert.equal(dom.el('serverPass').value, 'autofilled-pass')
+
+    // Failed login must NOT clear the password field
+    nextConnectResult = {
+      ok: false,
+      error: 'Temporary timeout',
+      state: disconnectedState,
+      profiles: currentProfiles,
+    }
+    await dom.el('authForm').onsubmit({ preventDefault() {} })
+    assert.equal(dom.el('serverPass').value, 'autofilled-pass')
+    assert.equal(dom.el('serverError').textContent, 'Temporary timeout')
+
+    // Closing & reopening Connect must still preserve typed/autofilled password
+    dom.el('connect').close()
+    await lobby.openConnect('standalone')
+    assert.equal(dom.el('serverPass').value, 'autofilled-pass')
+
+    // Successful login must keep password intact during submit and call navigator.credentials.store
+    currentProfiles = {
+      ...currentProfiles,
+      saved: [{ ...currentProfiles.saved[0], hasSecret: true }],
+      autoReconnectProfileId: 'srv-1',
+    }
+    nextConnectResult = { ok: true, state: connectedState, profiles: currentProfiles }
+    await dom.el('authForm').onsubmit({ preventDefault() {} })
+    assert.equal(dom.el('serverPass').value, 'autofilled-pass')
+    assert.equal(storedCreds.length, 1)
+    assert.equal(storedCreds[0].id, 'Alice')
+    assert.equal(storedCreds[0].password, 'autofilled-pass')
+    assert.equal(dom.el('connect').open, false)
+    assert.equal(dom.el('lobby').open, true)
+
+    // Explicit disconnect calls preventSilentAccess
+    await lobby.disconnect()
+    assert.equal(preventedSilent, 1)
+
+    // Switching to a different server clears password so credentials don't bleed across servers
+    dom.el('serverPreset').value = 'tetrarch'
+    dom.el('serverPreset').onchange()
+    assert.equal(dom.el('serverHost').value, 'mtg.tetrarch.co')
+    assert.equal(dom.el('serverPass').value, '')
+
+    // Silent Credential Management retrieval fills empty password on openConnect when no saved verifier
+    silentCred = { type: 'password', id: 'Alice', password: 'silent-cred-password' }
+    await lobby.openConnect('standalone')
+    await new Promise((r) => setTimeout(r, 0))
+    assert.equal(dom.el('serverPass').value, 'silent-cred-password')
+
+    // Register mode updates autocomplete to new-password; login mode restores current-password
+    dom.el('modeRegister').onclick()
+    assert.equal(dom.el('serverPass').getAttribute('autocomplete'), 'new-password')
+    dom.el('modeLogin').onclick()
+    assert.equal(dom.el('serverPass').getAttribute('autocomplete'), 'current-password')
+
+    // Editing username away from saved profile does not reuse the old profileId
+    dom.el('serverPreset').value = 'srv-1'
+    dom.el('serverPreset').onchange()
+    dom.el('serverUser').value = 'Bob'
+    dom.el('serverUser').oninput()
+    assert.equal(dom.el('serverPass').placeholder, 'Blank for guest')
+    nextConnectResult = {
+      ok: false,
+      error: 'Need password',
+      state: disconnectedState,
+      profiles: currentProfiles,
+    }
+    await dom.el('authForm').onsubmit({ preventDefault() {} })
+    assert.equal(connectCalls.at(-1).profileId, null)
+  } finally {
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc)
+    else delete globalThis.navigator
+    dom.restore()
+  }
+})
+
+test('createLobby auto-reconnects remembered login on reload without blocking init or showing offline errors', async () => {
+  const dom = installFakeDom()
+  const toasts = []
+  const connectCalls = []
+  let resolveConnect
+
+  const disconnectedState = {
+    status: 'disconnected',
+    connected: false,
+    server: null,
+    user: null,
+    latencyMs: null,
+    activeRoomId: null,
+    rooms: [],
+    joinedGames: [],
+    error: '',
+    needsActivation: null,
+  }
+  const connectedState = {
+    ...disconnectedState,
+    status: 'connected',
+    connected: true,
+    server: { name: 'Rooster Ranges', host: 'server.cockatrice.us', port: 443, transport: 'wss' },
+    user: { name: 'Alice' },
+  }
+  const profiles = {
+    presets: [
+      {
+        id: 'rooster-ranges',
+        name: 'Rooster Ranges',
+        location: 'USA',
+        host: 'server.cockatrice.us',
+        port: 443,
+      },
+    ],
+    saved: [
+      {
+        id: 'srv-1',
+        name: 'Rooster Ranges',
+        host: 'server.cockatrice.us',
+        port: 443,
+        transport: 'auto',
+        username: 'Alice',
+        rememberSecret: true,
+        hasSecret: true,
+        saved: true,
+      },
+    ],
+    lastProfileId: 'srv-1',
+    autoReconnectProfileId: 'srv-1',
+    canSaveSecrets: true,
+  }
+
+  try {
+    globalThis.window = {
+      trice: {
+        isWeb: true,
+        server: {
+          onState: () => {},
+          profiles: async () => profiles,
+          state: async () => disconnectedState,
+          connect: (params) => {
+            connectCalls.push(params)
+            return new Promise((resolve) => {
+              resolveConnect = resolve
+            })
+          },
+          disconnect: async () => ({ ok: true, state: disconnectedState, profiles }),
+        },
+      },
+    }
+
+    const lobby = createLobby({
+      el: dom.el,
+      toast: (msg) => toasts.push(msg),
+      onEnterGame: () => {},
+      onLeaveLive: () => {},
+      onStateChange: () => {},
+      storage: mockStorage(),
+    })
+
+    // init() finishes immediately without blocking on the background reconnect
+    await lobby.init()
+    assert.equal(connectCalls.length, 1)
+    assert.equal(connectCalls[0].profileId, 'srv-1')
+    assert.equal(connectCalls[0].password, '')
+    assert.equal(connectCalls[0].autoReconnect, true)
+    assert.equal(dom.el('lobby').open, false)
+
+    resolveConnect({ ok: true, state: connectedState, profiles })
+    await new Promise((r) => setTimeout(r, 0))
+    assert.equal(lobby.state().connected, true)
+    assert.equal(dom.el('lobby').open, false)
+    assert.deepEqual(toasts, ['Reconnected to Rooster Ranges'])
+  } finally {
+    dom.restore()
+  }
+})

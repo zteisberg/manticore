@@ -530,7 +530,7 @@ test('web fullscreen handles WebKit, denied requests and an unavailable API', as
   assert.equal(await bridge.fullscreen(), 'window')
 })
 
-test('createWebBridge marks isWeb=true, disables secret storage, and persists profiles without passwords', async () => {
+test('createWebBridge marks isWeb=true, enables verifier-only secret storage, and never persists plaintext passwords', async () => {
   const mem = new Map()
   const storage = {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
@@ -540,7 +540,7 @@ test('createWebBridge marks isWeb=true, disables secret storage, and persists pr
   assert.equal(bridge.isWeb, true)
 
   const initial = await bridge.server.profiles()
-  assert.equal(initial.canSaveSecrets, false)
+  assert.equal(initial.canSaveSecrets, true)
   assert.equal(
     initial.presets.every((p) => p.port !== 4747),
     true,
@@ -559,11 +559,189 @@ test('createWebBridge marks isWeb=true, disables secret storage, and persists pr
   const rawStored = [...mem.values()].join('')
   assert.equal(rawStored.includes('should-never-be-stored'), false)
   assert.equal(saved.profiles.saved[0].username, 'Planeswalker')
+  assert.equal(saved.profiles.saved[0].rememberSecret, true)
   assert.equal(saved.profiles.saved[0].hasSecret, false)
 
   const saveRes = await bridge.saveDeck('<cockatrice_deck version="1"></cockatrice_deck>', 'My Deck')
   assert.equal(saveRes.ok, true)
   assert.equal(saveRes.fileName, 'My Deck.cod')
+})
+
+test('createWebBridge persists scrypt verifier across reloads, handles disconnect, auth rejection, and opt-out', async () => {
+  const mem = new Map()
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, String(v)),
+  }
+  const saltB64 = Buffer.from('0123456789abcdef', 'utf8').toString('base64')
+  const expectedKey = nodeAuth.deriveScryptKey('pass123', Buffer.from(saltB64, 'base64'), 1024, 8, 1)
+  let nextNonceByte = 1
+  let rejectNextLogin = false
+
+  class MockAuthWS {
+    constructor(url) {
+      this.url = url
+      this.readyState = 0
+      this.listeners = new Map()
+      this.nonce = new Uint8Array(16).fill(nextNonceByte++)
+      queueMicrotask(() => {
+        this.readyState = 1
+        this._emit('open', {})
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.SESSION_EVENT,
+          session_event: {
+            server_identification: {
+              server_name: 'Mock WSS',
+              server_version: '3.2.0',
+              protocol_version: 14,
+              server_options: 1,
+              supports_challenge_response: true,
+            },
+          },
+        })
+      })
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, [])
+      this.listeners.get(type).push(fn)
+    }
+    _emit(type, ev) {
+      for (const fn of this.listeners.get(type) || []) fn(ev)
+    }
+    _sendServer(msg) {
+      const bytes = webProto.encode('ServerMessage', msg)
+      this._emit('message', {
+        data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+      })
+    }
+    send(payload) {
+      const container = webProto.decode('CommandContainer', payload)
+      const cmdId = container.cmd_id
+      const sess = container.session_command?.[0]
+      if (sess?.request_password_salt) {
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: {
+            cmd_id: cmdId,
+            response_code: webProto.Enums.ResponseCode.RespOk,
+            password_salt: {
+              password_salt: saltB64,
+              scrypt_salt: saltB64,
+              n: 1024,
+              r: 8,
+              p: 1,
+              nonce: this.nonce,
+            },
+          },
+        })
+      } else if (sess?.login) {
+        const expected = nodeAuth.computeChallengeResponse(expectedKey, Buffer.from(this.nonce))
+        const ok = !rejectNextLogin && sess.login.hashed_password === expected
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: {
+            cmd_id: cmdId,
+            response_code: ok
+              ? webProto.Enums.ResponseCode.RespOk
+              : webProto.Enums.ResponseCode.RespWrongPassword,
+            login: ok ? { user_info: { name: 'Alice', id: 7 } } : {},
+          },
+        })
+      } else if (sess?.list_rooms) {
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: { cmd_id: cmdId, response_code: webProto.Enums.ResponseCode.RespOk },
+        })
+      }
+    }
+    close() {
+      this.readyState = 3
+    }
+  }
+
+  // 1) Initial login with password + rememberSecret stores scrypt verifier (never plaintext)
+  const bridge1 = createWebBridge({ storage, WebSocket: MockAuthWS })
+  const first = await bridge1.server.connect({
+    host: 'server.cockatrice.us',
+    port: 443,
+    transport: 'auto',
+    username: 'alice',
+    password: 'pass123',
+    name: 'Rooster Ranges',
+    saveProfile: true,
+    rememberSecret: true,
+  })
+  assert.equal(first.ok, true)
+  const rawAfterFirst = [...mem.values()].join('')
+  assert.equal(rawAfterFirst.includes('pass123'), false, 'plaintext password must never be stored')
+  assert.match(rawAfterFirst, /\$scrypt\$1024\$8\$1\$/)
+  assert.equal(first.profiles.saved.length, 1)
+  const profileId = first.profiles.saved[0].id
+  assert.equal(first.profiles.saved[0].hasSecret, true)
+  assert.equal(first.profiles.autoReconnectProfileId, profileId)
+
+  // 2) Simulated page reload: new bridge reconnects with empty password using stored scrypt verifier
+  const bridge2 = createWebBridge({ storage, WebSocket: MockAuthWS })
+  const reloadedProfiles = await bridge2.server.profiles()
+  assert.equal(reloadedProfiles.autoReconnectProfileId, profileId)
+  assert.equal(reloadedProfiles.saved[0].hasSecret, true)
+
+  const second = await bridge2.server.connect({
+    host: 'server.cockatrice.us',
+    port: 443,
+    transport: 'auto',
+    username: 'alice',
+    password: '',
+    profileId,
+    name: 'Rooster Ranges',
+    saveProfile: true,
+    rememberSecret: true,
+    autoReconnect: true,
+  })
+  assert.equal(second.ok, true)
+  assert.equal(second.state.connected, true)
+  assert.equal(second.state.user.name, 'Alice')
+
+  // 3) Explicit disconnect clears autoReconnectProfileId while retaining saved verifier for 1-click sign-in
+  const disc = await bridge2.server.disconnect()
+  assert.equal(disc.ok, true)
+  assert.equal(disc.profiles.autoReconnectProfileId, '')
+  assert.equal(disc.profiles.saved[0].hasSecret, true)
+
+  // 4) Auth rejection with stored verifier clears stale secret and autoReconnect
+  rejectNextLogin = true
+  const rejected = await bridge2.server.connect({
+    host: 'server.cockatrice.us',
+    port: 443,
+    transport: 'auto',
+    username: 'alice',
+    password: '',
+    profileId,
+    saveProfile: true,
+    rememberSecret: true,
+    autoReconnect: true,
+  })
+  assert.equal(rejected.ok, false)
+  assert.equal(rejected.profiles.saved[0].hasSecret, false)
+  assert.equal(rejected.profiles.autoReconnectProfileId, '')
+
+  // 5) Signing in with rememberSecret: false never stores verifier or autoReconnect
+  rejectNextLogin = false
+  const noRemember = await bridge2.server.connect({
+    host: 'server.cockatrice.us',
+    port: 443,
+    transport: 'auto',
+    username: 'alice',
+    password: 'pass123',
+    profileId,
+    saveProfile: true,
+    rememberSecret: false,
+  })
+  assert.equal(noRemember.ok, true)
+  assert.equal(noRemember.profiles.saved[0].rememberSecret, false)
+  assert.equal(noRemember.profiles.saved[0].hasSecret, false)
+  assert.equal(noRemember.profiles.autoReconnectProfileId, '')
+  await bridge2.server.disconnect()
 })
 
 test('cod parser/serializer round-trips .cod XML, printings, entities, tags, sideboard, and text lists', () => {
