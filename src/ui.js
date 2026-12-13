@@ -31,6 +31,7 @@ import {
   Menu,
   RotateCw,
   SquareStack,
+  SquareDashedMousePointer,
   Shuffle,
   Hexagon,
   Dices,
@@ -101,6 +102,7 @@ for (const [id, shape] of Object.entries({
   menuFeedback: MessageSquarePlus,
   menuFull: Maximize,
   camera: Video,
+  touchSelect: SquareDashedMousePointer,
   source: Plug,
   lobbyBtn: Globe,
   feedbackBtn: MessageSquarePlus,
@@ -739,6 +741,7 @@ function render(instant = false) {
     el('turn').textContent = game.turn ? 'Turn ' + String(game.turn).padStart(2, '0') : 'Cockatrice'
   }
   const playable = canPlay()
+  el('touchSelect').hidden = live && !playable
   const showPhases = (!live || game.started) && game.phase >= 0
   el('phaseButtons').hidden = !showPhases
   el('phaseActions').hidden = !playable
@@ -1774,6 +1777,13 @@ el('sound').onclick = () => {
   syncAudioUi()
 }
 el('camera').onclick = () => table.cycle()
+const touchSelect = el('touchSelect')
+const selectingByTouch = () => !touchSelect.hidden && touchSelect.getAttribute('aria-pressed') === 'true'
+touchSelect.onclick = () => {
+  const enabled = !selectingByTouch()
+  touchSelect.setAttribute('aria-pressed', String(enabled))
+  toast(enabled ? 'Drag on empty space to select cards' : 'Drag on empty space to pan')
+}
 el('home').onclick = () => table.reset()
 el('help').onclick = () => {
   pause()
@@ -2621,6 +2631,7 @@ async function start() {
         el('preview').querySelector('img').src = img.src
     },
     editable: () => !live || canPlay(),
+    selectingByTouch,
     playmatGrid,
     camera: (name) => (el('camera').querySelector('span').textContent = name),
   })

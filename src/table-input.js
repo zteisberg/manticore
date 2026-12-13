@@ -11,9 +11,9 @@ function pair(points) {
 
 // A touch sequence owns either one press or the camera until every finger lifts.
 // In particular, never turn the trailing finger of a pinch back into a card drag.
-export function bindTableInput(canvas, { start, move, finish, cancel, hold, navigate }) {
+export function bindTableInput(canvas, { start, move, finish, cancel, hold, navigate, selectingByTouch }) {
   const points = new Map()
-  let press, timer, previous
+  let press, timer, previous, pan
 
   function interrupt() {
     clearTimeout(timer)
@@ -32,8 +32,9 @@ export function bindTableInput(canvas, { start, move, finish, cancel, hold, navi
       return
     }
     press = e
-    const canHold = start(e)
-    if (touch && canHold) {
+    const onCard = start(e)
+    pan = touch && !onCard && !e.altKey && !selectingByTouch()
+    if (touch && onCard) {
       timer = setTimeout(() => {
         press = null
         hold(e)
@@ -46,14 +47,20 @@ export function bindTableInput(canvas, { start, move, finish, cancel, hold, navi
       return
     }
     points.set(e.pointerId, e)
-    if (previous) {
-      const current = pair(points)
-      navigate(previous, current)
-      previous = current
-    } else if (press) {
+    if (press) {
       const moved = Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > dragThreshold
       if (moved) clearTimeout(timer)
-      move(e, moved)
+      if (!pan || !moved) return move(e, moved)
+      // Keep empty taps available to clear selection. Once panning starts,
+      // release must not count as a tap or finish a selection.
+      cancel()
+      previous = press
+      press = null
+    }
+    if (previous) {
+      const current = points.size === 2 ? pair(points) : e
+      navigate(previous, current)
+      previous = current
     }
   })
   function end(e) {

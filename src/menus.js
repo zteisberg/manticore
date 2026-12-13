@@ -1399,7 +1399,7 @@ export function createMenus({
       { label: 'Clear selection', shortcut: 'Esc', onClick: () => table.clearSelection?.() },
     )
 
-    showCardMenuWithRelated(card, x, y, items, { own: true, allowRelated: true })
+    showContextMenu(x, y, items)
   }
 
   function handleTableContext(card, x, y) {
