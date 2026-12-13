@@ -42,6 +42,7 @@ export function createMenus({
   canPlay,
   runGameCmd,
   getTable,
+  draw,
   tap,
   move,
   browse,
@@ -840,10 +841,7 @@ export function createMenus({
   function openDeckMenu(x, y) {
     const game = getGame()
     if (!canPlay()) {
-      showContextMenu(x, y, [
-        { header: 'Library' },
-        { label: 'Draw card', onClick: () => el('drawBtn').click() },
-      ])
+      showContextMenu(x, y, [{ header: 'Library' }, { label: 'Draw card', onClick: () => draw(0) }])
       return
     }
     showContextMenu(x, y, [

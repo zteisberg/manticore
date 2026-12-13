@@ -65,6 +65,8 @@ body:has(#hud:not([hidden]) #cardDrawer:not([hidden])) {
 #world {
   cursor: grab;
   touch-action: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
 }
 #hud,
 #loading {
@@ -3968,5 +3970,217 @@ details[open] > .de-group-head:before {
   }
   #deTools {
     flex-shrink: 0;
+  }
+}
+
+/* The browser may deny fullscreen. Fit mode keeps both toolbars reachable. */
+.web.fit body:has(#hud:not([hidden])) {
+  --bottom: calc(48px + env(safe-area-inset-bottom));
+}
+.web.fit footer {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* A connected trackpad can be the primary pointer on a touch tablet. */
+@media (any-pointer: coarse) and (orientation: landscape) and (min-width: 960px) and (max-width: 1440px) and (min-height: 600px) {
+  .web #world {
+    --seat-gutter: 128px;
+  }
+  .web #deckEditorDialog {
+    height: 100dvh;
+  }
+  .web #deSearch,
+  .web #deTextArea {
+    font-size: 16px;
+  }
+  .web #deList .de-card-row {
+    gap: 2px;
+    padding-inline: 0;
+  }
+  .web #deList :is(.de-mini, .de-swap, .de-set-badge),
+  .web #deSearchResults .de-mini,
+  .web #brewBody .brew-flow :is(button, input[type='number']) {
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .web #deList .de-mini,
+  .web #deSearchResults .de-mini {
+    background-color: #efc9850c;
+    border: 1px solid #efc98525;
+    color: var(--gold);
+  }
+  .web #deList .de-del {
+    color: #ffb19e;
+    margin-left: 4px;
+  }
+  .web #deList .de-set-badge {
+    margin-inline: 2px;
+    max-width: 4rem;
+  }
+  .web #deList .de-cost {
+    max-width: 16%;
+  }
+  .web #deList .de-name {
+    min-height: 44px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
+  }
+  .web #deSearchResults .de-search-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
+  }
+  .web #deSearchResults .de-search-main {
+    grid-column: 1 / -1;
+  }
+  .web #deSearchResults.gallery {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+  .web #deSearchResults.gallery .de-search-main {
+    width: 100%;
+    max-width: 160px;
+    justify-self: center;
+  }
+  .web #deSearchResults.gallery .de-mini {
+    position: static;
+    transform: none;
+    opacity: 1;
+  }
+  @media (max-width: 1300px) {
+    .web #deSearchResults.gallery .de-search-row {
+      grid-template-columns: minmax(0, 1fr) 52px;
+      gap: 4px;
+    }
+    .web #deSearchResults.gallery .de-search-main {
+      grid-column: 1;
+      grid-row: 1 / 4;
+      max-width: 122px;
+    }
+  }
+  .web .ctx-item {
+    min-height: 44px;
+    font-size: 0.95rem;
+  }
+  .web .ctx-menu {
+    max-height: 82dvh;
+    overscroll-behavior: contain;
+  }
+  .web body:has(#hud:not([hidden])) {
+    --top: calc(50px + env(safe-area-inset-top));
+    --bottom: calc(50px + env(safe-area-inset-bottom));
+    --pad: 12px;
+  }
+  .web body:has(#hud:not([hidden]) #phaseButtons:not([hidden])) {
+    --top: calc(94px + env(safe-area-inset-top));
+  }
+  .web header {
+    padding-top: env(safe-area-inset-top);
+  }
+  .web header:has(#phaseButtons:not([hidden])) {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    grid-template-rows: 48px 44px;
+    gap: 0;
+  }
+  .web nav {
+    justify-self: end;
+  }
+  .web #phaseButtons {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: space-evenly;
+    margin: 0;
+    padding: 0;
+  }
+  .web #hud :is(header, footer) button {
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .web footer {
+    padding-bottom: env(safe-area-inset-bottom);
+    gap: 4px;
+    overflow-x: auto;
+    pointer-events: auto;
+  }
+  .web footer > * {
+    flex-shrink: 0;
+  }
+  .web #hud.playable footer :is(kbd, #liveInfo button:not(#privacy) svg) {
+    display: none;
+  }
+  .web #players.pod .player {
+    min-width: 124px;
+  }
+  .web #players.pod .life-step {
+    width: 36px;
+    height: 36px;
+    font-size: 1.2rem;
+    bottom: -12px;
+  }
+  .web #players.pod .life-step.minus {
+    right: calc(50% + 23px);
+  }
+  .web #players.pod .life-step.plus {
+    left: calc(50% + 23px);
+  }
+  .web #players.pod .numbers {
+    flex-wrap: wrap;
+    justify-content: center;
+    pointer-events: auto;
+    min-height: 28px;
+  }
+  .web #players.pod .player-counters {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: 100%;
+    max-width: 100%;
+    max-height: 108px;
+  }
+  .web #players.pod .mana-cmd-tax {
+    grid-column: 1 / -1;
+  }
+  .web #players.pod .mana-pill {
+    min-height: 30px;
+    min-width: 34px;
+  }
+  /* In fullscreen and fit mode the current phase stays highlighted in one row. */
+  .web.expanded body:has(#hud:not([hidden]) #phaseButtons:not([hidden])) {
+    --top: calc(50px + env(safe-area-inset-top));
+  }
+  .web.expanded header:has(#phaseButtons:not([hidden])) {
+    display: flex;
+    padding-inline: 6px;
+  }
+  .web.expanded header:has(#phaseButtons:not([hidden])) :is(.brand, #phase, #back span) {
+    display: none;
+  }
+  .web.expanded header .phase {
+    margin: 0;
+  }
+  .web.expanded #phaseButtons {
+    flex: 1;
+    gap: 0;
+    border: 0;
+  }
+  .web.expanded #phaseButtons button {
+    padding-inline: 3px;
+  }
+  .web.expanded nav {
+    gap: 0;
+  }
+  .web.expanded #back {
+    padding: 0;
+    margin: 0;
+  }
+  @media (max-width: 1100px) {
+    .web.expanded header:has(#phaseButtons:not([hidden])) #feedbackBtn {
+      display: none;
+    }
+    .web.expanded #phaseButtons button {
+      font-size: 0.79rem;
+      padding-inline: 1px;
+    }
   }
 }

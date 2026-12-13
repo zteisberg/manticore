@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Landscape iPad Commander controls
+
+- Enlarged deck quantity and removal controls to 44 CSS pixels, added touch menus, pinch zoom and two-finger pan, and enabled selected Command shortcuts. Landscape tablet fullscreen and fit mode share a compact toolbar and leave room for four command zones beside the player controls.
+- Verified `6d73153` merged with `dc44cf3` on 0.5.1. All 76 tests, both builds and Electron `Table ready` passed. Chromium emulation covered 1024 × 695, 1180 × 740 and 1366 × 960, Practice, a simulated live pod, touch, mouse, keyboard, native fullscreen and fallback. Also checked desktop and phone layouts. No physical iPad or new Windows package.
+
 ### 2026-12-12 — Remove specular glare overlay on tabletop cards
 
 - Removed the additive `MeshPhongMaterial` `gloss` overlay mesh from card nodes in `src/table.js`, which caught direct key-light and candle point-light specular reflections and washed out cards lying flat on the battlefield. Cards now render with their clean unlit `front` texture while keeping 3D beveled edges, drop shadows, auras, and badges.
@@ -290,6 +295,8 @@
 
 ## 1. Current State Summary
 
+The [landscape iPad controls](README.md#landscape-ipad) use touch capability even when a trackpad is attached. F toggles fullscreen or fit mode when the browser cannot enter fullscreen. A half-second hold opens the tabletop menu. Two fingers take over camera control until both lift.
+
 Commander is the only supported deck format. See [the deck guide](README.md#build-a-commander-deck). The [library](src/deck-library.js) uses profile-local IndexedDB. Cockatrice files and server submissions keep the main and side zones for playable cards and commanders. Card tags and Considering stay in local storage and text exports. Use Ctrl+F3 to move reserved commanders to the shared command zone in live play.
 
 Each agent works in its own checkout, installs its own dependencies and adds the handoff entry when merging. A successful push to `master` starts the Pages deployment.
@@ -342,6 +349,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
+- Physical iPad Safari still needs a pass with an attached keyboard, with and without a trackpad. Check browser-reserved shortcuts, the system touch callout and fullscreen transitions.
 - Browsers can require interaction before music starts. The menu retries automatically on a click, tap or keypress. Physical mobile devices still need a check.
 - Very large displays still enlarge the 1254 px portrait. Display changes were emulated in Chromium. Check menu motion and portrait sharpness on physical mixed-DPI monitors.
 - Deck checks depend on available card metadata and cover common pairing and copy rules. Verify unusual cards and cold-cache imports. Browser cross-origin restrictions can prevent Archidekt fetches. Paste exported lists for Moxfield or if a URL fails. The library is local to the app profile.
@@ -357,7 +365,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-Prioritize Commander playtesting with real partner decks, long names and 2–8 seats. Exercise the live commander reserve with another Cockatrice client. Pricing is deferred.
+Prioritize Commander playtesting with real partner decks, long names and 2–8 seats. Exercise the live commander reserve with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 
 For the next independent task, fetch `origin/master` before editing and reuse the worktree assigned to that task.
 

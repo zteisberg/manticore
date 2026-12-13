@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { cardBack, face, image, label, texture, halo, surface } from './paint.js'
 import { mesh, radiance, sceneSetting, targeting, discard } from './setting.js'
 import { playerArrowCurve, drawPlayerArrow } from './arrows.js'
+import { bindTableInput } from './table-input.js'
 
 const W = 1.62,
   H = 2.265,
@@ -334,11 +335,19 @@ export async function tabletop(canvas, events) {
   }
   const mouse = new T.Vector2()
   const renderScale = () => Math.min(2, window.devicePixelRatio * 1.24)
+  let podDistance = 0
   // Header, footer and preview can resize the canvas without a window resize.
   const resize = () => {
     const { clientWidth: width, clientHeight: height } = canvas
     if (!width || !height) return
     camera.aspect = width / height
+    // The two outside command zones span about 20 table units. Keep them
+    // inside the portrait controls even with the preview drawer open.
+    const gutter = parseFloat(getComputedStyle(canvas).getPropertyValue('--seat-gutter')) || 0
+    podDistance =
+      gutter && width > 2 * gutter
+        ? (10 * height) / ((width - 2 * gutter) * Math.tan(T.MathUtils.degToRad(camera.fov / 2)))
+        : 0
     renderer.setDrawingBufferSize(width, height, renderScale())
     camera.updateProjectionMatrix()
     syncOverlaySize()
@@ -862,19 +871,26 @@ export async function tabletop(canvas, events) {
     }
     hasScene = true
   }
-  function pointer(e, exclude = null) {
+  function pointRay(e, view) {
     const rect = canvas.getBoundingClientRect()
     mouse.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2)
-    ray.setFromCamera(mouse, camera)
+    ray.setFromCamera(mouse, view)
+  }
+  function pointer(e, exclude = null) {
+    pointRay(e, camera)
     const list = []
     for (const n of cards.values()) if (n !== exclude) list.push(n.front)
     return ray.intersectObjects(list, false)[0]?.object.userData.node
   }
   const interactive = (card) =>
     !card.hidden || (events.editable() && card.side === 0 && card.zone === 'table')
-  canvas.addEventListener('pointerdown', (e) => {
+  function cancelClick() {
+    clearTimeout(clickTimer)
+    lastClickUid = null
+  }
+  function start(e) {
     const node = pointer(e)
-    canvas.setPointerCapture(e.pointerId)
+    if (e.pointerType === 'touch') clearTimeout(clickTimer)
     drag = {
       node,
       x: e.clientX,
@@ -888,8 +904,9 @@ export async function tabletop(canvas, events) {
       marquee: false,
     }
     if (node && e.button === 0 && interactive(node.card)) setHover(node)
-  })
-  canvas.addEventListener('pointermove', (e) => {
+    return !!node
+  }
+  function move(e, moved) {
     const hit = pointer(e)
     if (!drag) {
       setHover(hit)
@@ -898,7 +915,7 @@ export async function tabletop(canvas, events) {
     }
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y
-    if (Math.hypot(dx, dy) > 10) drag.moved = true
+    if (moved) drag.moved = true
     if (!drag.moved) return
     const isArrowDrag =
       drag.node &&
@@ -956,8 +973,14 @@ export async function tabletop(canvas, events) {
       }
       events.camera('Free')
     }
-  })
-  canvas.addEventListener('pointerup', (e) => {
+  }
+  function context(node, e) {
+    if (selectedUids.size > 1 && selectedUids.has(node.card.uid) && events.contextMany)
+      events.contextMany(selectedCards(), e.clientX, e.clientY)
+    else if (events.context) events.context(node.card, e.clientX, e.clientY)
+    else events.tap(node.card)
+  }
+  function finish(e) {
     if (!drag) return
     const { node, moved, point, button, shift, marquee } = drag
     drag = null
@@ -998,9 +1021,7 @@ export async function tabletop(canvas, events) {
         }
       } else if (!moved) {
         if (button === 2) {
-          if (isMulti && events.contextMany) events.contextMany(selectedCards(), e.clientX, e.clientY)
-          else if (events.context) events.context(node.card, e.clientX, e.clientY)
-          else events.tap(node.card)
+          context(node, e)
         } else if (shift && button === 0 && selectable(node.card)) {
           if (selectedUids.has(node.card.uid)) selectedUids.delete(node.card.uid)
           else selectedUids.add(node.card.uid)
@@ -1046,14 +1067,53 @@ export async function tabletop(canvas, events) {
     }
     setHover(end)
     canvas.style.cursor = hover ? 'pointer' : 'grab'
-  })
+  }
   canvas.onpointerleave = () => setHover(null)
-  canvas.onpointercancel = () => {
+  function cancel() {
+    cancelClick()
+    if (drag?.marquee) {
+      selectedUids.clear()
+      for (const uid of drag.baseSelection) selectedUids.add(uid)
+      events.select?.(selectedCards())
+    }
     drag = null
     clearPreviewArc()
     hideSelectionBox()
     setHover(null)
+    canvas.style.cursor = 'grab'
   }
+  function hold(e) {
+    const node = drag?.node
+    cancel()
+    if (node && cards.get(node.card.uid) === node && !events.inMenu()) context(node, e)
+  }
+
+  function positionCamera(view, { pitch, yaw, zoom, x, z }) {
+    const distance = Math.max(27.6, (27.6 * 1.56) / view.aspect, seats.length === 4 ? podDistance : 0) / zoom
+    origin.set(x, 0, z + 0.32)
+    view.position.setFromSphericalCoords(distance, pitch, yaw).add(origin)
+    view.lookAt(origin)
+  }
+  // Project against the destination pose so camera easing doesn't accumulate drift.
+  const gestureCamera = camera.clone()
+  function tablePoint(point) {
+    gestureCamera.copy(camera)
+    positionCamera(gestureCamera, goal)
+    gestureCamera.updateMatrixWorld()
+    pointRay(point, gestureCamera)
+    return ray.ray.intersectPlane(tablePlane, new T.Vector3())
+  }
+  function navigate(previous, current) {
+    const anchor = tablePoint(previous)
+    goal.zoom = clamp(goal.zoom * (current.distance / previous.distance), 0.62, 3.9)
+    const next = tablePoint(current)
+    if (anchor && next) {
+      goal.x = clamp(goal.x + anchor.x - next.x, -12, 12)
+      goal.z = clamp(goal.z + anchor.z - next.z, -8, 8)
+    }
+    events.camera('Free')
+  }
+  bindTableInput(canvas, { start, move, finish, cancel, hold, navigate })
   canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.addEventListener(
     'wheel',
@@ -1076,11 +1136,7 @@ export async function tabletop(canvas, events) {
     frameTime = time
     const k = 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
-    const { pitch, yaw, zoom, x, z } = cameraState
-    const distance = (27.6 / zoom) * Math.max(1, 1.56 / camera.aspect)
-    origin.set(x, 0, z + 0.32)
-    camera.position.setFromSphericalCoords(distance, pitch, yaw).add(origin)
-    camera.lookAt(origin)
+    positionCamera(camera, cameraState)
     const groupDragDelta =
       drag?.point && drag.node && selectedUids.size > 1 && selectedUids.has(drag.node.card.uid)
         ? drag.point.clone().sub(drag.node.dest)
