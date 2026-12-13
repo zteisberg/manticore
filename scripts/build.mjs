@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url)
 const pkg = JSON.parse(fs.readFileSync('package.json'))
 fs.mkdirSync('dist', { recursive: true })
 fs.writeFileSync('dist/icon.png', icon(256))
+fs.copyFileSync('assets/icon.svg', 'dist/icon.svg')
 await build({
   entryPoints: ['src/ui.js'],
   outfile: 'dist/scene.js',

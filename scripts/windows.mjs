@@ -2,7 +2,12 @@ import fs from 'node:fs'
 import { Resvg } from '@resvg/resvg-js'
 import { NtExecutable, NtExecutableResource, Resource, Data } from 'resedit'
 
-const svg = fs.readFileSync('assets/icon.svg')
+// Give the transparent menu mark a dark tile for desktop icons and browser tabs.
+const mark = fs.readFileSync('assets/icon.svg', 'utf8')
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 288 288">
+  <rect x="-16" y="-16" width="288" height="288" rx="62" fill="#091621"/>
+  ${mark}
+</svg>`
 export function icon(width) {
   return new Resvg(svg, { fitTo: { mode: 'width', value: width } }).render().asPng()
 }

@@ -1,11 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
-  <defs>
-    <radialGradient id="sky"><stop stop-color="#15717c"/><stop offset="1" stop-color="#081321"/></radialGradient>
-    <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#ffedba"/><stop offset="1" stop-color="#d29b52"/></linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="14" fill="url(#sky)"/>
-  <rect x="2" y="2" width="60" height="60" rx="12" fill="none" stroke="url(#gold)" stroke-width="1.5"/>
-  <path d="M32 7 36 23 54 15 42 29 57 34 39 36 32 57 25 36 7 34 22 29 10 15 28 23Z" fill="#081820" stroke="url(#gold)" stroke-width="2"/>
-  <path d="m32 15 4 13 10 4-10 3-4 14-4-14-10-3 10-4Z" fill="url(#gold)"/>
-  <path d="m32 26 4 6-4 6-4-6Z" fill="#178686"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="130 127 1000 1000" width="256" height="256" fill="#f6cd7e">
+  <title>Manticore</title>
+  <!-- The right stem continues into the base of the tail. -->
+  <path
+    d="M179 393H443Q415 426 448 479L570 670 694 470Q722 423 699 393H907
+           C849 444 842 453 842 541V713Q924 646 944 538Q985 572 1043 569
+           C1008 666 955 691 883 742C779 816 796 995 667 1092
+           C724 973 713 891 713 790V535L545 856 331 518V730Q331 808 391 849H344
+           C293 875 277 974 278 1032Q228 954 230 849H179
+           C254 796 257 779 257 694V501C257 446 244 438 179 393Z"
+  />
+  <path
+    d="M942 507Q973 461 974 419Q1028 429 1075 392Q1091 461 1057 547Q990 555 942 507Z
+           M956 313Q996 296 1017 253Q1061 289 1075 365Q1028 411 969 396Q970 350 956 313Z
+           M885 263Q904 229 889 181Q951 182 1004 232Q978 286 940 298Q916 273 885 263Z
+           M630 393C631 270 763 163 858 163Q878 163 867 184C890 239 855 281 811 274
+           C723 260 664 308 630 393Z"
+  />
 </svg>
