@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Compact player summary
+
+- Cropping the board groups other seats in the upper right. The centered battlefield keeps a full portrait on the left. The summary follows custom layouts and retains seat focus, life controls, counters, zone browsing and arrow targets.
+- Verified `03364c7` merged with `031606c` on 0.5.1. All 104 tests, both builds and Electron `Table ready` passed. Checked Demo and Practice, seat switching, wheel zoom, pan, reset, the preview drawer, life changes, zones and player arrows. No public match or new package.
+
 ### 2026-12-12 — Custom board layout
 
 - Added **Settings → Board layout** for moving the battlefield and arranging four zones in three side columns. The editor supports drag, tap, keyboard, swaps, reset and cancel. Cards, playmat guides and drop targets use the same local layout.
@@ -326,6 +331,8 @@
 ---
 
 ## 1. Current State Summary
+
+The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
 The [board layout](README.md#board-layout) is stored in `manticore:boardLayout` for the viewing seat only. Practice keeps original mat coordinates across seat rotations. Live commands use the existing Cockatrice grid.
 

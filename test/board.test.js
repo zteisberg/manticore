@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pod } from '../src/pods.js'
+import { defaultBoard } from '../src/board-layout.js'
 import {
   layout,
   worldToGrid,
@@ -9,8 +10,53 @@ import {
   seatPileSpots,
   seatAt,
   boardCenterZ,
+  boardFootprint,
+  summaryFocus,
 } from '../src/layout.js'
 import { playerArrowCurve, quadPoint, parseHexColor } from '../src/arrows.js'
+
+test('cropped views keep only the targeted battlefield expanded across 2–8 seats', () => {
+  for (let total = 2; total <= 8; total++) {
+    const game = pod(0, total)
+    const { seats } = layout(game)
+    const footprint = boardFootprint(game, seats)
+    const full = ({ x, z }) => ({ x: x / 11, y: z / 8, z: 0 })
+    for (const [side, seat] of seats.entries()) {
+      const close = ({ x, z }) => ({ x: (x - seat.x) / 6, y: (z - seat.z) / 4, z: 0 })
+      assert.equal(summaryFocus(footprint, close, seat, false), side)
+      assert.equal(summaryFocus(footprint, full, seat, true), null)
+    }
+  }
+})
+
+test('summary framing follows the local battlefield and piles after a layout change', () => {
+  const game = pod(0, 4)
+  const { seats } = layout(game)
+  const board = { ...defaultBoard, left: 0 }
+  const footprint = boardFootprint(game, seats, board)
+  const target = { x: -8, z: seats[0].z }
+  const close = ({ x, z }) => ({ x: (x - target.x) / 5, y: z / 6, z: 0 })
+  assert.equal(summaryFocus(footprint, close, target, false), 0)
+  assert.equal(summaryFocus(boardFootprint(game, seats), close, target, false), -1)
+  const stack = seatPileSpots(game, 0, board).find((spot) => spot.zone === 'stack')
+  assert.ok(footprint[0].points.some(({ x, z }) => x === stack.x && z === stack.z))
+})
+
+test('panning a command zone out of view groups all seats between fields without flickering', () => {
+  const game = pod(0, 4)
+  const { seats } = layout(game)
+  const footprint = boardFootprint(game, seats)
+  const center = { x: 0, z: 0 }
+  const view =
+    (pan) =>
+    ({ x, z }) => ({ x: x / 10 + pan, y: z / 8, z: 0 })
+  assert.equal(summaryFocus(footprint, view(0.1), center, false), -1)
+  assert.equal(summaryFocus(footprint, view(0.07), center, true), -1)
+  assert.equal(summaryFocus(footprint, view(0.07), center, false), null)
+  assert.equal(summaryFocus(footprint, view(0), center, true), null)
+  assert.equal(summaryFocus([], view(0), center, false), null)
+})
+
 test('each demo beat has distinct seats, unique ids and valid targets across 2–8 players', () => {
   for (let seats = 2; seats <= 8; seats++)
     for (let step = 0; step < 12; step++) {
