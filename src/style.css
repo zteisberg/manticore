@@ -746,6 +746,24 @@ footer svg {
 .view {
   gap: 0.4rem;
 }
+#touchSelect {
+  display: none;
+}
+@media (any-pointer: coarse) {
+  #touchSelect {
+    display: inline-flex;
+    height: 44px;
+    border: 1px solid var(--edge);
+    touch-action: manipulation;
+  }
+  #touchSelect[aria-pressed='true'] {
+    background: var(--brass);
+    color: #211a0d;
+  }
+  #touchSelect[aria-pressed='true'] svg {
+    color: inherit;
+  }
+}
 #camera {
   padding-inline: 0.68rem;
 }

@@ -38,7 +38,9 @@ Cockatrice diagnostics apply to that launched client until it exits, even if you
 
 Use **F** or the fullscreen button for a single row of phases and controls. If the browser declines fullscreen, fit mode uses the available window. Use the same button or **F** to exit. Tap a portrait or press **1–4** to focus a seat at a four-player table.
 
-Tap to inspect a card or draw from your library. Hold a card or pile for half a second to open its actions. Double-tap to play a card or tap a permanent. Drag with one finger to move a card. Pinch to zoom and slide two fingers to pan. Once two fingers touch the table, lift both before moving a card.
+Tap to inspect a card or draw from your library. Hold a card or pile for half a second to open its actions. Double-tap to play a card or tap a permanent. Drag a card to move it.
+
+Drag empty space with one finger to pan. Turn on **Select** beside the camera to drag a box around cards. Turn it off to pan again without losing your selection. Tap empty space to clear the selection. Two fingers always pan and pinch to zoom. Lift both before moving a card.
 
 In the editor, **⌘Z** undoes a deck edit and **⇧⌘Z** redoes it. Text fields keep their own undo history. **⌘F3** opens the command zone in Practice or a live game. During live play, **⌘U** untaps all, **⌘Return** passes the turn and **⌘Delete** sends selected or hovered cards you own to the graveyard. Browser shortcuts such as **⌘D**, **⌘L** and **⌘R** remain available. Use **Ctrl+D** to draw or tap the library.
 

@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Touch pan and Select toggle
+
+- One finger pans from empty space by default. The touch-only Select button beside the camera enables box selection. Switching back to pan retains the group. Fixed the live multi-card menu so a hold or right-click opens group actions.
+- Verified `db3690a` merged with `fb0c49f` on 0.5.1. All 78 tests, both builds and Electron `Table ready` passed. Checked the toolbar at three landscape tablet sizes and exercised pan, selection, pinch takeover, mouse drag and an eight-card menu in a simulated four-player game in Chromium. No physical iPad or new package.
+
 ### 2026-12-12 — Landscape iPad Commander controls
 
 - Enlarged deck quantity and removal controls to 44 CSS pixels, added touch menus, pinch zoom and two-finger pan, and enabled selected Command shortcuts. Landscape tablet fullscreen and fit mode share a compact toolbar and leave room for four command zones beside the player controls.
@@ -295,7 +300,7 @@
 
 ## 1. Current State Summary
 
-The [landscape iPad controls](README.md#landscape-ipad) use touch capability even when a trackpad is attached. F toggles fullscreen or fit mode when the browser cannot enter fullscreen. A half-second hold opens the tabletop menu. Two fingers take over camera control until both lift.
+The [landscape iPad controls](README.md#landscape-ipad) use touch capability even when a trackpad is attached. F toggles fullscreen or fit mode when the browser cannot enter fullscreen. One finger pans empty space unless Select is on. Mouse and trackpad drags still box-select. A half-second hold opens the tabletop menu. Two fingers take over camera control until both lift.
 
 Commander is the only supported deck format. See [the deck guide](README.md#build-a-commander-deck). The [library](src/deck-library.js) uses profile-local IndexedDB. Cockatrice files and server submissions keep the main and side zones for playable cards and commanders. Card tags and Considering stay in local storage and text exports. Use Ctrl+F3 to move reserved commanders to the shared command zone in live play.
 

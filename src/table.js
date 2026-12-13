@@ -1105,7 +1105,7 @@ export async function tabletop(canvas, events) {
   }
   function navigate(previous, current) {
     const anchor = tablePoint(previous)
-    goal.zoom = clamp(goal.zoom * (current.distance / previous.distance), 0.62, 3.9)
+    if (previous.distance) goal.zoom = clamp(goal.zoom * (current.distance / previous.distance), 0.62, 3.9)
     const next = tablePoint(current)
     if (anchor && next) {
       goal.x = clamp(goal.x + anchor.x - next.x, -12, 12)
@@ -1113,7 +1113,15 @@ export async function tabletop(canvas, events) {
     }
     events.camera('Free')
   }
-  bindTableInput(canvas, { start, move, finish, cancel, hold, navigate })
+  bindTableInput(canvas, {
+    start,
+    move,
+    finish,
+    cancel,
+    hold,
+    navigate,
+    selectingByTouch: events.selectingByTouch,
+  })
   canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.addEventListener(
     'wheel',
