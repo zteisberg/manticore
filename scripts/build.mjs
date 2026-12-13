@@ -21,6 +21,7 @@ await build({
 for (const file of ['index.html', 'style.css']) fs.copyFileSync('src/' + file, 'dist/' + file)
 for (const name of ['board', 'portraits', 'atlas', 'seats', 'menu-portrait'])
   fs.copyFileSync('assets/' + name + '.webp', 'dist/' + name + '.webp')
+fs.cpSync('assets/playmats', 'dist/playmats', { recursive: true })
 fs.cpSync('assets/sfx', 'dist/sfx', { recursive: true })
 fs.cpSync('assets/music', 'dist/music', { recursive: true })
 for (const [family, file] of [

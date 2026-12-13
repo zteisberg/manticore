@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Playmat picker
+
+- Added five animated Three.js scenes and four static felt colors to Settings on desktop and web. Astrolabe remains the default. The picker loads full-size art on demand and preserves the current table and camera.
+- Verified `0e86c29` on `a2bdba1` with 112 tests, both builds and Electron `Table ready`. Checked all ten mats in Demo, 2/4/8 seats, camera angles, grid, rapid changes, reload, keyboard and phone-sized web layouts. No physical device test or Windows package.
+
 ### 2026-12-13 - Phone hand layout
 
 - Sized upright local cards for touch, added horizontal swipes and paging buttons for overflow, and reframed short screens. Desktop keeps the fan.
@@ -359,6 +364,8 @@
 
 ## 1. Current State Summary
 
+[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The grid and seat layout remain independent. Reduced motion freezes decorative animation. [ART.md](ART.md#playmats) records the original texture prompts.
+
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
 The [board layout](README.md#board-layout) is stored in `manticore:boardLayout` for the viewing seat only. Practice keeps original mat coordinates across seat rotations. Live commands use the existing Cockatrice grid.
@@ -419,6 +426,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
+- Check frame pacing and battery use on physical phones with the animated playmats, especially in eight-seat games.
 - Physical iPad Safari still needs a pass with an attached keyboard, with and without a trackpad. Check browser-reserved shortcuts, the system touch callout and fullscreen transitions.
 - Browsers can require interaction before music starts. The menu retries automatically on a click, tap or keypress. Physical mobile devices still need a check.
 - Very large displays still enlarge the 1254 px portrait. Display changes were emulated in Chromium. Check menu motion and portrait sharpness on physical mixed-DPI monitors.
@@ -434,6 +442,8 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 ---
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
+
+During the next mobile table check, switch between an animated scene and felt with the grid enabled and confirm that the cards and zone guides stay legible.
 
 Prioritize Commander playtesting with real partner decks, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 

@@ -171,3 +171,30 @@ export function halo(hard = false) {
   c.fillRect(0, 0, 128, 128)
   return texture(c)
 }
+
+let glow
+export function sharedGlow() {
+  return (glow ??= halo())
+}
+export function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const m = new T.Mesh(geometry, material)
+  m.position.set(x, y, z)
+  parent.add(m)
+  return m
+}
+export function radiance(parent, color, scale, x = 0, y = 0, z = 0, opacity = 0.75) {
+  const s = new T.Sprite(
+    new T.SpriteMaterial({
+      map: sharedGlow(),
+      color,
+      blending: T.AdditiveBlending,
+      opacity,
+      depthWrite: false,
+      transparent: true,
+    }),
+  )
+  s.scale.setScalar(scale)
+  s.position.set(x, y, z)
+  parent.add(s)
+  return s
+}

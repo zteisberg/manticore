@@ -1,33 +1,11 @@
 import * as T from 'three'
-import { halo, texture } from './paint.js'
+import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
+import { scenery, surfaceLighting } from './scenery.js'
 
-const glow = halo()
 const gold = new T.MeshStandardMaterial({ color: 0xbb7c39, metalness: 0.63, roughness: 0.59 })
 const wax = new T.MeshStandardMaterial({ color: 0xba8d5b, roughness: 0.81 })
 const dark = new T.MeshStandardMaterial({ color: 0x392217, metalness: 0.5 })
 const tau = 2 * Math.PI
-export function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
-  const m = new T.Mesh(geometry, material)
-  m.position.set(x, y, z)
-  parent.add(m)
-  return m
-}
-export function radiance(parent, color, scale, x = 0, y = 0, z = 0, opacity = 0.75) {
-  const s = new T.Sprite(
-    new T.SpriteMaterial({
-      map: glow,
-      color,
-      blending: T.AdditiveBlending,
-      opacity,
-      depthWrite: false,
-      transparent: true,
-    }),
-  )
-  s.scale.setScalar(scale)
-  s.position.set(x, y, z)
-  parent.add(s)
-  return s
-}
 function candle(parent, x, z, h, r) {
   const group = new T.Group()
   parent.add(group)
@@ -118,11 +96,29 @@ function crystals(scene, x, z, tint) {
 }
 // Horizontal center line of assets/board.webp (y ≈ 448.38 of 941) in local plane Z coordinates.
 export const PLAYMAT_LINE_Z = (448.38 / 941 - 0.5) * 17.8
-export function sceneSetting(scene, board, centerZ = PLAYMAT_LINE_Z) {
+function felt() {
+  const ctx = surface(256, 256)
+  const pixels = ctx.createImageData(256, 256)
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const x = (i / 4) % 256,
+      y = Math.floor(i / 1024)
+    const thread = (x + y) % 4 < 2 ? 6 : -6
+    const shade = 224 + thread + 44 * (Math.random() - 0.5)
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = shade
+    pixels.data[i + 3] = 255
+  }
+  ctx.putImageData(pixels, 0, 0)
+  const map = texture(ctx)
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  map.repeat.set(7, 4.5)
+  return map
+}
+
+export function sceneSetting(scene, centerZ) {
   const playmat = new T.Group()
   playmat.position.z = centerZ - PLAYMAT_LINE_Z
   scene.add(playmat)
-  const mat = new T.MeshStandardMaterial({ map: texture(board), roughness: 0.79, metalness: 0.07 })
+  const mat = new T.MeshStandardMaterial({ roughness: 0.79, metalness: 0.07 })
   const table = mesh(playmat, new T.PlaneGeometry(27.6, 17.8), mat)
   table.rotation.x = -Math.PI / 2
   table.receiveShadow = true
@@ -145,6 +141,54 @@ export function sceneSetting(scene, board, centerZ = PLAYMAT_LINE_Z) {
   key.shadow.bias = -0.00018
   key.shadow.radius = 3
   scene.add(key)
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const time = { value: 0 }
+  let props,
+    animate,
+    clearCorner,
+    request = 0
+  async function select(theme) {
+    const version = ++request
+    let art
+    if (theme.image) {
+      try {
+        art = await image(theme.image)
+      } catch (err) {
+        if (version !== request) return false
+        throw err
+      }
+    }
+    // Keep the old scene until the latest requested image is decoded.
+    if (version !== request) return false
+    if (props) discard(props)
+    mat.map?.dispose()
+    mat.map = art ? texture(art) : felt()
+    mat.color.set(theme.color ?? 0xffffff)
+    surfaceLighting(mat, theme.id, time)
+    props = new T.Group()
+    playmat.add(props)
+    animate = theme.id === 'classic' ? astrolabe(props) : scenery(props, theme.id)
+    animate?.align?.(clearCorner)
+    time.value = 0
+    animate?.(0, 0)
+    return true
+  }
+  return {
+    select,
+    align(z, clear) {
+      playmat.position.z = z - PLAYMAT_LINE_Z
+      clearCorner = clear
+      animate?.align?.(clear)
+    },
+    update(dt) {
+      if (!animate || reduced.matches) return
+      time.value += dt
+      animate(time.value, dt)
+    },
+  }
+}
+
+function astrolabe(playmat) {
   const tick = []
   const nearCorner = new T.Group()
   playmat.add(nearCorner)
@@ -184,14 +228,14 @@ export function sceneSetting(scene, board, centerZ = PLAYMAT_LINE_Z) {
     new T.PointsMaterial({
       size: 0.128,
       color: 0xffcd71,
-      map: glow,
+      map: sharedGlow(),
       transparent: true,
       blending: T.AdditiveBlending,
       depthWrite: false,
       opacity: 0.79,
     }),
   )
-  scene.add(dust)
+  playmat.add(dust)
   const heart = radiance(playmat, 0x3aede7, 1.5, 0, 0.23, PLAYMAT_LINE_Z, 0.7)
   const update = (t, dt) => {
     for (const f of tick) f(t)
@@ -202,8 +246,7 @@ export function sceneSetting(scene, board, centerZ = PLAYMAT_LINE_Z) {
     geo.attributes.position.needsUpdate = true
     heart.material.opacity = 0.58 + 0.16 * Math.cos(t * 1.8)
   }
-  update.align = (z, clearCorner) => {
-    playmat.position.z = z - PLAYMAT_LINE_Z
+  update.align = (clearCorner) => {
     nearCorner.position.x = clearCorner ? -2.27 : 0
   }
   return update
@@ -249,7 +292,7 @@ export function targeting(scene, from, to, color) {
 export function discard(obj) {
   obj.removeFromParent()
   obj.traverse((m) => {
-    if (m.isMesh) m.geometry.dispose()
+    if (m.isMesh || m.isPoints) m.geometry.dispose()
     if (m.material) m.material.dispose()
   })
 }

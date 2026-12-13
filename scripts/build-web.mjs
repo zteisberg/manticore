@@ -46,6 +46,7 @@ export async function buildWeb(outDir = 'dist-web') {
   for (const name of ['board', 'portraits', 'atlas', 'seats', 'menu-portrait']) {
     fs.copyFileSync('assets/' + name + '.webp', path.join(outDir, name + '.webp'))
   }
+  fs.cpSync('assets/playmats', path.join(outDir, 'playmats'), { recursive: true })
   fs.cpSync('assets/sfx', path.join(outDir, 'sfx'), { recursive: true })
   fs.cpSync('assets/music', path.join(outDir, 'music'), { recursive: true })
   for (const [family, file] of [
