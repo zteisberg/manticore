@@ -64,7 +64,8 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
   const dialog = el('openingHand')
   const list = el('openingCards')
   const ready = el('openingReady')
-  const london = el('openingMulligan')
+  const free = el('openingMulligan')
+  const london = el('openingLondon')
   const sessions = new Map()
   const kept = new WeakSet()
   let active, rendered
@@ -135,7 +136,7 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
     }
   }
 
-  function redraw(number, standard = false) {
+  function redraw(number, bottom = 0) {
     const s = active
     const count = Math.min(number, s.hand.length + s.game.players[0].deck)
     run(s, 'Shuffling…', async () => {
@@ -143,7 +144,7 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
         mulliganPractice(s.game, count, uid)
         refreshPractice()
       } else await check(api.mulligan(s.game.gameId, count))
-      s.bottom = standard ? Math.min(s.mulls, count) : 0
+      s.bottom = Math.min(bottom, count)
       s.mulls++
       s.selected = []
       return count
@@ -182,7 +183,8 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
       if (s.practice) refreshPractice()
     })
   }
-  london.onclick = () => redraw(7, true)
+  free.onclick = () => redraw(7)
+  london.onclick = () => redraw(7, active.bottom + 1)
   el('openingSame').onclick = () => redraw(active.hand.length)
   el('openingLess').onclick = () => redraw(active.hand.length - 1)
   for (const b of el('openingPresets').children) b.onclick = () => redraw(Number(b.textContent))
@@ -211,8 +213,9 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
     el('openingPrivacy').textContent = hidden ? 'Show hand' : 'Hide hand'
     el('openingWarning').textContent = [s.warning, s.error].filter(Boolean).join(' ')
     el('openingWarning').hidden = !el('openingWarning').textContent
-    let hint = 'Your first mulligan is free.'
-    if (s.mulls) hint = 'Another London mulligan puts ' + Math.min(s.mulls, 7, available) + ' on the bottom.'
+    let hint = s.mulls
+      ? 'Keep all seven with a free redraw, or put one back with a London mulligan.'
+      : 'Free mulligans let you redraw seven without a penalty.'
     if (need) {
       hint =
         need === 1
@@ -221,11 +224,12 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
       if (s.selected.length === need) hint = `Keep ${n - need} and put ${need} on the bottom.`
     }
     el('openingHint').textContent = busy || hint
-    london.textContent = s.mulls ? 'London mulligan' : 'Free mulligan'
+    london.hidden = !s.mulls
     for (const b of el('openingSizes').querySelectorAll('button, input')) b.disabled = !!busy || !available
     el('openingLess').disabled ||= !n
     el('openingSame').disabled ||= !n
-    london.disabled = !!busy || !available || s.mulls > 7
+    free.disabled = !!busy || !available
+    london.disabled = !!busy || need >= Math.min(7, available)
     ready.disabled = !!busy || s.selected.length !== need
 
     const key = JSON.stringify([hidden, hand.map((c) => c.uid)])

@@ -165,8 +165,9 @@ test('modal waits for the local deal and same-size redraws, then stays closed un
   ])
   for (let i = 0; i < 3; i++) {
     if (i) {
-      mull.click()
-      mull.click()
+      const action = i === 1 ? mull : el('openingLondon')
+      action.click()
+      action.click()
       await tick()
       sync(m.view())
       assert.equal(mull.disabled, true)
@@ -202,6 +203,43 @@ test('modal waits for the local deal and same-size redraws, then stays closed un
   assert.equal(modal.open, false)
 })
 
+test('unlimited free redraws always keep seven and never increase the London penalty', async (t) => {
+  const m = match()
+  const api = commands()
+  const { el, sync } = dialog(t, api)
+  const deal = () =>
+    sync(
+      start(
+        m,
+        0,
+        Array.from({ length: 7 }, (_, id) => ({ id, name: 'Island' })),
+      ),
+    )
+  deal()
+  await tick()
+  for (let i = 0; i < 12; i++) {
+    el('openingMulligan').click()
+    deal()
+    await tick()
+    assert.equal(el('openingReady').disabled, false)
+    assert.equal(el('openingCards').children.length, 7)
+    assert.equal(el('openingHand').open, true)
+  }
+  assert.deepEqual(api.calls, Array(12).fill(['mulligan', 9, 7]))
+  el('openingLondon').click()
+  deal()
+  await tick()
+  assert.equal(el('openingReady').disabled, true)
+  el('openingCards').children[0].click()
+  assert.equal(el('openingReady').disabled, false)
+  el('openingMulligan').click()
+  deal()
+  await tick()
+  el('openingReady').click()
+  assert.equal(el('openingHand').open, false)
+  assert.ok(api.calls.every(([name]) => name === 'mulligan'))
+})
+
 test('Practice redraws preserve the library, commanders and other seats, with one review per seat', async (t) => {
   let serial = 0
   const deck = { main: [{ name: 'Island', count: 20 }], side: [{ name: 'Leader', count: 1 }] }
@@ -211,7 +249,7 @@ test('Practice redraws preserve the library, commanders and other seats, with on
   const update = () => sync(game, true, false)
   update()
   for (let i = 0; i < 3; i++) {
-    el('openingMulligan').click()
+    el(i === 0 ? 'openingMulligan' : 'openingLondon').click()
     await tick()
     assert.equal(game.players[0].deck, 13)
   }
