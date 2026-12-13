@@ -60,12 +60,16 @@ function waitForHand(state, before, count) {
   })
 }
 
-export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
+export function createOpeningHand({ el, api, picture, uid, refreshPractice, handSort = null }) {
   const dialog = el('openingHand')
   const list = el('openingCards')
   const ready = el('openingReady')
   const free = el('openingMulligan')
   const london = el('openingLondon')
+  const sortBar = el('openingSortBar')
+  const sortBtn = el('openingSortBtn')
+  const sortBy = el('openingSortBy')
+  const autoSortBtn = el('openingAutoSortBtn')
   const sessions = new Map()
   const kept = new WeakSet()
   let active, rendered
@@ -195,7 +199,37 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
   el('openingPrivacy').onclick = () => {
     active.revealed = !active.revealed
     active.hidden = !active.revealed
+    if (!active.hidden && handSort?.getState?.().auto) handSort.hydrate?.(active.hand)
     paint()
+  }
+  if (sortBtn) {
+    sortBtn.onclick = () => {
+      if (!active || active.busy || active.hidden) return
+      handSort?.sortNow?.()
+    }
+  }
+  if (sortBy) {
+    sortBy.onclick = (event) => {
+      const btn = event.target?.closest?.('button[data-sort]')
+      if (!btn) return
+      handSort?.setBy?.(btn.dataset.sort)
+      if (active) paint()
+    }
+  }
+  if (autoSortBtn) {
+    autoSortBtn.onclick = () => {
+      handSort?.toggleAuto?.()
+      if (active) paint()
+    }
+  }
+  list.oncontextmenu = (event) => {
+    if (!active || active.hidden || !handSort?.contextMenu) return
+    event.preventDefault()
+    event.stopPropagation()
+    const visibleCount = active.hand.filter((c) => !c.hidden).length
+    handSort.contextMenu(event.clientX, event.clientY, {
+      canSort: !active.busy && visibleCount >= 2,
+    })
   }
 
   function paint() {
@@ -205,12 +239,37 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
     const player = s.game.players[0]
     const available = n + player.deck
     const need = Math.min(s.bottom, n)
+    const visibleCount = hidden ? 0 : hand.filter((c) => !c.hidden).length
     s.selected = s.selected.filter((id) => hand.some((c) => c.uid === id))
     el('openingPlayer').textContent = 'Commander · ' + player.name
     el('openingCount').textContent =
       `${n} card${n === 1 ? '' : 's'} · ${s.mulls} mulligan${s.mulls === 1 ? '' : 's'}`
     el('openingPrivacy').hidden = !hidden && !s.revealed
     el('openingPrivacy').textContent = hidden ? 'Show hand' : 'Hide hand'
+    if (sortBar) sortBar.hidden = !handSort
+    if (handSort) {
+      const sortState = handSort.getState?.() || { auto: false, by: 'type' }
+      const modeLabel = sortState.by === 'color' ? 'color' : 'card type'
+      if (sortBtn) {
+        sortBtn.disabled = !!busy || hidden || visibleCount < 2
+        sortBtn.title = busy
+          ? 'Wait for the current hand update to finish'
+          : hidden
+            ? 'Show hand to sort'
+            : visibleCount < 2
+              ? 'Need at least 2 cards in hand to sort'
+              : `Sort hand now by ${modeLabel}`
+      }
+      for (const btn of sortBy?.querySelectorAll?.('button[data-sort]') || []) {
+        btn.setAttribute('aria-pressed', String(btn.dataset.sort === sortState.by))
+      }
+      if (autoSortBtn) {
+        autoSortBtn.setAttribute('aria-pressed', String(Boolean(sortState.auto)))
+        autoSortBtn.title = sortState.auto
+          ? `Auto-sort hand is on (${modeLabel}) · Click to turn off`
+          : `Automatically keep hand sorted by ${modeLabel}`
+      }
+    }
     el('openingWarning').textContent = [s.warning, s.error].filter(Boolean).join(' ')
     el('openingWarning').hidden = !el('openingWarning').textContent
     let hint = s.mulls
@@ -232,13 +291,14 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
     london.disabled = !!busy || need >= Math.min(7, available)
     ready.disabled = !!busy || s.selected.length !== need
 
-    const key = JSON.stringify([hidden, hand.map((c) => c.uid)])
+    const shownHand = !hidden && handSort?.orderHand ? handSort.orderHand(hand) : hand
+    const key = JSON.stringify([hidden, shownHand.map((c) => c.uid)])
     if (rendered !== key) {
       rendered = key
       list.scrollTop = 0
       list.style.setProperty('--columns', Math.max(1, Math.min(7, n)))
       list.replaceChildren(
-        ...hand.map((card) => {
+        ...shownHand.map((card) => {
           const tile = document.createElement('button')
           const pic = new Image()
           const name = document.createElement('span')
@@ -261,11 +321,18 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice }) {
       )
     }
     for (const [i, tile] of Array.from(list.children).entries()) {
-      const index = s.selected.indexOf(hand[i].uid)
-      tile.disabled = !!busy || !need || hidden || hand[i].hidden
+      const index = s.selected.indexOf(shownHand[i].uid)
+      tile.disabled = !!busy || !need || hidden || shownHand[i].hidden
       tile.setAttribute('aria-pressed', String(index >= 0))
       tile.dataset.order = index + 1
     }
   }
-  return { sync, prune }
+  return {
+    sync,
+    prune,
+    refreshSort: () => {
+      if (active) paint()
+    },
+    isRevealed: () => Boolean(active && dialog.open && !active.hidden),
+  }
 }

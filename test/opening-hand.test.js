@@ -4,6 +4,7 @@ import { setImmediate as tick } from 'node:timers/promises'
 import { Match } from '../app/feed.cjs'
 import { Match as WebMatch } from '../src/web/feed.js'
 import { createOpeningHand, liveOpening, startOpening } from '../src/opening-hand.js'
+import { orderHandCards, sortHandCards } from '../src/hand-sort.js'
 import { startPractice, rotatePractice } from '../src/practice.js'
 
 function match(Type = Match, join = {}) {
@@ -97,9 +98,10 @@ test('failed placement still deals, but a game change cancels the pending deal',
   assert.deepEqual(api.calls.at(-1), ['draw', 9, 7])
 })
 
-function dialog(t, api, practice) {
+function dialog(t, api, practice, handSort = null) {
   class Element {
     dataset = {}
+    attrs = {}
     style = { setProperty() {} }
     children = []
     append(...items) {
@@ -109,9 +111,17 @@ function dialog(t, api, practice) {
       this.children = items
     }
     querySelectorAll() {
-      return []
+      return this.children
     }
-    setAttribute() {}
+    setAttribute(k, v) {
+      this.attrs[k] = String(v)
+    }
+    getAttribute(k) {
+      return this.attrs[k]
+    }
+    closest() {
+      return this
+    }
     showModal() {
       this.open = true
     }
@@ -119,7 +129,7 @@ function dialog(t, api, practice) {
       this.open = false
     }
     click() {
-      if (!this.disabled) this.onclick()
+      if (!this.disabled) this.onclick?.()
     }
   }
   globalThis.document = { createElement: () => new Element() }
@@ -130,6 +140,11 @@ function dialog(t, api, practice) {
   })
   const nodes = {}
   const el = (id) => (nodes[id] ??= new Element())
+  const typeBtn = new Element()
+  typeBtn.dataset.sort = 'type'
+  const colorBtn = new Element()
+  colorBtn.dataset.sort = 'color'
+  el('openingSortBy').append(typeBtn, colorBtn)
   let serial = 0
   const opening = createOpeningHand({
     el,
@@ -137,8 +152,9 @@ function dialog(t, api, practice) {
     picture() {},
     uid: () => 'new' + serial++,
     refreshPractice: () => opening.sync(practice, true, false),
+    handSort,
   })
-  return { el, sync: opening.sync }
+  return { el, opening, sync: opening.sync, typeBtn, colorBtn }
 }
 
 test('modal waits for the local deal and same-size redraws, then stays closed until a rematch', async (t) => {
@@ -276,4 +292,162 @@ test('Practice redraws preserve the library, commanders and other seats, with on
   rotatePractice(game)
   update()
   assert.equal(el('openingHand').open, false)
+})
+
+test('mulligan dialog sorting bar and context menu stay synced, preserve London picks, and respect privacy', async (t) => {
+  const META = {
+    Forest: { maintype: 'Land', type: 'Basic Land — Forest', colors: '', cmc: 0 },
+    Island: { maintype: 'Land', type: 'Basic Land — Island', colors: '', cmc: 0 },
+    Plains: { maintype: 'Land', type: 'Basic Land — Plains', colors: '', cmc: 0 },
+    'Sol Ring': { maintype: 'Artifact', type: 'Artifact', colors: '', cmc: 1 },
+    'Swords to Plowshares': { maintype: 'Instant', type: 'Instant', colors: 'W', cmc: 1 },
+    Counterspell: { maintype: 'Instant', type: 'Instant', colors: 'U', cmc: 2 },
+    'Llanowar Elves': { maintype: 'Creature', type: 'Creature — Elf Druid', colors: 'G', cmc: 1 },
+  }
+  const getMeta = (c) => META[c.name] || null
+  const sortState = { auto: false, by: 'type' }
+  let manualOrder = []
+  let hydrated = 0
+  let menuCalls = []
+  const m = match()
+  const api = commands()
+  let currentGame = null
+  const { el, opening, sync, typeBtn, colorBtn } = dialog(t, api, null, {
+    getState: () => ({ ...sortState }),
+    orderHand: (cards) =>
+      orderHandCards(cards, { auto: sortState.auto, by: sortState.by, manualOrder, getMeta }),
+    sortNow: () => {
+      const hand = currentGame.cards.filter((c) => c.side === 0 && c.zone === 'hand')
+      manualOrder = sortHandCards(hand, sortState.by, getMeta).map((c) => c.uid)
+      opening.refreshSort()
+    },
+    setBy: (by) => {
+      sortState.by = by === 'color' ? 'color' : 'type'
+      opening.refreshSort()
+    },
+    toggleAuto: () => {
+      sortState.auto = !sortState.auto
+      opening.refreshSort()
+    },
+    hydrate: () => {
+      hydrated++
+    },
+    contextMenu: (x, y, opts) => {
+      menuCalls.push({ x, y, opts })
+    },
+  })
+
+  const rawHand = [
+    { id: 0, name: 'Forest' },
+    { id: 1, name: 'Sol Ring' },
+    { id: 2, name: 'Swords to Plowshares' },
+    { id: 3, name: 'Llanowar Elves' },
+    { id: 4, name: 'Island' },
+    { id: 5, name: 'Counterspell' },
+    { id: 6, name: 'Plains' },
+  ]
+  const byType = [
+    'Llanowar Elves',
+    'Swords to Plowshares',
+    'Counterspell',
+    'Sol Ring',
+    'Forest',
+    'Island',
+    'Plains',
+  ]
+  const byColor = [
+    'Swords to Plowshares',
+    'Counterspell',
+    'Llanowar Elves',
+    'Sol Ring',
+    'Forest',
+    'Island',
+    'Plains',
+  ]
+  currentGame = start(m, 0, rawHand)
+  sync(currentGame, false, false)
+  await tick()
+
+  const names = () => el('openingCards').children.map((tile) => tile.children[1].textContent)
+  assert.equal(el('openingSortBar').hidden, false)
+  assert.equal(el('openingSortBtn').disabled, false)
+  assert.equal(typeBtn.getAttribute('aria-pressed'), 'true')
+  assert.equal(colorBtn.getAttribute('aria-pressed'), 'false')
+  assert.equal(el('openingAutoSortBtn').getAttribute('aria-pressed'), 'false')
+  assert.deepEqual(
+    names(),
+    rawHand.map((c) => c.name),
+  )
+
+  // Manual sort by type reorders the mulligan cards immediately
+  el('openingSortBtn').click()
+  assert.deepEqual(names(), byType)
+
+  // Switch to Color and enable Auto-sort -> immediately reorders W, U, G, C(Artifact), C(Lands)
+  el('openingSortBy').onclick({ target: colorBtn })
+  assert.equal(colorBtn.getAttribute('aria-pressed'), 'true')
+  el('openingAutoSortBtn').click()
+  assert.equal(el('openingAutoSortBtn').getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(names(), byColor)
+
+  // Right-clicking #openingCards triggers the sorting context menu
+  let prevented = false
+  let stopped = false
+  el('openingCards').oncontextmenu({
+    clientX: 120,
+    clientY: 240,
+    preventDefault: () => (prevented = true),
+    stopPropagation: () => (stopped = true),
+  })
+  assert.equal(prevented, true)
+  assert.equal(stopped, true)
+  assert.deepEqual(menuCalls, [{ x: 120, y: 240, opts: { canSort: true } }])
+
+  // Take a London mulligan, select a card to bottom, switch sort mode, and confirm selection stays on the same card
+  el('openingMulligan').click()
+  currentGame = start(m, 0, rawHand)
+  sync(currentGame, false, false)
+  await tick()
+  el('openingLondon').click()
+  currentGame = start(m, 0, rawHand)
+  sync(currentGame, false, false)
+  await tick()
+  assert.deepEqual(names(), byColor)
+  // Pick 'Llanowar Elves' (index 2 in color sort, cardId 3) for bottom
+  el('openingCards').children[2].click()
+  assert.equal(el('openingCards').children[2].getAttribute('aria-pressed'), 'true')
+  assert.equal(el('openingReady').disabled, false)
+  // Switch back to Type sort: 'Llanowar Elves' moves from index 2 to index 0 and stays selected
+  el('openingSortBy').onclick({ target: typeBtn })
+  assert.deepEqual(names(), byType)
+  assert.equal(el('openingCards').children[0].getAttribute('aria-pressed'), 'true')
+  assert.equal(el('openingCards').children[2].getAttribute('aria-pressed'), 'false')
+  el('openingReady').click()
+  await tick()
+  assert.deepEqual(api.calls.at(-1), [
+    'move',
+    9,
+    { startPlayerId: 3, startZone: 'hand', cardId: 3, targetPlayerId: 3, targetZone: 'deck', x: -1, y: 0 },
+  ])
+
+  // Private hand starts hidden: cards stay unsorted (face-down), Sort disabled, right-click suppressed; Show hand reveals & hydrates
+  m.snapshot({ game_started: false })
+  currentGame = start(m, 0, rawHand)
+  sync(currentGame, false, true)
+  await tick()
+  assert.equal(opening.isRevealed(), false)
+  assert.equal(el('openingSortBtn').disabled, true)
+  assert.deepEqual(
+    el('openingCards').children.map((tile) => tile.children[0].dataset.uid),
+    currentGame.cards.filter((c) => c.side === 0 && c.zone === 'hand').map((c) => c.uid),
+  )
+  menuCalls = []
+  el('openingCards').oncontextmenu({ clientX: 10, clientY: 10, preventDefault() {}, stopPropagation() {} })
+  assert.equal(menuCalls.length, 0)
+
+  el('openingPrivacy').click()
+  assert.equal(opening.isRevealed(), true)
+  assert.equal(hydrated, 1)
+  assert.equal(el('openingSortBtn').disabled, false)
+  assert.deepEqual(names(), byType)
 })

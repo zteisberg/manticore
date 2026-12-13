@@ -2,7 +2,7 @@
 
 > **For agents:** Read this file at the start of a run and update it before finishing whenever code, plans, or builds change. Keep it high-level and scannable: track what changed, why, verification status, and what is planned next.
 
-**Last Updated:** 2026-12-12
+**Last Updated:** 2026-12-13
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
 **Integration branch:** `master` (package `manticore@0.5.1`). Use a separate [worktree and branch per task](AGENTS.md#start-each-task-in-its-own-worktree).
 **Latest Packaged Build:** `builds/Manticore-0.5.1/Manticore.exe` in the `t3/manticore-logo-concepts` worktree. The shared 0.5.0 build is unchanged.
@@ -10,6 +10,12 @@
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-13 — Hand sorting controls in mulligan dialog
+
+- Added the shared hand sorting pill (`Sort`, `Type | Color`, `Auto`) to `#openingHand`'s heading (`src/index.html`, `src/style.css`, `src/opening-hand.js`, `src/ui.js`) plus a right-click **Hand sorting** context menu on `#openingCards` (`src/menus.js`), backed by `orderHandCards()` in `src/hand-sort.js`.
+- Kept sorting state synced across the mulligan dialog, tabletop `#handSortBar`, Settings, and `localStorage` while preserving London bottom selections by card UID, respecting private-hand hiding (revealing & hydrating on `Show hand` without leaking hidden table order), and avoiding Practice mutation regressions.
+- Verified `69167e8` merged with `658fc4d` on `0.5.1`. All 105 tests, desktop and web builds, Electron `Table ready`, and visual/interactive checks at desktop (1440×900) and mobile (390×844) passed. No new Windows package.
 
 ### 2026-12-12 — Compact player summary
 

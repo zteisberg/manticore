@@ -9,6 +9,7 @@ import {
   cardPrimaryType,
   cardColorInfo,
   sortHandCards,
+  orderHandCards,
   applyHandSort,
 } from '../src/hand-sort.js'
 import { showcase } from '../src/showcase.js'
@@ -215,5 +216,17 @@ test('applyHandSort keeps non-hand and opponent cards intact, supports auto-sort
   assert.deepEqual(
     autoAfterDraw.cards.filter((c) => c.side === 0 && c.zone === 'hand').map((c) => c.uid),
     ['h4', 'h3', 'h2', 'h1'],
+  )
+
+  // orderHandCards reorders visible cards while leaving hidden slots in place
+  const mixed = [
+    { uid: 'h1', name: 'Forest' },
+    { uid: 'h-secret', hidden: true },
+    { uid: 'h2', name: 'Swords to Plowshares' },
+    { uid: 'h3', name: 'Llanowar Elves' },
+  ]
+  assert.deepEqual(
+    orderHandCards(mixed, { auto: true, by: 'type', getMeta }).map((c) => c.uid),
+    ['h3', 'h-secret', 'h2', 'h1'],
   )
 })
