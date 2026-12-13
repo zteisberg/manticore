@@ -426,22 +426,6 @@ export async function tabletop(canvas, events) {
     shell.castShadow = true
     const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: getMap(card) }), 0, 0.03)
     front.rotation.x = -pi / 2
-    const gloss = mesh(
-      group,
-      faceGeo,
-      new T.MeshPhongMaterial({
-        color: 0x000000,
-        specular: 0x94cadd,
-        shininess: 38,
-        transparent: true,
-        opacity: 0.26,
-        blending: T.AdditiveBlending,
-        depthWrite: false,
-      }),
-      0,
-      0.032,
-    )
-    gloss.rotation.x = -pi / 2
     const shadow = mesh(
       scene,
       new T.PlaneGeometry(2.8, 3.55),
@@ -464,7 +448,6 @@ export async function tabletop(canvas, events) {
       shadow,
       shell,
       aura,
-      gloss,
       badges: [],
       spark: radiance(group, 0x7effee, 2.86, 0, 0.15, 0, 0),
     }

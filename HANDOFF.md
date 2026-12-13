@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Remove specular glare overlay on tabletop cards
+
+- Removed the additive `MeshPhongMaterial` `gloss` overlay mesh from card nodes in `src/table.js`, which caught direct key-light and candle point-light specular reflections and washed out cards lying flat on the battlefield. Cards now render with their clean unlit `front` texture while keeping 3D beveled edges, drop shadows, auras, and badges.
+- Verified `cf42d3f` on `0.5.1` with 71 passing tests, desktop and web builds, Electron `Table ready`, and before/after visual checks across Table, Overhead, and Cinematic camera angles. No new Windows package.
+
 ### 2026-12-12 — Hand auto-sort toggle and manual sort (Card type / Color)
 
 - Added client-side hand sorting (`src/hand-sort.js`) supporting **Card type** (canonical MTG primary type order → mana value → color → name) and **Color** (WUBRG → Multicolor → Colorless with non-lands before lands → type → mana value → name), hydrated from local XML / Scryfall `cardMeta` with fallback for Demo cards.
