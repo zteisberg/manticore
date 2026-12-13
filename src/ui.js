@@ -44,6 +44,7 @@ import {
   List,
   RefreshCw,
   Plus,
+  ArrowUpDown,
 } from 'lucide'
 import { version } from '../package.json'
 import { tabletop } from './table.js'
@@ -60,6 +61,7 @@ import { startPractice, rotatePractice, castCommander } from './practice.js'
 import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
+import { loadHandSortSettings, saveHandSortSettings, sortHandCards, applyHandSort } from './hand-sort.js'
 const sfx = createSfx()
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
@@ -117,6 +119,7 @@ for (const [id, shape] of Object.entries({
   deSearchForm: Search,
   openCreateGame: Plus,
   lobbyRefresh: RefreshCw,
+  handSortBtn: ArrowUpDown,
 })) {
   el(id).prepend(createElement(shape))
 }
@@ -223,8 +226,204 @@ let step = 0,
     } catch {
       return false
     }
-  })()
+  })(),
+  handSort = loadHandSortSettings(),
+  handManualOrder = [],
+  handSortVersion = 0
 const cardMetaCache = new Map()
+const handMetaPromises = new Map()
+const handMetaAttempted = new Set()
+function resetHandManualOrder() {
+  handManualOrder = []
+  handSortVersion++
+}
+function visibleOwnHand(source = game) {
+  return (source?.cards || []).filter((c) => c && c.side === 0 && c.zone === 'hand' && !c.hidden)
+}
+function lookupCachedMeta(card) {
+  return card?.name ? cardMetaCache.get(card.name) || null : null
+}
+function orderedGameView(source = game) {
+  return applyHandSort(source, {
+    auto: handSort.auto,
+    by: handSort.by,
+    manualOrder: handManualOrder,
+    getMeta: lookupCachedMeta,
+  })
+}
+async function ensureHandMeta(cards, { forceRetry = false } = {}) {
+  const fetcher = window.trice?.cardMeta
+  if (!fetcher || !Array.isArray(cards) || !cards.length) return false
+  const names = []
+  const seen = new Set()
+  for (const c of cards) {
+    if (!c || c.hidden || c.art != null || !c.name) continue
+    const name = String(c.name).trim()
+    if (!name || seen.has(name) || cardMetaCache.has(name)) continue
+    if (!forceRetry && handMetaAttempted.has(name) && !handMetaPromises.has(name)) continue
+    seen.add(name)
+    names.push(name)
+  }
+  if (!names.length) return false
+
+  const waiting = []
+  const fresh = []
+  for (const name of names) {
+    if (handMetaPromises.has(name)) waiting.push(handMetaPromises.get(name))
+    else fresh.push(name)
+  }
+  let added = false
+  if (fresh.length) {
+    const req = (async () => {
+      try {
+        const res = await fetcher(fresh)
+        const stillMissing = []
+        for (const name of fresh) {
+          const info = res?.[name] || null
+          if (info) {
+            cardMetaCache.set(name, info)
+            added = true
+          } else {
+            stillMissing.push(name)
+          }
+        }
+        if (stillMissing.length && window.trice?.deckMeta) {
+          const fallback = await window.trice.deckMeta(stillMissing)
+          for (const name of stillMissing) {
+            const info = fallback?.[name] || null
+            if (info) {
+              cardMetaCache.set(name, info)
+              added = true
+            }
+          }
+        }
+      } catch {
+      } finally {
+        for (const name of fresh) {
+          handMetaAttempted.add(name)
+          handMetaPromises.delete(name)
+        }
+      }
+      return added
+    })()
+    for (const name of fresh) handMetaPromises.set(name, req)
+    waiting.push(req)
+  }
+  const results = await Promise.all(waiting)
+  return added || results.some(Boolean)
+}
+function hydrateAutoHandMeta(cards) {
+  if (!handSort.auto || inMenu || privateHand) return
+  const missing = cards.filter(
+    (c) =>
+      c &&
+      !c.hidden &&
+      c.art == null &&
+      c.name &&
+      !cardMetaCache.has(c.name) &&
+      !handMetaAttempted.has(c.name) &&
+      !handMetaPromises.has(c.name),
+  )
+  if (!missing.length) return
+  const version = handSortVersion
+  ensureHandMeta(missing).then((updated) => {
+    if (updated && handSort.auto && !inMenu && !privateHand && version === handSortVersion) {
+      render(false)
+    }
+  })
+}
+function syncHandSortUi(source = game) {
+  const bar = el('handSortBar')
+  const modeLabel = handSort.by === 'color' ? 'color' : 'card type'
+  const showBar =
+    !inMenu &&
+    !privateHand &&
+    game.players.length > 0 &&
+    (!live || (Boolean(game.started) && !game.spectating))
+  if (bar) bar.hidden = !showBar
+  const visibleCount = visibleOwnHand(source).length
+  const sortBtn = el('handSortBtn')
+  if (sortBtn) {
+    sortBtn.disabled = visibleCount < 2
+    sortBtn.title = `Sort hand by ${modeLabel}`
+  }
+  for (const btn of el('handSortBy')?.querySelectorAll('button[data-sort]') || []) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.sort === handSort.by))
+  }
+  const autoBtn = el('handAutoSortBtn')
+  if (autoBtn) {
+    autoBtn.setAttribute('aria-pressed', String(handSort.auto))
+    autoBtn.title = handSort.auto
+      ? `Auto-sort hand is on (${modeLabel}) · Click to turn off`
+      : `Automatically keep hand sorted by ${modeLabel}`
+  }
+  if (el('optHandAutoSort')) el('optHandAutoSort').checked = handSort.auto
+  if (el('optHandSortBy')) el('optHandSortBy').value = handSort.by
+}
+async function sortHandNow(by = handSort.by, { silent = false } = {}) {
+  const nextBy = by === 'color' ? 'color' : 'type'
+  if (nextBy !== handSort.by) {
+    handSort = saveHandSortSettings({ ...handSort, by: nextBy })
+  }
+  syncHandSortUi()
+  const hand = visibleOwnHand(game)
+  if (hand.length < 2) {
+    if (!silent) toast('Need at least 2 cards in hand to sort')
+    return
+  }
+  const version = handSortVersion
+  await ensureHandMeta(hand, { forceRetry: true })
+  if (version !== handSortVersion || inMenu) return
+  const currentHand = visibleOwnHand(game)
+  if (currentHand.length < 2) return
+  const sorted = sortHandCards(currentHand, handSort.by, lookupCachedMeta)
+  handManualOrder = sorted.map((c) => c.uid)
+  render(false)
+  sfx.play('tuck')
+  if (!silent) toast(`Sorted hand by ${handSort.by === 'color' ? 'color' : 'card type'}`)
+}
+function setHandAutoSort(nextAuto, { silent = false } = {}) {
+  const auto = Boolean(nextAuto)
+  if (handSort.auto && !auto) {
+    handManualOrder = visibleOwnHand(orderedGameView(game)).map((c) => c.uid)
+  }
+  handSort = saveHandSortSettings({ ...handSort, auto })
+  syncHandSortUi()
+  if (auto) {
+    const hand = visibleOwnHand(game)
+    if (!inMenu && game.players.length) {
+      render(false)
+      if (hand.length >= 2) sfx.play('tuck')
+      const version = handSortVersion
+      ensureHandMeta(hand, { forceRetry: true }).then((updated) => {
+        if (updated && handSort.auto && !inMenu && !privateHand && version === handSortVersion) {
+          render(false)
+        }
+      })
+    }
+    if (!silent) toast(`Auto-sort hand on (${handSort.by === 'color' ? 'color' : 'card type'})`)
+  } else if (!silent) {
+    toast('Auto-sort hand off')
+  }
+}
+function setHandSortBy(nextBy, { silent = false } = {}) {
+  const by = nextBy === 'color' ? 'color' : 'type'
+  if (by === handSort.by) return
+  handSort = saveHandSortSettings({ ...handSort, by })
+  syncHandSortUi()
+  if (handSort.auto && !inMenu && game.players.length) {
+    const hand = visibleOwnHand(game)
+    render(false)
+    if (hand.length >= 2) sfx.play('tuck')
+    const version = handSortVersion
+    ensureHandMeta(hand, { forceRetry: true }).then((updated) => {
+      if (updated && handSort.auto && !inMenu && !privateHand && version === handSortVersion) {
+        render(false)
+      }
+    })
+    if (!silent) toast(`Auto-sorting hand by ${by === 'color' ? 'color' : 'card type'}`)
+  }
+}
 function prewarmCardNames(names) {
   if (!window.trice?.isWeb || !window.trice?.cardMeta || !Array.isArray(names) || !names.length) return
   const unique = []
@@ -259,7 +458,7 @@ async function getCardMetaOne(name) {
   try {
     const res = await window.trice.cardMeta([name])
     const info = res?.[name] || null
-    cardMetaCache.set(name, info)
+    if (info) cardMetaCache.set(name, info)
     return info
   } catch {
     return null
@@ -509,6 +708,7 @@ function menu() {
   inMenu = true
   stock = []
   privateHand = false
+  resetHandManualOrder()
   clearPreview()
   game = emptyTable()
   el('connect').close()
@@ -765,16 +965,23 @@ function render(instant = false) {
   icon('privacy', privateHand ? EyeOff : Eye)
   el('steps').textContent = String(step + 1).padStart(2, '0') + ' / ' + beats.length
   el('caption').textContent = 'Demo match'
+  if (!privateHand && !handSort.auto && handManualOrder.length) {
+    const activeHandUids = new Set(visibleOwnHand(game).map((c) => c.uid))
+    handManualOrder = handManualOrder.filter((id) => activeHandUids.has(id))
+  }
+  const displayGame = orderedGameView(game)
+  syncHandSortUi(displayGame)
+  if (handSort.auto && !privateHand) hydrateAutoHandMeta(visibleOwnHand(game))
   if (el('library').open) refreshZones()
   table.set(
     privateHand
       ? {
-          ...game,
-          cards: game.cards.map((c) =>
+          ...displayGame,
+          cards: displayGame.cards.map((c) =>
             c.zone === 'hand' ? { uid: c.uid, side: c.side, zone: 'hand', hidden: true } : c,
           ),
         }
-      : game,
+      : displayGame,
     instant,
   )
 }
@@ -1282,7 +1489,8 @@ function refreshZones() {
   el('seatPicker').replaceChildren(
     ...game.players.map((x, i) => new Option(x.name, i, false, i === selectedSeat)),
   )
-  const mine = game.cards.filter((c) => c.side === selectedSeat)
+  const viewCards = selectedSeat === 0 ? orderedGameView(game).cards : game.cards
+  const mine = viewCards.filter((c) => c.side === selectedSeat)
   const reserve = mine.filter((c) => c.zone === 'sb')
   const selected = mine.filter(
     (c) => c.zone === selectedZone || (selectedZone === 'stack' && c.zone === 'sb'),
@@ -1553,6 +1761,7 @@ el('prev').onclick = () => {
 el('reset').onclick = () => {
   pause()
   clearPreview()
+  resetHandManualOrder()
   step = 0
   game = showcase(0)
   table.reset()
@@ -1912,6 +2121,7 @@ function follow(data, reset = false) {
   if (reset || last.key !== game.key || (last.started && !game.started)) clearPreview()
   let fresh = []
   if (reset || last.key !== game.key) {
+    resetHandManualOrder()
     table.reset()
     lastLogId = game.log?.at(-1)?.id || 0
     unreadChat = false
@@ -1961,6 +2171,7 @@ function practice() {
   inMenu = false
   activeSession = true
   privateHand = false
+  resetHandManualOrder()
   updateMenu()
   step = 0
   game = startPractice(deck, () => 'practice' + uid++, Number(el('count').value))
@@ -1981,6 +2192,7 @@ function launchPractice(decks, fromFile = false) {
 el('practiceSeat').onclick = () => {
   if (!deck || deck.length < 2) return
   clearPreview()
+  resetHandManualOrder()
   rotatePractice(game)
   stock = game.players[0].stock
   table.reset()
@@ -2282,9 +2494,19 @@ el('menuDisconnect').onclick = () => lobby.disconnect()
 el('menuHelp').onclick = () => el('guide').showModal()
 el('menuSettings').onclick = el('settingsBtn').onclick = () => {
   el('optPlaymatGrid').checked = playmatGrid
+  syncHandSortUi()
   syncAudioUi()
   el('settingsDialog').showModal()
 }
+el('handSortBtn').onclick = () => sortHandNow()
+el('handSortBy').onclick = (e) => {
+  const btn = e.target.closest('button[data-sort]')
+  if (!btn) return
+  setHandSortBy(btn.dataset.sort)
+}
+el('handAutoSortBtn').onclick = () => setHandAutoSort(!handSort.auto)
+el('optHandAutoSort').onchange = () => setHandAutoSort(el('optHandAutoSort').checked)
+el('optHandSortBy').onchange = () => setHandSortBy(el('optHandSortBy').value)
 el('optPlaymatGrid').onchange = () => {
   playmatGrid = el('optPlaymatGrid').checked
   try {
@@ -2382,6 +2604,11 @@ async function start() {
     move,
     browse,
     inspect,
+    handSort: {
+      getState: () => ({ ...handSort }),
+      sortBy: (mode) => sortHandNow(mode),
+      toggleAuto: () => setHandAutoSort(!handSort.auto),
+    },
     spawnLocalToken: (opts = {}) => {
       if (!edit()) return
       if (opts.transformCard) {
@@ -2447,6 +2674,7 @@ async function start() {
   updateSources()
   el('source').hidden = false
   syncDrawerVisibility()
+  syncHandSortUi()
   menu()
   animateMenuHair(el('mainMenu'))
   el('loading').hidden = true

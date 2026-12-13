@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-12 — Hand auto-sort toggle and manual sort (Card type / Color)
+
+- Added client-side hand sorting (`src/hand-sort.js`) supporting **Card type** (canonical MTG primary type order → mana value → color → name) and **Color** (WUBRG → Multicolor → Colorless with non-lands before lands → type → mana value → name), hydrated from local XML / Scryfall `cardMeta` with fallback for Demo cards.
+- Added a tabletop `#handSortBar` pill dock above the footer (`src/index.html`, `src/style.css`, `src/ui.js`) with a manual **Sort** button, **Type | Color** selector, and **Auto** toggle persisted under `manticore:handSort`, synced with a new **Hand** section in `#settingsDialog` and hand-card right-click context menu shortcuts (`src/menus.js`). Auto-sort keeps newly drawn/returned cards ordered automatically; manual sort preserves the sorted order across server updates while appending new draws to the right edge.
+- Verified `4e8f255` on `0.5.1` with 71 passing tests (`test/hand-sort.test.js`), desktop & web builds, Electron `Table ready`, and visual layout checks across 2p, 4p, 8p, card drawer open, and Settings. No new Windows package.
+
 ### 2026-12-12 — Deck deletion in local library
 
 - Added `remove(record)` to `src/deck-library.js` (deleting the IndexedDB entry atomically, switching to the most recently updated remaining deck when deleting the active deck, or creating a fresh `Untitled Deck` if the last deck is removed) and added a `Delete` button with inline `Confirm delete` / `Cancel` confirmation on each tile in **My decks** (`src/brew.js`), along with a `Current` label on the active deck.

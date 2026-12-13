@@ -47,6 +47,7 @@ export function createMenus({
   browse,
   inspect,
   spawnLocalToken,
+  handSort,
 }) {
   const menuEl = el('contextMenu')
   let menuOpen = false
@@ -994,6 +995,22 @@ export function createMenus({
     showCardMenuWithRelated(card, x, y, items, { own: true, allowRelated: true })
   }
 
+  function handSortMenuItems() {
+    if (!handSort) return []
+    const state = handSort.getState?.() || { auto: false, by: 'type' }
+    return [
+      'sep',
+      { label: 'Sort hand by card type', onClick: () => handSort.sortBy('type') },
+      { label: 'Sort hand by color', onClick: () => handSort.sortBy('color') },
+      {
+        label: state.auto
+          ? `✓ Auto-sort hand (${state.by === 'color' ? 'Color' : 'Type'})`
+          : 'Auto-sort hand',
+        onClick: () => handSort.toggleAuto(),
+      },
+    ]
+  }
+
   function openCardMenu(card, x, y) {
     const game = getGame()
     const table = getTable()
@@ -1023,6 +1040,7 @@ export function createMenus({
         items.push({ label: 'Clone as token', onClick: () => cloneCardAsToken(card) })
       }
       if (!card.hidden) items.push({ label: 'Inspect card', onClick: () => table.inspect(card) })
+      if (card.side === 0 && card.zone === 'hand' && !card.hidden) items.push(...handSortMenuItems())
       showCardMenuWithRelated(card, x, y, items, {
         own: card.side === 0,
         allowRelated: Boolean(spawnLocalToken),
@@ -1164,6 +1182,7 @@ export function createMenus({
         },
         'sep',
         { label: 'Inspect card', onClick: () => table.inspect(card) },
+        ...handSortMenuItems(),
       )
     } else {
       // Graveyard, Exile, Stack/Command Zone, or Sideboard card

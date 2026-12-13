@@ -99,6 +99,29 @@
           </div>
         </div>
       </aside>
+      <div id="handSortBar" class="hand-sort-bar" role="group" aria-label="Hand sorting" hidden>
+        <button type="button" id="handSortBtn" class="hand-sort-btn" title="Sort hand by card type">
+          <span>Sort</span>
+        </button>
+        <div class="hand-sort-by" id="handSortBy" role="group" aria-label="Sort hand by">
+          <button type="button" data-sort="type" aria-pressed="true" title="Sort hand by card type">
+            Type
+          </button>
+          <button type="button" data-sort="color" aria-pressed="false" title="Sort hand by color">
+            Color
+          </button>
+        </div>
+        <button
+          type="button"
+          id="handAutoSortBtn"
+          class="hand-auto-btn"
+          aria-pressed="false"
+          title="Automatically keep hand sorted as you draw cards"
+        >
+          <span class="hand-auto-dot" aria-hidden="true"></span>
+          <span>Auto</span>
+        </button>
+      </div>
       <footer>
         <div id="demo">
           <div class="overline" id="caption">Demo match</div>
@@ -378,6 +401,28 @@
           </span>
           <input type="checkbox" id="optPlaymatGrid" class="toggle-switch" />
         </label>
+      </section>
+      <section class="settings-section">
+        <small>Hand</small>
+        <div class="setting-stack">
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>Auto-sort hand</strong>
+              <span>Automatically keep cards in your hand sorted as you draw or return them.</span>
+            </span>
+            <input type="checkbox" id="optHandAutoSort" class="toggle-switch" />
+          </label>
+          <label class="setting-row">
+            <span class="setting-copy">
+              <strong>Hand sort order</strong>
+              <span>Choose whether hand sorting groups cards by card type or color.</span>
+            </span>
+            <select id="optHandSortBy" class="setting-select" aria-label="Hand sort order">
+              <option value="type">Card type</option>
+              <option value="color">Color</option>
+            </select>
+          </label>
+        </div>
       </section>
       <section class="settings-section">
         <small>Audio</small>
