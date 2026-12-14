@@ -2,7 +2,7 @@
 
 > **For agents:** Read this file at the start of a run and update it before finishing whenever code, plans, or builds change. Keep it high-level and scannable: track what changed, why, verification status, and what is planned next.
 
-**Last Updated:** 2026-12-13
+**Last Updated:** 2026-12-14
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
 **Integration branch:** `master` (package `manticore@0.5.1`). Use a separate [worktree and branch per task](AGENTS.md#start-each-task-in-its-own-worktree).
 **Latest Packaged Build:** `builds/Manticore-0.5.1/Manticore.exe` in the `t3/manticore-logo-concepts` worktree. The shared 0.5.0 build is unchanged.
@@ -10,6 +10,12 @@
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-14 — Fix collapsed lobby players list
+
+- Disabled flex shrinking (`flex: 0 0 auto`) on `.user-row` (plus `.room-btn` and `.game-row`) in `src/style.css` so `overflow: hidden` rows in the flex-column `#roomUsers` list no longer collapse to padding-only slivers when rooms have many players, and laid out Rooms and Players side-by-side in the `<= 820px` sidebar.
+- Updated `src/lobby.js` to render the full room roster without the 200-player cutoff, highlight the signed-in player (`.user-row.self`), and skip redundant `#roomUsers` DOM rebuilds on unrelated chat/game updates while preserving scroll position.
+- Verified `eb311c5` integrated with `ac478c2` on `0.5.1` with 165/165 tests (`test/lobby.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and live Rooster Ranges Electron captures across `1440×900`, `1024×650`, and `760×700`. No new Windows package.
 
 ### 2026-12-13 — Keep the inspector closed on single card clicks
 

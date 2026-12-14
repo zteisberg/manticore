@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   CREATE_GAME_STORAGE_KEY,
   DEFAULT_CREATE_GAME_PREFS,
@@ -45,10 +48,14 @@ function makeFakeElement(tag = 'div') {
       return this.attrs.get(k) ?? null
     },
     append(...items) {
-      this.children.push(...items)
+      for (const item of items) {
+        if (item?.tagName === 'FRAGMENT') this.children.push(...item.children)
+        else this.children.push(item)
+      }
     },
     replaceChildren(...items) {
-      this.children = [...items]
+      this.children = []
+      this.append(...items)
     },
     closest() {
       return null
@@ -728,4 +735,122 @@ test('createLobby auto-reconnects remembered login on reload without blocking in
   } finally {
     dom.restore()
   }
+})
+
+test('createLobby renders all room players without 200-row cap, highlights self, and preserves scroll on unrelated updates', async () => {
+  const dom = installFakeDom()
+  let onStateCb = null
+
+  const manyUsers = Array.from({ length: 340 }, (_, i) => ({
+    name: `Player_${String(340 - i).padStart(3, '0')}`,
+    level: 3,
+  }))
+  manyUsers.push({ name: 'OsmoDad', level: 3 })
+
+  const makeState = ({ activeRoomId = 1, users = manyUsers, chat = [] } = {}) => ({
+    status: 'connected',
+    connected: true,
+    server: { name: 'Rooster Ranges', host: 'server.cockatrice.us', port: 443, transport: 'wss' },
+    user: { name: 'Osmodad' },
+    latencyMs: 95,
+    activeRoomId,
+    rooms: [
+      {
+        id: 1,
+        name: 'Magic',
+        joined: true,
+        playerCount: users.length,
+        gameCount: 1,
+        users,
+        games: [],
+        chat,
+        gameTypes: [],
+      },
+      {
+        id: 2,
+        name: 'CompEDH',
+        joined: true,
+        playerCount: 2,
+        gameCount: 0,
+        users: [{ name: 'Zeta' }, { name: 'Alpha' }],
+        games: [],
+        chat: [],
+        gameTypes: [],
+      },
+    ],
+    joinedGames: [],
+    error: '',
+    needsActivation: null,
+  })
+
+  try {
+    globalThis.window = {
+      trice: {
+        isWeb: true,
+        server: {
+          onState: (cb) => {
+            onStateCb = cb
+          },
+          profiles: async () => ({ presets: [], saved: [], lastProfileId: '', canSaveSecrets: false }),
+          state: async () => makeState(),
+        },
+      },
+    }
+
+    const lobby = createLobby({
+      el: dom.el,
+      toast: () => {},
+      onEnterGame: () => {},
+      onLeaveLive: () => {},
+      onStateChange: () => {},
+      storage: mockStorage(),
+    })
+    await lobby.init()
+
+    const usersEl = dom.el('roomUsers')
+    assert.equal(dom.el('roomUsersTitle').textContent, 'Players (341)')
+    assert.equal(usersEl.children.length, 341)
+    assert.equal(usersEl.children[0].textContent, 'OsmoDad')
+    assert.equal(usersEl.children[0].className, 'user-row self')
+    assert.equal(usersEl.children[1].textContent, 'Player_001')
+    assert.equal(usersEl.children[1].className, 'user-row')
+    assert.equal(usersEl.children.at(-1).textContent, 'Player_340')
+
+    // Unrelated room updates (chat, ping, games) must not replace DOM rows or disturb scrollTop.
+    const firstRowRef = usersEl.children[0]
+    usersEl.scrollTop = 420
+    onStateCb(makeState({ chat: [{ name: 'Someone', message: 'gl hf', type: 'UserMessage' }] }))
+    assert.equal(usersEl.children[0], firstRowRef)
+    assert.equal(usersEl.scrollTop, 420)
+
+    // Same-room roster updates preserve scrollTop.
+    onStateCb(makeState({ users: [...manyUsers, { name: 'ZzNewPlayer', level: 3 }] }))
+    assert.equal(dom.el('roomUsersTitle').textContent, 'Players (342)')
+    assert.equal(usersEl.children.length, 342)
+    assert.equal(usersEl.children.at(-1).textContent, 'ZzNewPlayer')
+    assert.equal(usersEl.scrollTop, 420)
+
+    // Switching rooms resets scrollTop and renders the new room's sorted roster.
+    onStateCb(makeState({ activeRoomId: 2 }))
+    assert.equal(dom.el('roomUsersTitle').textContent, 'Players (2)')
+    assert.deepEqual(
+      usersEl.children.map((c) => c.textContent),
+      ['Alpha', 'Zeta'],
+    )
+    assert.equal(usersEl.scrollTop, 0)
+  } finally {
+    dom.restore()
+  }
+})
+
+test('lobby user rows cannot collapse vertically inside the flex-column user list', () => {
+  const cssPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/style.css')
+  const css = fs.readFileSync(cssPath, 'utf8')
+  const match = css.match(/\.user-row\s*\{([^}]*)\}/)
+  assert.ok(match, 'expected .user-row rule in src/style.css')
+  assert.match(
+    match[1],
+    /\bflex\s*:\s*0\s+0\s+auto\b|\bflex-shrink\s*:\s*0\b/,
+    '.user-row has overflow: hidden inside a column flex container and must disable flex-shrink',
+  )
 })
