@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Active turn border
+
+- Added a steady glow and inset corner marks around the current player’s board in their portrait color. The shared frame textures follow turn changes independently of the optional grid. Widened the outer edges to include the command zones.
+- Verified `14db42c` with `b913b3d` on `0.5.1` with 154/154 tests, desktop and web builds, and Electron `Table ready` (exit 0). Checked Demo turns across 2–6 and 8 seats on illustrated and felt mats with the grid on and off. No live server test or new Windows package.
+
 ### 2026-12-13 — Click life totals without changing the camera
 
 - Left-click gains 1 life and right-click loses 1. Shift changes the amount to 5. Only the avatar focuses the seat, including in the compact summary. Counter clicks take priority over overlapping arrows.
@@ -464,6 +469,8 @@
 ---
 
 ## 1. Current State Summary
+
+The [seat frame](src/layout.js) highlights the active player’s board in their portrait color across 2–8 seats. It clears when there is no active turn and stays visible after the turn notice fades.
 
 [Card stats](src/card-stats.js) fall back to printed P/T when the game supplies no explicit value. Clearing a manual override restores printed stats. Hidden cards stay unmarked, and Demo faces retain their painted stats.
 
