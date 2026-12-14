@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Optional table chat in card preview drawer
+
+- Added a persisted **Chat** toggle to `#cardDrawer` (`src/drawer.js`, `src/index.html`, `src/style.css`, `src/ui.js`) so players can dock the live Table Chat & Match Log below the hovered card preview (`Both` / `Art` / `Text`), drag or keyboard-adjust the vertical split (`#drawerSplitter`, double-click to reset), or expand chat to fill the full drawer (`#drawerChatExpand`, restoring the split automatically when clicking `Both`, `Art`, or `Text`).
+- Synced unread chat badges across `#gameChatBtn` and `#drawerChatBtn`, avoided marking messages unread while docked chat is visible on the tabletop, routed `Shift+Enter` directly to `#drawerChatInput` when docked chat is open, preserved scroll position when reading earlier log lines, and showed a clean live-match placeholder in Demo/Practice/Companion modes.
+- Verified `8ff40a8` merged with `6a8b359` on `0.5.1`: 126/126 tests (including new `test/drawer.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and visual/interactive Electron captures across desktop (`1440×900`) and compact (`1024×695`) layouts. No new Windows package.
+
 ### 2026-12-13 — Clockwise turn-order seat rotation
 
 - Fixed live match seat ordering in both desktop and web `Feed` (`app/feed.cjs`, `src/web/feed.js`) to sort non-spectator players by ascending `player_id` (matching Servatrice turn order) and cyclically rotate the ring (`seats.push(...seats.splice(0, me))`) instead of extracting `me` to index 0, keeping the viewing player at seat 0 (bottom-left in 4/6/8p pods, bottom-center in 2/3/5/7p) while remaining seats follow turn order strictly clockwise around the table.

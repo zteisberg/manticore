@@ -156,21 +156,32 @@
       <canvas id="arrowOverlay" aria-hidden="true"></canvas>
       <aside id="cardDrawer" class="card-drawer" aria-label="Hovered card preview" hidden>
         <div class="drawer-head">
-          <small>Card preview</small>
-          <div class="drawer-modes" id="drawerModes" role="group" aria-label="Display mode">
+          <small id="drawerTitle">Card preview</small>
+          <div class="drawer-controls">
+            <div class="drawer-modes" id="drawerModes" role="group" aria-label="Card display mode">
+              <button
+                type="button"
+                data-mode="both"
+                aria-pressed="true"
+                title="Show card art and Oracle rules text"
+              >
+                Both
+              </button>
+              <button type="button" data-mode="art" aria-pressed="false" title="Show card artwork only">
+                Art
+              </button>
+              <button type="button" data-mode="text" aria-pressed="false" title="Show Oracle rules text only">
+                Text
+              </button>
+            </div>
             <button
               type="button"
-              data-mode="both"
-              aria-pressed="true"
-              title="Show card art and Oracle rules text"
+              id="drawerChatBtn"
+              class="drawer-chat-toggle"
+              aria-pressed="false"
+              title="Show table chat in drawer"
             >
-              Both
-            </button>
-            <button type="button" data-mode="art" aria-pressed="false" title="Show card artwork only">
-              Art
-            </button>
-            <button type="button" data-mode="text" aria-pressed="false" title="Show Oracle rules text only">
-              Text
+              <span>Chat</span>
             </button>
           </div>
           <button
@@ -180,23 +191,55 @@
             aria-label="Hide card preview"
           ></button>
         </div>
-        <div id="drawerEmpty" class="drawer-empty">
-          Hover any visible card to preview its art and Oracle text.
-        </div>
-        <div id="drawerContent" class="drawer-content" hidden>
-          <div id="drawerArtWrap" class="drawer-art"><img id="drawerArt" alt="" /></div>
-          <div id="drawerTextWrap" class="drawer-body">
-            <div class="drawer-title-row">
-              <strong id="drawerName"></strong>
-              <span id="drawerCost" class="drawer-cost"></span>
+        <div id="drawerBody" class="drawer-stack">
+          <div id="drawerCardPane" class="drawer-card-pane">
+            <div id="drawerEmpty" class="drawer-empty">
+              Hover any visible card to preview its art and Oracle text.
             </div>
-            <div class="drawer-sub">
-              <span id="drawerType"></span>
-              <span id="drawerPt" class="drawer-pt"></span>
+            <div id="drawerContent" class="drawer-content" hidden>
+              <div id="drawerArtWrap" class="drawer-art"><img id="drawerArt" alt="" /></div>
+              <div id="drawerTextWrap" class="drawer-body">
+                <div class="drawer-title-row">
+                  <strong id="drawerName"></strong>
+                  <span id="drawerCost" class="drawer-cost"></span>
+                </div>
+                <div class="drawer-sub">
+                  <span id="drawerType"></span>
+                  <span id="drawerPt" class="drawer-pt"></span>
+                </div>
+                <div id="drawerStatus" class="drawer-status" hidden></div>
+                <p id="drawerText" class="drawer-oracle"></p>
+              </div>
             </div>
-            <div id="drawerStatus" class="drawer-status" hidden></div>
-            <p id="drawerText" class="drawer-oracle"></p>
           </div>
+          <div
+            id="drawerSplitter"
+            class="drawer-splitter"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Resize card preview and table chat"
+            title="Drag to resize · Double-click to reset"
+            tabindex="0"
+            hidden
+          ></div>
+          <section id="drawerChat" class="drawer-chat" aria-label="Table chat" hidden>
+            <div class="drawer-chat-head">
+              <small id="drawerChatHeading">Table chat</small>
+              <button
+                type="button"
+                id="drawerChatExpand"
+                class="drawer-chat-expand"
+                aria-pressed="false"
+                aria-label="Expand chat to fill drawer"
+                title="Expand chat to fill drawer"
+              ></button>
+            </div>
+            <div id="drawerChatLog" class="chat-log drawer-chat-log"></div>
+            <form id="drawerChatForm" class="chat-form drawer-chat-form" hidden>
+              <input id="drawerChatInput" type="text" placeholder="Message table…" autocomplete="off" />
+              <button type="submit" class="action">Send</button>
+            </form>
+          </section>
         </div>
       </aside>
       <button id="openHand" aria-haspopup="dialog" hidden>Hand <span id="handCount"></span></button>
