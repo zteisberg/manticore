@@ -62,6 +62,13 @@ import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
 import { pod } from './pods.js'
 import { layout, seatAt, accents, worldToGrid, dropZoneAt, fieldOffset } from './layout.js'
+import {
+  LAND_ROW,
+  isLandCard,
+  liveTableCoordsForPlay,
+  practiceTablePointForPlay,
+  shouldAutoPlaceLand,
+} from './land-zone.js'
 import { loadBoard, saveBoard } from './board-layout.js'
 import { setupBoardEditor } from './board-editor.js'
 import { setupPlaymats } from './playmats.js'
@@ -287,6 +294,7 @@ let step = 0,
 const cardMetaCache = new Map()
 const handMetaPromises = new Map()
 const handMetaAttempted = new Set()
+const pendingHandPlays = new Set()
 function resetHandManualOrder() {
   handManualOrder = []
   handSortVersion++
@@ -369,8 +377,33 @@ async function ensureHandMeta(cards, { forceRetry = false } = {}) {
 function canShowOwnHand() {
   return !privateHand || Boolean(opening?.isRevealed())
 }
-function hydrateAutoHandMeta(cards) {
-  if (!handSort.auto || inMenu || !canShowOwnHand()) return
+function needsHandPlayMeta(card, faceDown = false) {
+  if (faceDown || !card || card.zone !== 'hand' || card.hidden || card.faceDown || card.art != null) {
+    return false
+  }
+  if (!card.name || cardMetaCache.has(card.name)) return false
+  if (isLandCard(card, null)) return false
+  return Boolean(window.trice?.cardMeta)
+}
+function withHandPlayMeta(cards, fn, { faceDown = false, timeoutMs = 250 } = {}) {
+  const list = (Array.isArray(cards) ? cards : [cards]).filter(Boolean)
+  const missing = list.filter((c) => needsHandPlayMeta(c, faceDown))
+  if (!missing.length) return fn(list)
+  const locked = list.filter((c) => c.zone === 'hand' && !pendingHandPlays.has(c.uid))
+  if (!locked.length) return null
+  for (const c of locked) pendingHandPlays.add(c.uid)
+  const timer = new Promise((resolve) => setTimeout(resolve, timeoutMs))
+  return Promise.race([ensureHandMeta(missing), timer]).then(() => {
+    for (const c of locked) pendingHandPlays.delete(c.uid)
+    const liveCards = list
+      .map((c) => game.cards.find((x) => x.uid === c.uid && x.zone === c.zone))
+      .filter(Boolean)
+    if (!liveCards.length) return null
+    return fn(liveCards)
+  })
+}
+function hydrateHandMeta(cards) {
+  if (inMenu || !canShowOwnHand()) return
   const missing = cards.filter(
     (c) =>
       c &&
@@ -499,7 +532,17 @@ function prewarmCardNames(names) {
     unique.push(n)
     if (unique.length >= 250) break
   }
-  if (unique.length) window.trice.cardMeta(unique).catch(() => {})
+  if (unique.length) {
+    window.trice
+      .cardMeta(unique)
+      .then((res) => {
+        if (!res) return
+        for (const [name, info] of Object.entries(res)) {
+          if (info && !cardMetaCache.has(name)) cardMetaCache.set(name, info)
+        }
+      })
+      .catch(() => {})
+  }
 }
 function prewarmDeckXml(xml) {
   if (!window.trice?.isWeb || !xml || /<!DOCTYPE|<!ENTITY/i.test(xml)) return
@@ -789,7 +832,7 @@ opening = createOpeningHand({
     sortNow: () => sortHandNow(),
     setBy: (by) => setHandSortBy(by),
     toggleAuto: () => setHandAutoSort(!handSort.auto),
-    hydrate: (cards) => hydrateAutoHandMeta(cards),
+    hydrate: (cards) => hydrateHandMeta(cards),
     contextMenu: (x, y, opts) => menus?.openOpeningHandMenu(x, y, opts),
   },
 })
@@ -1308,7 +1351,7 @@ function render(instant = false) {
   }
   const displayGame = orderedGameView(game)
   syncHandSortUi(displayGame)
-  if (handSort.auto && canShowOwnHand()) hydrateAutoHandMeta(visibleOwnHand(game))
+  if (canShowOwnHand()) hydrateHandMeta(visibleOwnHand(game))
   if (el('library').open) refreshZones()
   table.set(
     privateHand
@@ -1377,7 +1420,7 @@ function fieldCenter(side) {
   const seat = seatAt(side, game.players.length)
   return { ...seat, x: seat.x + fieldOffset(side, game.players.length, board) }
 }
-function move(card, p, under = null) {
+function move(card, p, under = null, opts = {}) {
   const targetZone = dropZoneAt(game, p, under, board)
   if (canPlay()) {
     if (card.ownerId !== game.meId) return
@@ -1424,19 +1467,26 @@ function move(card, p, under = null) {
       )
       return
     }
-    const { gx, gy } = worldToGrid(game, card.side, p, board)
-    sfx.play('play', { local: true })
-    runGameCmd(
-      window.trice.game.moveCard(game.gameId, {
-        startPlayerId: game.meId,
-        startZone: card.zone,
-        cardId: card.cardId,
-        targetPlayerId: game.meId,
-        targetZone: 'table',
-        x: gx,
-        y: gy,
-      }),
-    )
+    withHandPlayMeta(card, ([current]) => {
+      if (!canPlay() || !current || current.ownerId !== game.meId) return
+      const drop = opts.isDrop ? worldToGrid(game, current.side, p, board) : null
+      const { x, y } = liveTableCoordsForPlay(current, {
+        meta: lookupCachedMeta(current),
+        drop,
+      })
+      sfx.play('play', { local: true })
+      runGameCmd(
+        window.trice.game.moveCard(game.gameId, {
+          startPlayerId: game.meId,
+          startZone: current.zone,
+          cardId: current.cardId,
+          targetPlayerId: game.meId,
+          targetZone: 'table',
+          x,
+          y,
+        }),
+      )
+    })
     return
   }
   if (!edit() || card.hidden) return
@@ -1467,33 +1517,44 @@ function move(card, p, under = null) {
     sfx.play(zoneCue(targetZone))
     return
   }
-  if (deck) castCommander(game, card)
-  const other = layout(game, board).positions.filter(
-    (o) => o.card.zone === 'table' && card.uid !== o.card.uid,
-  )
-  const x = Math.min(10, Math.max(-10, p.x))
-  if (card.zone === 'grave') game.players[card.side].grave = Math.max(0, game.players[card.side].grave - 1)
-  if (card.zone === 'rfg') game.players[card.side].rfg = Math.max(0, game.players[card.side].rfg - 1)
-  Object.assign(card, {
-    zone: 'table',
-    world: true,
-    scale: seatAt(card.side, game.players.length).scale,
-    // Practice stores positions relative to the original mat across layout and seat changes.
-    x: x - fieldOffset(card.side, game.players.length, board),
-    z: Math.min(6, Math.max(-6, p.z)),
+  withHandPlayMeta(card, ([ready]) => {
+    if (!edit() || !ready || ready.hidden) return
+    const current = game.cards.find((c) => c.uid === ready.uid) || ready
+    const point = practiceTablePointForPlay(game, current, p, {
+      meta: lookupCachedMeta(current),
+      board,
+      isDrop: Boolean(opts.isDrop),
+    })
+    if (deck) castCommander(game, current)
+    const other = layout(game, board).positions.filter(
+      (o) => o.card.zone === 'table' && current.uid !== o.card.uid,
+    )
+    const x = Math.min(10, Math.max(-10, point.x))
+    if (current.zone === 'grave')
+      game.players[current.side].grave = Math.max(0, game.players[current.side].grave - 1)
+    if (current.zone === 'rfg')
+      game.players[current.side].rfg = Math.max(0, game.players[current.side].rfg - 1)
+    Object.assign(current, {
+      zone: 'table',
+      world: true,
+      scale: seatAt(current.side, game.players.length).scale,
+      // Practice stores positions relative to the original mat across layout and seat changes.
+      x: x - fieldOffset(current.side, game.players.length, board),
+      z: Math.min(6, Math.max(-6, point.z)),
+    })
+    current.lift = Math.max(
+      0.075,
+      ...other.filter((o) => Math.hypot(o.x - x, o.z - current.z) < 1.95 * o.scale).map((o) => o.y + 0.095),
+    )
+    render()
+    sfx.play('play')
   })
-  card.lift = Math.max(
-    0.075,
-    ...other.filter((o) => Math.hypot(o.x - x, o.z - card.z) < 1.95 * o.scale).map((o) => o.y + 0.095),
-  )
-  render()
-  sfx.play('play')
 }
-function moveMany(cards, p, under = null) {
+function moveMany(cards, p, under = null, opts = {}) {
   const list = (cards || []).filter((c) => c && c.side === 0)
   if (!list.length) return
   if (list.length === 1) {
-    move(list[0], p, under)
+    move(list[0], p, under, opts)
     return
   }
   const targetZone = dropZoneAt(game, p, under, board)
@@ -1542,38 +1603,48 @@ function moveMany(cards, p, under = null) {
       }
       return
     }
-    const { gx, gy } = worldToGrid(game, 0, p, board)
-    sfx.play('play', { local: true, count: owned.length, echoCount: owned.length })
-    owned.forEach((card, i) => {
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: card.zone,
-          cardId: card.cardId,
-          targetPlayerId: game.meId,
-          targetZone: 'table',
-          x: gx + i * 3,
-          y: gy,
-        }),
-      )
+    withHandPlayMeta(owned, (ready) => {
+      if (!canPlay()) return
+      const activeOwned = ready.filter((c) => c.ownerId === game.meId)
+      if (!activeOwned.length) return
+      const { gx, gy } = worldToGrid(game, 0, p, board)
+      sfx.play('play', { local: true, count: activeOwned.length, echoCount: activeOwned.length })
+      let colIdx = 0
+      for (const card of activeOwned) {
+        const meta = lookupCachedMeta(card)
+        const autoLand = shouldAutoPlaceLand(card, 'table', { meta })
+        const coords = liveTableCoordsForPlay(card, {
+          meta,
+          drop: opts.isDrop ? { gx: gx + colIdx * 3, gy } : null,
+        })
+        if (opts.isDrop && (!autoLand || gy === LAND_ROW)) colIdx++
+        runGameCmd(
+          window.trice.game.moveCard(game.gameId, {
+            startPlayerId: game.meId,
+            startZone: card.zone,
+            cardId: card.cardId,
+            targetPlayerId: game.meId,
+            targetZone: 'table',
+            x: coords.x,
+            y: coords.y,
+          }),
+        )
+      }
     })
     return
   }
   if (!edit()) return
-  const scale = seatAt(0, game.players.length).scale
-  const stepX = 1.75 * scale
-  const startX = p.x - ((list.length - 1) * stepX) / 2
-  list.forEach((c, i) => {
-    const card = game.cards.find((x) => x.uid === c.uid) || c
-    if (!card || card.hidden) return
-    if (
-      targetZone === 'hand' ||
-      targetZone === 'grave' ||
-      targetZone === 'rfg' ||
-      targetZone === 'deck' ||
-      targetZone === 'stack'
-    ) {
-      if (card.zone === targetZone && targetZone !== 'deck') return
+  if (
+    targetZone === 'hand' ||
+    targetZone === 'grave' ||
+    targetZone === 'rfg' ||
+    targetZone === 'deck' ||
+    targetZone === 'stack'
+  ) {
+    for (const c of list) {
+      const card = game.cards.find((x) => x.uid === c.uid) || c
+      if (!card || card.hidden) continue
+      if (card.zone === targetZone && targetZone !== 'deck') continue
       if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
       if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
       if (targetZone === 'deck') {
@@ -1587,23 +1658,73 @@ function moveMany(cards, p, under = null) {
         if (targetZone === 'grave') game.players[0].grave = (game.players[0].grave || 0) + 1
         if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
       }
-      return
     }
-    if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
-    if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
-    if (deck) castCommander(game, card)
-    Object.assign(card, {
-      zone: 'table',
-      world: true,
-      scale,
-      x: Math.min(10, Math.max(-10, startX + i * stepX)) - fieldOffset(0, game.players.length, board),
-      z: Math.min(6, Math.max(-6, p.z)),
-      lift: 0.075,
-    })
+    table?.clearSelection?.()
+    render()
+    sfx.play(zoneCue(targetZone), { count: list.length })
+    return
+  }
+  withHandPlayMeta(list, (ready) => {
+    if (!edit()) return
+    const scale = seatAt(0, game.players.length).scale
+    const stepX = 1.75 * scale
+    const dropInLandRow = Boolean(opts.isDrop && worldToGrid(game, 0, p, board).gy === LAND_ROW)
+    const entries = ready
+      .map((c) => game.cards.find((x) => x.uid === c.uid) || c)
+      .filter((card) => card && !card.hidden)
+      .map((card) => {
+        const meta = lookupCachedMeta(card)
+        const autoLand = !dropInLandRow && shouldAutoPlaceLand(card, 'table', { meta })
+        return { card, meta, autoLand }
+      })
+    if (!entries.length) return
+    const fanCount = entries.filter((e) => !e.autoLand).length
+    const startX = p.x - ((fanCount - 1) * stepX) / 2
+    const placedLands = []
+    const existingTable = layout(game, board)
+      .positions.filter((o) => o.card.zone === 'table' && !entries.some((e) => e.card.uid === o.card.uid))
+      .map((o) => ({ x: o.x, z: o.z, y: o.y, scale: o.scale }))
+    let fanIdx = 0
+    for (const { card, meta, autoLand } of entries) {
+      if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
+      if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+      if (deck) castCommander(game, card)
+      let targetX
+      let targetZ
+      if (autoLand) {
+        const spot = practiceTablePointForPlay(game, card, p, {
+          meta,
+          board,
+          isDrop: false,
+          extraOccupied: placedLands,
+        })
+        placedLands.push(spot)
+        targetX = Math.min(10, Math.max(-10, spot.x))
+        targetZ = Math.min(6, Math.max(-6, spot.z))
+      } else {
+        targetX = Math.min(10, Math.max(-10, startX + fanIdx * stepX))
+        targetZ = Math.min(6, Math.max(-6, p.z))
+        fanIdx++
+      }
+      const lift = Math.max(
+        0.075,
+        ...existingTable
+          .filter((o) => Math.hypot(o.x - targetX, o.z - targetZ) < 1.95 * o.scale)
+          .map((o) => o.y + 0.095),
+      )
+      existingTable.push({ x: targetX, z: targetZ, y: lift, scale })
+      Object.assign(card, {
+        zone: 'table',
+        world: true,
+        scale,
+        x: targetX - fieldOffset(0, game.players.length, board),
+        z: targetZ,
+        lift,
+      })
+    }
+    render()
+    sfx.play(zoneCue(targetZone), { count: entries.length })
   })
-  if (targetZone !== 'table') table?.clearSelection?.()
-  render()
-  sfx.play(zoneCue(targetZone), { count: list.length })
 }
 function dblclickMany(cards) {
   const list = (cards || []).filter((c) => c && c.side === 0)
@@ -1645,23 +1766,28 @@ function dblclickMany(cards) {
   if (!playableCards.length) return
   if (canPlay()) {
     const owned = playableCards.filter((c) => c.ownerId === game.meId)
-    if (owned.length) {
-      sfx.play('play', { local: true, count: owned.length, echoCount: owned.length })
-    }
-    for (const c of owned) {
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: c.zone,
-          cardId: c.cardId,
-          targetPlayerId: game.meId,
-          targetZone: 'table',
-          x: -1,
-          y: 0,
-        }),
-      )
-    }
-    table?.clearSelection?.()
+    if (!owned.length) return
+    withHandPlayMeta(owned, (ready) => {
+      if (!canPlay()) return
+      const activeOwned = ready.filter((c) => c.ownerId === game.meId)
+      if (!activeOwned.length) return
+      sfx.play('play', { local: true, count: activeOwned.length, echoCount: activeOwned.length })
+      for (const c of activeOwned) {
+        const { x, y } = liveTableCoordsForPlay(c, { meta: lookupCachedMeta(c) })
+        runGameCmd(
+          window.trice.game.moveCard(game.gameId, {
+            startPlayerId: game.meId,
+            startZone: c.zone,
+            cardId: c.cardId,
+            targetPlayerId: game.meId,
+            targetZone: 'table',
+            x,
+            y,
+          }),
+        )
+      }
+      table?.clearSelection?.()
+    })
     return
   }
   moveMany(playableCards, fieldCenter(0))
@@ -1674,18 +1800,22 @@ function dblclick(card) {
   if (card.zone === 'hand' || card.zone === 'stack') {
     if (canPlay()) {
       if (card.ownerId !== game.meId) return
-      sfx.play('play', { local: true })
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: card.zone,
-          cardId: card.cardId,
-          targetPlayerId: game.meId,
-          targetZone: 'table',
-          x: -1,
-          y: 0,
-        }),
-      )
+      withHandPlayMeta(card, ([current]) => {
+        if (!canPlay() || !current || current.ownerId !== game.meId) return
+        const { x, y } = liveTableCoordsForPlay(current, { meta: lookupCachedMeta(current) })
+        sfx.play('play', { local: true })
+        runGameCmd(
+          window.trice.game.moveCard(game.gameId, {
+            startPlayerId: game.meId,
+            startZone: current.zone,
+            cardId: current.cardId,
+            targetPlayerId: game.meId,
+            targetZone: 'table',
+            x,
+            y,
+          }),
+        )
+      })
       return
     }
     if (!edit()) return
@@ -1979,20 +2109,49 @@ function inspect(card, img) {
     el('actions').append(b)
   }
   if (canPlay() && card.ownerId === game.meId) {
-    const moveTo = (targetZone, extra = {}) =>
-      runGameCmd(
+    const moveTo = (targetZone, extra = {}) => {
+      if (targetZone === 'table') {
+        return withHandPlayMeta(
+          card,
+          ([current]) => {
+            if (!canPlay() || !current || current.ownerId !== game.meId) return
+            const coords = liveTableCoordsForPlay(current, {
+              meta: lookupCachedMeta(current),
+              faceDown: Boolean(extra.faceDown),
+              x: extra.x,
+              y: extra.y,
+            })
+            return runGameCmd(
+              window.trice.game.moveCard(game.gameId, {
+                startPlayerId: game.meId,
+                startZone: current.zone,
+                cardId: current.cardId,
+                targetPlayerId: game.meId,
+                targetZone,
+                x: coords.x,
+                y: coords.y,
+                faceDown: extra.faceDown,
+                tapped: extra.tapped,
+              }),
+            )
+          },
+          { faceDown: Boolean(extra.faceDown) },
+        )
+      }
+      return runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
           startZone: card.zone,
           cardId: card.cardId,
           targetPlayerId: game.meId,
           targetZone,
-          x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+          x: extra.x ?? 0,
           y: extra.y ?? 0,
           faceDown: extra.faceDown,
           tapped: extra.tapped,
         }),
       )
+    }
     if (card.zone === 'table') {
       action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
       action(card.attacking ? 'Stop attacking' : 'Attack', () =>
@@ -3051,8 +3210,8 @@ async function start() {
     dblclick,
     dblclickMany,
     draw,
-    move,
-    moveMany,
+    move: (card, p, under) => move(card, p, under, { isDrop: true }),
+    moveMany: (cards, p, under) => moveMany(cards, p, under, { isDrop: true }),
     arrow,
     inspect,
     browse,
@@ -3101,6 +3260,10 @@ async function start() {
     draw,
     tap,
     move,
+    playCard: (card) => move(card, fieldCenter(card.side)),
+    playCards: (cards) => moveMany(cards, fieldCenter(0)),
+    getCardMeta: lookupCachedMeta,
+    withHandPlayMeta,
     browse,
     inspect,
     handSort: {
