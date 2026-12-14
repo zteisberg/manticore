@@ -140,17 +140,54 @@ function commandZoneSpan(spot, seat, multi) {
     maxFan: Math.min(2.35 * s, available),
   }
 }
+
+// A viewer's seat rotation changes the order of the incoming cards. Resolve
+// attachments across the whole battlefield before measuring any one seat.
+function battlefield(cards) {
+  const field = cards.filter((c) => c.zone === 'table')
+  const ids = new Set(field.map((c) => c.uid))
+  const children = new Map()
+  for (const card of field) {
+    if (card.parent == null || !ids.has(card.parent)) continue
+    if (!children.has(card.parent)) children.set(card.parent, [])
+    children.get(card.parent).push(card)
+  }
+
+  for (const group of children.values()) {
+    group.sort((a, b) => a.ownerId - b.ownerId || a.cardId - b.cardId)
+  }
+
+  const stacks = new Map()
+  const attached = new Set()
+  // Only walk from roots. Cycles have no root and keep their grid positions.
+  for (const host of field) {
+    if (!children.has(host.uid) || ids.has(host.parent)) continue
+    const stack = [...children.get(host.uid)]
+    for (let i = 0; i < stack.length; i++) {
+      const { uid } = stack[i]
+      attached.add(uid)
+      if (children.has(uid)) stack.push(...children.get(uid))
+    }
+    stacks.set(host.uid, stack)
+  }
+  return { hosts: field.filter((c) => !attached.has(c.uid)), stacks }
+}
+
+function fieldGrid(hosts, side, multi) {
+  const field = hosts.filter((c) => c.side === side)
+  const width = Math.max(5, ...field.map((c) => Math.floor((c.gx || 0) / 3) + 1))
+  const step = Math.min(2.3, (multi ? 10.55 : 11.15) / width)
+  return { field, width, step }
+}
+
 export function layout(game, board) {
   const total = game.players.length,
     multi = total > 2,
     positions = [],
-    seats = [],
-    byId = new Map()
+    seats = []
+  const { hosts, stacks } = battlefield(game.cards)
   function add(card, x, z, y = 0.075, yaw = 0, scale = 1, tilt = 0) {
-    const spot = { card, x, y, z, yaw, scale, tilt }
-    byId.set(card.uid, spot)
-    positions.push(spot)
-    return spot
+    positions.push({ card, x, y, z, yaw, scale, tilt })
   }
   for (let side = 0; side < total; side++) {
     const seat = seatAt(side, total),
@@ -204,9 +241,7 @@ export function layout(game, board) {
         )
       })
     }
-    const field = cards.filter((c) => c.zone === 'table')
-    const width = Math.max(5, ...field.map((c) => Math.floor((c.gx || 0) / 3) + 1))
-    const step = Math.min(2.3, (multi ? 10.55 : 11.15) / width)
+    const { field, width, step } = fieldGrid(hosts, side, multi)
     const occupied = new Map()
     for (const c of field) {
       if (c.world || (!multi && c.gx == null)) {
@@ -229,7 +264,7 @@ export function layout(game, board) {
         row = Math.max(0, Math.min(2, c.gy))
       const k = col + '-' + row
       const level = occupied.get(k) || 0
-      occupied.set(k, level + 1)
+      occupied.set(k, level + 1 + (stacks.get(c.uid)?.length || 0))
       const dx = (col - (width - 1) * 0.5) * step + sub * step * 0.17
       const z = cz + sign * ((row - 1) * 1.85 + 0.24 * sub) * s
       add(
@@ -258,14 +293,25 @@ export function layout(game, board) {
       )
     }
   }
-  for (const pos of positions) {
-    const parent = byId.get(pos.card.parent)
-    if (parent) {
-      pos.x = parent.x - 0.54 * parent.scale
-      pos.z = parent.z + 0.36 * parent.scale
-      pos.y = parent.y + 0.087
-      pos.scale = parent.scale * 0.85
-    }
+  // Raise the host so even the lowest attachment clears the mat. Limit
+  // the fan to keep large stacks from spreading across adjacent cards.
+  for (const host of positions) {
+    const stack = stacks.get(host.card.uid)
+    if (!stack) continue
+    const layer = 0.085 * host.scale
+    const spread = Math.min(1, 2 / stack.length) * host.scale
+    host.y += stack.length * layer
+    stack.forEach((card, i) => {
+      const depth = i + 1
+      add(
+        card,
+        host.x - 0.4 * spread * depth,
+        host.z + 0.22 * spread * depth,
+        host.y - layer * depth,
+        card.tapped ? -Math.PI / 2 : 0,
+        host.scale * 0.96,
+      )
+    })
   }
   return { positions, seats }
 }
@@ -380,9 +426,7 @@ export function worldToGrid(game, side, p, board) {
   const multi = total > 2
   const { sign, x, z: cz, scale: s } = seatAt(side, total)
   const cx = x + fieldOffset(side, total, board)
-  const field = game.cards.filter((c) => c.side === side && c.zone === 'table')
-  const width = Math.max(5, ...field.map((c) => Math.floor((c.gx || 0) / 3) + 1))
-  const step = Math.min(2.3, (multi ? 10.55 : 11.15) / width)
+  const { width, step } = fieldGrid(battlefield(game.cards).hosts, side, multi)
   const gy = Math.max(0, Math.min(2, Math.round((p.z - cz) / (sign * s * 1.85) + 1)))
   const col = Math.max(0, Math.min(24, Math.round((p.x - cx) / (s * step) + (width - 1) * 0.5)))
   return { gx: col * 3, gy }

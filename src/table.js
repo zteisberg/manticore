@@ -1523,8 +1523,10 @@ export async function tabletop(canvas, events) {
           n.spark.material.opacity = card.zone === 'table' ? Math.pow(u, 5) * 0.48 : 0
         } else {
           g.position.lerp(held || dest, k)
-          const offset = held ? 1.22 : raised ? (hand ? 0.42 : 0.22) : isSelected ? 0.14 : 0
-          g.position.y += offset * k
+          // Highlight attached cards in place. Hover and local selection must
+          // not lift them through their host, but a drag still picks them up.
+          if (held) g.position.y += 1.22 * k
+          else if (card.parent == null) g.position.y += (raised ? 0.22 : isSelected ? 0.14 : 0) * k
           n.spark.material.opacity *= 1 - k
         }
         g.rotation.y = ease(g.rotation.y, raised && hand ? 0 : n.yaw, k)

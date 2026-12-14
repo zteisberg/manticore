@@ -386,6 +386,82 @@ test('partner commanders separate cleanly without overlap across 2–8 seats and
   assert.ok(c0.y > c1.y && c1.y > c2.y)
 })
 
+test('attachments fan out underneath their host at every seat', () => {
+  for (let seats = 2; seats <= 8; seats++) {
+    const players = Array.from({ length: seats }, () => ({}))
+    const cards = players.flatMap((_, side) => {
+      const host = { uid: `host-${side}`, side, zone: 'table', gx: 3, gy: 0, tapped: side % 2 === 0 }
+      const child = { side, zone: 'table', gx: -1, gy: 0, parent: host.uid }
+      return [host, { ...child, uid: `a-${side}` }, { ...child, uid: `b-${side}` }]
+    })
+    const { positions } = layout({ players, cards })
+    const byUid = new Map(positions.map((p) => [p.card.uid, p]))
+    for (let side = 0; side < seats; side++) {
+      const host = byUid.get(`host-${side}`)
+      const a = byUid.get(`a-${side}`)
+      const b = byUid.get(`b-${side}`)
+      const gap = 0.0575 * host.scale // Card face to underside of the next mesh.
+      assert.ok(host.y - a.y > gap && a.y - b.y > gap, `clearance for seat ${side} in ${seats}p`)
+      assert.ok(b.y >= 0.068)
+      assert.ok(a.z > host.z && b.z > a.z)
+      assert.ok(a.x < host.x && b.x < a.x)
+    }
+  }
+})
+
+test('rotating the viewing seat preserves the order of cross-player attachments', () => {
+  const players = [{}, {}]
+  const cards = [
+    { uid: 'host', ownerId: 0, cardId: 1 },
+    { uid: 'equipment', ownerId: 0, cardId: 2, parent: 'host' },
+    { uid: 'aura', ownerId: 1, cardId: 1, parent: 'host' },
+  ]
+  for (const viewer of [0, 1]) {
+    const rotated = cards
+      .map((card) => ({
+        ...card,
+        side: card.ownerId === viewer ? 0 : 1,
+        zone: 'table',
+        gx: 3,
+        gy: 1,
+      }))
+      .sort((a, b) => a.side - b.side)
+    const { positions } = layout({ players, cards: rotated })
+    const order = positions.sort((a, b) => b.y - a.y).map((p) => p.card.uid)
+    assert.deepEqual(order, ['host', 'equipment', 'aura'])
+    assert.ok(Math.abs(positions[2].z - positions[0].z) < positions[0].scale)
+  }
+})
+
+test('chained attachments leave grid spacing intact and cycles fall back to the grid', () => {
+  const chained = {
+    players: [{ deck: 60 }, { deck: 60 }],
+    cards: [
+      { uid: 'aura', side: 0, zone: 'table', gx: 24, gy: 0, parent: 'equip' },
+      { uid: 'equip', side: 0, zone: 'table', gx: -1, gy: 0, parent: 'creature' },
+      { uid: 'creature', side: 0, zone: 'table', gx: 0, gy: 0 },
+      { uid: 'other', side: 0, zone: 'table', gx: 0, gy: 1 },
+      { uid: 'cycA', side: 1, zone: 'table', gx: 3, gy: 0, parent: 'cycB' },
+      { uid: 'cycB', side: 1, zone: 'table', gx: 6, gy: 0, parent: 'cycA' },
+    ],
+  }
+  const { positions } = layout(chained)
+  const map = new Map(positions.map((p) => [p.card.uid, p]))
+  assert.ok(map.get('creature').y > map.get('equip').y)
+  assert.ok(map.get('equip').y > map.get('aura').y)
+  assert.ok(map.get('aura').y >= 0.068)
+  const baseline = layout({ ...chained, cards: chained.cards.slice(2) })
+  assert.deepEqual(
+    map.get('other'),
+    baseline.positions.find((p) => p.card.uid === 'other'),
+  )
+  assert.deepEqual(worldToGrid(chained, 0, { x: map.get('other').x, z: map.get('other').z }), {
+    gx: 0,
+    gy: 1,
+  })
+  assert.ok(Number.isFinite(map.get('cycA').y) && Number.isFinite(map.get('cycB').y))
+})
+
 test('seats run strictly clockwise from seat 0 (bottom-left for even pods, bottom-center for 2p/odd)', () => {
   for (let total = 2; total <= 8; total++) {
     const midZ = boardCenterZ(total)
