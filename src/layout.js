@@ -77,9 +77,10 @@ function seatPiles(seat, multi, front, board = defaultBoard) {
       const zones = board.slots.slice(col * 3, col * 3 + 3)
       // Three rows need smaller cards. Preserve full sizes for sparse columns.
       const dense = Boolean(zones[1] && (zones[0] || zones[2]))
+      const open = zones.filter(Boolean).length === 1
       const rows = dense ? [-1.83, 0, 1.83] : multi ? [-1.1, 0, 1.62] : [-1.15, 0, 1.5]
       zones.forEach((zone, row) => {
-        if (zone) piles[zone] = { x, z: cz + rows[row] * s, dense }
+        if (zone) piles[zone] = { x, z: cz + rows[row] * s, dense, open }
       })
     }
     return piles
@@ -92,7 +93,7 @@ function seatPiles(seat, multi, front, board = defaultBoard) {
       deck: { x: 7.74, z: lowerZ },
       grave: { x: leftX, z: upperZ },
       rfg: { x: leftX, z: lowerZ },
-      stack: { x: leftX - 2.05, z: upperZ },
+      stack: { x: leftX - 2.05, z: upperZ, open: true },
     }
   }
   const upperZ = cz - sign * 1.1 * s
@@ -103,7 +104,25 @@ function seatPiles(seat, multi, front, board = defaultBoard) {
     deck: { x: innerX, z: lowerZ },
     grave: { x: outerX, z: upperZ },
     rfg: { x: outerX, z: lowerZ },
-    stack: { x: cx + edge * 8.45 * s, z: upperZ },
+    stack: { x: cx + edge * 8.45 * s, z: upperZ, open: true },
+  }
+}
+function commandZoneSpan(spot, seat, multi) {
+  const { sign, z: cz, scale: s } = seat
+  // Fan partners toward the middle so a back-row command zone stays on the mat.
+  const direction = spot.z > cz ? -1 : 1
+  if (!spot.open) {
+    const compact = (spot.dense ? 0.25 : 0.55) * s
+    return { direction, maxPair: compact, maxFan: compact }
+  }
+  const a = cz - sign * (multi ? 1.1 : 1.15) * s
+  const b = cz + sign * (multi ? 1.62 : 1.5) * s
+  const limit = direction > 0 ? Math.max(a, b) : Math.min(a, b)
+  const available = Math.max(0.55 * s, Math.abs(limit - spot.z))
+  return {
+    direction,
+    maxPair: Math.min(2.15 * s, available),
+    maxFan: Math.min(2.35 * s, available),
   }
 }
 export function layout(game, board) {
@@ -210,13 +229,14 @@ export function layout(game, board) {
     const stack = cards.filter((c) => c.zone === 'stack')
     if (game.commander) {
       const spot = piles.stack
-      // Fan partners toward the middle so a back-row command zone stays on the mat.
-      const direction = spot.z > cz ? -1 : 1
-      const spread = ((spot.dense ? 0.25 : 0.55) * s) / Math.max(1, stack.length - 1)
+      const { direction, maxPair, maxFan } = commandZoneSpan(spot, seat, multi)
+      const span = stack.length === 2 ? maxPair : maxFan
+      const spread = span / Math.max(1, stack.length - 1)
       const size = spot.dense ? (stack.length > 1 ? 0.64 : 0.72) : 0.84
-      stack.forEach((c, i) =>
-        add(c, spot.x, spot.z + direction * spread * i, 0.085 + i * 0.09 * s, 0, size * s),
-      )
+      stack.forEach((c, i) => {
+        const layer = direction > 0 ? i : stack.length - 1 - i
+        add(c, spot.x, spot.z + direction * spread * i, 0.085 + layer * 0.09 * s, 0, size * s)
+      })
     } else {
       stack.forEach((c, i) =>
         add(c, cx + (0.4 * i - 1) * s, cz - sign * 2.58 * s, 0.62 + i * 0.091, 0, 0.91 * s),
@@ -300,10 +320,18 @@ export function dropZoneAt(game, p, under = null, board) {
     return under.zone
   }
   if (isHandDrop(game, p)) return 'hand'
+  const total = Math.max(2, game.players.length)
+  const seat = seatAt(0, total)
   for (const spot of seatPileSpots(game, 0, board)) {
     const xPad = 1
     const zPad = spot.dense ? 0.91 : 1.3
-    if (Math.abs(p.x - spot.x) <= xPad * spot.scale && Math.abs(p.z - spot.z) <= zPad * spot.scale) {
+    if (Math.abs(p.x - spot.x) > xPad * spot.scale) continue
+    if (spot.zone === 'stack' && spot.open) {
+      const { direction, maxPair } = commandZoneSpan(spot, seat, total > 2)
+      const minZ = Math.min(spot.z, spot.z + direction * maxPair) - zPad * spot.scale
+      const maxZ = Math.max(spot.z, spot.z + direction * maxPair) + zPad * spot.scale
+      if (p.z >= minZ && p.z <= maxZ) return spot.zone
+    } else if (Math.abs(p.z - spot.z) <= zPad * spot.scale) {
       return spot.zone
     }
   }

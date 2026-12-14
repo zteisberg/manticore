@@ -479,3 +479,117 @@ test('Feed resolves player-targeted arrows with omitted target_zone or target_ca
   assert.equal(view.arrows[0].to, 'player1')
   assert.equal(view.arrows[1].to, 'player0')
 })
+
+test('Feed keeps sideboard positions indexed across dumps and partner commander moves to command zone', () => {
+  const feed = new Feed()
+  feed.packet({
+    key: 'standalone-44',
+    client: 'standalone',
+    id: 44,
+    join: { game_info: { game_id: 44 }, player_id: 0, host_id: 0, spectator: false },
+  })
+  feed.packet({
+    key: 'standalone-44',
+    client: 'standalone',
+    id: 44,
+    event: {
+      game_id: 44,
+      event_list: [
+        {
+          '[Event_GameStateChanged.ext]': {
+            game_started: true,
+            player_list: [
+              {
+                properties: { player_id: 0, user_info: { name: 'Alice' } },
+                zone_list: [{ name: 'sb', card_count: 2 }],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  })
+  // DumpZone on HiddenZone `sb` may omit IDs or send -1; Feed assigns 0-based positions.
+  feed.packet({
+    key: 'standalone-44',
+    client: 'standalone',
+    id: 44,
+    dump: {
+      playerId: 0,
+      zoneName: 'sb',
+      cards: [{ name: 'Tymna the Weaver' }, { id: -1, name: 'Thrasios, Triton Hero' }],
+    },
+  })
+  let sb = feed.state().current.cards.filter((c) => c.zone === 'sb')
+  assert.deepEqual(
+    sb.map((c) => [c.name, c.cardId]),
+    [
+      ['Tymna the Weaver', 0],
+      ['Thrasios, Triton Hero', 1],
+    ],
+  )
+  // Move second partner (position 1) first with card_id -1: removes Thrasios, keeps Tymna at 0.
+  feed.packet({
+    key: 'standalone-44',
+    client: 'standalone',
+    id: 44,
+    event: {
+      game_id: 44,
+      event_list: [
+        {
+          player_id: 0,
+          '[Event_MoveCard.ext]': {
+            start_player_id: 0,
+            start_zone: 'sb',
+            card_id: -1,
+            position: 1,
+            target_player_id: 0,
+            target_zone: 'stack',
+            new_card_id: 51,
+            card_name: 'Thrasios, Triton Hero',
+            x: 0,
+            y: 0,
+          },
+        },
+      ],
+    },
+  })
+  sb = feed.state().current.cards.filter((c) => c.zone === 'sb')
+  assert.deepEqual(
+    sb.map((c) => [c.name, c.cardId]),
+    [['Tymna the Weaver', 0]],
+  )
+  // Move remaining partner (position 0): both partners are now in the command zone.
+  feed.packet({
+    key: 'standalone-44',
+    client: 'standalone',
+    id: 44,
+    event: {
+      game_id: 44,
+      event_list: [
+        {
+          player_id: 0,
+          '[Event_MoveCard.ext]': {
+            start_player_id: 0,
+            start_zone: 'sb',
+            card_id: -1,
+            position: 0,
+            target_player_id: 0,
+            target_zone: 'stack',
+            new_card_id: 52,
+            card_name: 'Tymna the Weaver',
+            x: 0,
+            y: 0,
+          },
+        },
+      ],
+    },
+  })
+  const view = feed.state().current
+  assert.equal(view.players[0].sb, 0)
+  assert.deepEqual(
+    view.cards.filter((c) => c.zone === 'stack').map((c) => c.name),
+    ['Tymna the Weaver', 'Thrasios, Triton Hero'],
+  )
+})

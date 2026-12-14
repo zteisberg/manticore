@@ -800,8 +800,19 @@ export async function tabletop(canvas, events) {
     handCount = game.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
     fitHand()
     const board = events.boardLayout()
-    // Move nearby scenery when the field or a pile occupies the bottom-left corner.
-    room.align(boardCenterZ(gameState.players.length), !board.left || board.slots[1] || board.slots[2])
+    const ownCommandCount = gameState.commander
+      ? gameState.cards.filter((c) => c.side === 0 && c.zone === 'stack').length
+      : 0
+    // Move nearby scenery when the field, a pile, or partner commanders occupy the bottom-left corner.
+    room.align(
+      boardCenterZ(gameState.players.length),
+      Boolean(
+        !board.left ||
+        board.slots[1] ||
+        board.slots[2] ||
+        (board.slots[0] === 'stack' && ownCommandCount > 1),
+      ),
+    )
     updatePlaymatGrid(gameState)
     const active = new Set()
     const targets = new Map()

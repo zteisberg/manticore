@@ -11,6 +11,13 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Partner commanders in the command zone
+
+- Extended live game opening setup (`src/opening-hand.js`) to automatically move both partner commanders (1 or 2 cards in reserve `sb`, leaving 3+ card sideboards untouched) into the command zone (`stack`) before dealing the opening hand.
+- Fixed Servatrice `HiddenZone` (`sb`) position indexing in both desktop and web `Feed` (`app/feed.cjs`, `src/web/feed.js`) and descending sequential deployment in the Zone Browser's **Place in command zone** button (`src/ui.js`) so moving two partner commanders from reserve never fails on shifted indices.
+- Separated partner commanders cleanly without overlap in open command zone columns across 2–8 seats (`src/layout.js`), expanded command zone drop detection to cover both partner slots, fixed upward-fanning Y-order on top-row seats, and cleared lower-left Astrolabe scenery when Seat 0 has multiple commanders in column 0 (`src/table.js`).
+- Verified `c5445e9` merged with `1357663` on `0.5.1`: 118/118 tests, desktop and web builds, Electron `Table ready`, and visual captures of Tymna + Thrasios in 4-player Practice with and without the playmat grid. Live public server test and Windows package remain open.
+
 ### 2026-12-13 - Dedicated hand screen
 
 - Replaced phone paging with a Hand count button on tables up to 720 px wide or 500 px high and for hands over 28 cards. The hand screen reuses zone inspection, sorting and Play without the zone list cap.

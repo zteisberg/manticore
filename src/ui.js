@@ -1691,9 +1691,20 @@ function refreshZones() {
   if (canPlay() && selectedSeat === 0 && selectedZone === 'stack' && reserve.some((c) => !c.hidden)) {
     const deploy = button(
       'Place in command zone',
-      () => {
-        for (const c of reserve.filter((c) => !c.hidden))
-          runGameCmd(window.trice.game.moveCard(game.gameId, commanderMove(game, c.cardId)))
+      async () => {
+        deploy.disabled = true
+        try {
+          const toMove = reserve
+            .map((c, idx) => ({ card: c, id: c.cardId >= 0 ? c.cardId : idx }))
+            .filter(({ card }) => !card.hidden)
+            .sort((a, b) => b.id - a.id)
+          for (const { id } of toMove) {
+            const res = await runGameCmd(window.trice.game.moveCard(game.gameId, commanderMove(game, id)))
+            if (!res?.ok) break
+          }
+        } finally {
+          deploy.disabled = false
+        }
       },
       'Move your commander(s) from reserve onto the command zone',
     )
