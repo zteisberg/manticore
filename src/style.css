@@ -361,7 +361,7 @@ small,
   border: 2px solid #0b1a24;
   outline: 1px solid var(--gold);
 }
-.portrait:hover {
+.portrait:hover:not(:has(.life:hover, .life-step:hover)) {
   outline-color: #fff;
   filter: brightness(1.12);
 }
@@ -378,7 +378,7 @@ small,
   position: absolute;
   bottom: -0.6em;
   left: 50%;
-  transform: translateX(-50%);
+  translate: -50% 0;
   display: grid;
   place-content: center;
   background: linear-gradient(#132834, #071219);
@@ -389,6 +389,13 @@ small,
   border-radius: 50%;
   font: 600 clamp(18px, calc(var(--size) * 0.3), 36px) Cinzel;
   box-shadow: 0 3px 9px #0009;
+  color: inherit;
+}
+.life:not(button) {
+  cursor: default;
+}
+button.life:hover {
+  border-color: #ffdf9c;
 }
 .life-step {
   position: absolute;
@@ -716,12 +723,8 @@ small,
   grid-column: 2;
   margin: 0;
   padding-left: 0.65rem;
-  cursor: pointer;
   font: 650 0.9rem DM;
   letter-spacing: 0;
-}
-.seat-summary .name:hover {
-  color: var(--gold);
 }
 .seat-summary .numbers {
   font-size: 0.78rem;
@@ -737,7 +740,6 @@ small,
 .seat-summary .life-step {
   inset: 50% auto auto calc(100cqw - var(--step) - 1.5rem);
   translate: -50% -50%;
-  transform: none;
 }
 .seat-summary .life {
   font: 750 1.35rem DM;
@@ -795,6 +797,7 @@ small,
   left: 50%;
   top: 0;
   transform: translateX(-50%);
+  pointer-events: none;
   font: bold 1.55rem DM;
   animation: life 1.6s ease forwards;
   text-shadow: 0 2px 6px black;
