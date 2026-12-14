@@ -14,7 +14,19 @@ import {
   dropTargetAt,
 } from './layout.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { cardBack, face, image, label, texture, halo, surface, mesh, radiance } from './paint.js'
+import {
+  cardBack,
+  face,
+  image,
+  label,
+  annotationLabel,
+  texture,
+  halo,
+  surface,
+  mesh,
+  radiance,
+} from './paint.js'
+import { cardAnnotation } from './annotation.js'
 import { sceneSetting, targeting, discard } from './setting.js'
 import { playmats, loadPlaymat } from './playmats.js'
 import { playerArrowCurve, drawPlayerArrow, hitTestPolyline, hitTestPlayerArrow } from './arrows.js'
@@ -687,8 +699,9 @@ export async function tabletop(canvas, events) {
     const info = card.hidden ? {} : card.counters || {}
     const amounts = Object.entries(info).filter(([, n]) => n)
     const stats = tableCardBadgePt(card, events.cardMeta?.(card) || null)
+    const note = cardAnnotation(card)
     const marker = card.zone === 'deck' || ['grave', 'rfg'].includes(card.zone)
-    const hash = JSON.stringify([amounts, stats, marker && card.count])
+    const hash = JSON.stringify([amounts, stats, note, marker && card.count])
     if (node.hash === hash) return
     node.hash = hash
     for (const b of badges) {
@@ -696,11 +709,11 @@ export async function tabletop(canvas, events) {
       discard(b)
     }
     badges.length = 0
-    const add = (s, col, x, z, size, round = false) => {
+    const placeBadge = (map, x, z, width, height) => {
       const m = mesh(
         group,
-        new T.PlaneGeometry(size * (round ? 1.2 : 2.66), size),
-        new T.MeshBasicMaterial({ map: label(s, col, round), transparent: true, depthWrite: false }),
+        new T.PlaneGeometry(width, height),
+        new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
         x,
         0.074,
         z,
@@ -708,20 +721,25 @@ export async function tabletop(canvas, events) {
       m.rotation.x = -pi / 2
       badges.push(m)
     }
+    const add = (s, col, x, z, size, round = false) =>
+      placeBadge(label(s, col, round), x, z, size * (round ? 1.2 : 2.66), size)
+    if (note) {
+      const badge = annotationLabel(note)
+      placeBadge(badge.map, 0, 0.34, badge.width, badge.height)
+    }
     if (marker) add(String(card.count), '#d9ba80', 0, 1.08, 0.42, true)
     if (stats) add(stats, '#e7d39f', 0.51, 1.03, 0.36)
-    amounts
-      .slice(0, 4)
-      .forEach(([key, n], index) =>
-        add(
-          String(n),
-          ['#fc7e60', '#98f296', '#71baff', '#dfb1ff'][key] || '#fedd95',
-          0.64,
-          -0.92 + index * 0.48,
-          0.51,
-          true,
-        ),
-      )
+    amounts.slice(0, 4).forEach(([key, n], index) =>
+      add(
+        String(n),
+        ['#fc7e60', '#98f296', '#71baff', '#dfb1ff'][key] || '#fedd95',
+        // Leave the annotation clear by putting extra counters in the upper left.
+        note && index >= 2 ? -0.64 : 0.64,
+        -0.92 + (note ? index % 2 : index) * 0.48,
+        0.51,
+        true,
+      ),
+    )
   }
   function drawDiamond(ctx, x, y, r) {
     ctx.beginPath()

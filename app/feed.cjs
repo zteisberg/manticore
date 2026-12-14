@@ -457,7 +457,9 @@ class Match {
         this.record({
           kind: 'action',
           who: p.name,
-          text: `created token ${e.card_name || 'Token'}${e.pt ? ` (${e.pt})` : ''}`,
+          text: e.face_down
+            ? 'created a face-down token'
+            : `created token ${e.card_name || 'Token'}${e.pt ? ` (${e.pt})` : ''}`,
         })
         break
       case 'DestroyCard':
@@ -647,6 +649,8 @@ class Match {
             hidden,
             parent: c.attach ? ref(c.attach[0], 'table', c.attach[1]) : null,
           }
+          // A face-down permanent can have a public annotation. Keep all other hidden fields private.
+          if (zone === 'table' && c.down && c.note) base.note = c.note
           cards.push(
             hidden
               ? base

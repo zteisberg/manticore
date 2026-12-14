@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — White-on-black card annotations
+
+- Added on-card labels for public annotations and enabled **Set annotation** in Practice. Notes wrap to four lines, with an ellipsis for overflow. Extra counters move clear of the label. Face-down tokens keep their identity out of the creation log.
+- Verified `8994f2f` merged with `d38cabb` on `0.5.1` with 160/160 tests, desktop and web builds, and Electron `Table ready` (exit 0). Checked edits, clears, tapped cards, face-down cards, counters and P/T in simulated two- and four-player matches. No public server test or new Windows package.
+
 ### 2026-12-13 — Active turn border
 
 - Added a steady glow and inset corner marks around the current player’s board in their portrait color. The shared frame textures follow turn changes independently of the optional grid. Widened the outer edges to include the command zones.
@@ -472,7 +477,9 @@
 
 The [seat frame](src/layout.js) highlights the active player’s board in their portrait color across 2–8 seats. It clears when there is no active turn and stays visible after the turn notice fades.
 
-[Card stats](src/card-stats.js) fall back to printed P/T when the game supplies no explicit value. Clearing a manual override restores printed stats. Hidden cards stay unmarked, and Demo faces retain their painted stats.
+[Card stats](src/card-stats.js) fall back to printed P/T when the game supplies no explicit value. Clearing a manual override restores printed stats. Hidden cards omit stats, and Demo faces retain their painted stats.
+
+[Annotations](src/annotation.js) appear in white on black on battlefield and visible command zone or stack cards. Face-down permanents can show public notes. Demo flavor text stays off the labels.
 
 [Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. The [prop targets and effects](src/playmat-effects.js) share the scene clock and follow the models. Reduced motion freezes decorative animation and disables prop hits. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
 
@@ -538,7 +545,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
-- Cross-player control changes have simulated coverage. Check both clients’ views of an enchanted permanent when giving it away and returning it in the next live Cockatrice match.
+- Cross-player control changes and annotation updates have simulated coverage. Check both clients’ views of an annotated, enchanted permanent when giving it away and returning it in the next live Cockatrice match.
 - Check prop tap accuracy, frame pacing and battery use on physical phones with the animated playmats, especially in eight-seat games.
 - Physical iPad Safari still needs a pass with an attached keyboard, with and without a trackpad. Check browser-reserved shortcuts, the system touch callout and fullscreen transitions.
 - Browsers can require interaction before music starts. The menu retries automatically on a click, tap or keypress. Physical mobile devices still need a check.
@@ -556,7 +563,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-During the next mobile table check, tap the windmill and a crater, then pan and pinch from the same spots to check gesture handling. Switch between an animated scene and felt with the grid enabled and confirm that the cards and zone guides stay legible.
+During the next mobile table check, tap the windmill and a crater, then pan and pinch from the same spots to check gesture handling. Switch between an animated scene and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
 
 Prioritize Commander playtesting with real partner decks, battlefield transfers, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 

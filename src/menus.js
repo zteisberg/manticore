@@ -54,6 +54,7 @@ export function createMenus({
   browse,
   inspect,
   spawnLocalToken,
+  setLocalAnnotation,
   handSort,
 }) {
   const menuEl = el('contextMenu')
@@ -372,19 +373,24 @@ export function createMenus({
   async function promptEditAnnotation(card) {
     const game = getGame()
     const val = await askValue({
-      meta: card.name || 'Card',
+      meta: card.faceDown ? 'Face down permanent' : card.name || 'Card',
       title: 'Set Annotation',
       label: 'Label text',
       value: card.note || '',
       quick: [{ label: 'Clear', value: '' }],
     })
     if (val === null) return
+    const next = val.trim()
+    if (!game.interactive) {
+      setLocalAnnotation?.(card, next)
+      return
+    }
     await runGameCmd(
       window.trice.game.setCardAttr(game.gameId, {
         zone: 'table',
         cardId: card.cardId,
         attribute: 'AttrAnnotation',
-        value: val.trim(),
+        value: next,
       }),
     )
   }
@@ -438,7 +444,7 @@ export function createMenus({
       spawnLocalToken({
         name: card.name || 'Token',
         pt,
-        note: card.note || 'Copy',
+        note: (card.art == null && card.note) || 'Copy',
         providerId: card.print || '',
       })
       toast(`Cloned ${card.name || 'card'}`)
@@ -1134,6 +1140,9 @@ export function createMenus({
           onClick: () => moveCards([card], { side: 0, zone: 'stack' }),
         })
       if (!card.hidden) items.push(...transferItems(x, y, [card]))
+      if (!card.hidden && card.zone === 'table' && card.art == null && setLocalAnnotation) {
+        items.push({ label: 'Set annotation…', onClick: () => promptEditAnnotation(card) })
+      }
       if (!card.hidden && card.zone === 'table' && spawnLocalToken) {
         items.push({ label: 'Clone as token', onClick: () => cloneCardAsToken(card) })
       }

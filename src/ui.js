@@ -3173,6 +3173,11 @@ async function start() {
       sfx.play('token')
       render()
     },
+    setLocalAnnotation: (card, note) => {
+      if (!edit() || !card || card.art != null) return
+      card.note = note
+      render()
+    },
   })
   deckEditor = createDeckEditor({
     el,
