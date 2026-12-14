@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Show all players’ mana counters across every seat
+
+- Removed the opponent/spectator zero-counter filter in `src/ui.js` via `describePlayerCounter` and `playerCounterRows` (`src/mana.js`), so every player’s mana counters (`W`, `U`, `B`, `R`, `G`, `C`, `Commander Tax` / `S`, plus custom counters) remain visible on all seats (and in Spectator/Companion modes and cropped `.seat-summary`), while keeping only seat 0 interactive when playable and highlighting non-zero values cleanly.
+- Hardened `SetCounter` / `CreateCounter` / snapshot counter defaults in both desktop (`app/feed.cjs`) and web (`src/web/feed.js`) `Feed` so omitted zero values stay `0` rather than `undefined`/`NaN`, and fixed compact-viewport `.player-counters` symmetry/clipping (`src/style.css`) by removing asymmetric `.player:not(.right)` overrides, expanding `max-height` slightly for 2-player bars, and disabling nested scrollbars inside `.seat-summary`.
+- Verified `bb6f342` merged with `32dcc9b` on `0.5.1`: 137/137 tests (`test/mana.test.js`, `test/feed.test.cjs`, `test/web.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and visual Electron captures across 2p, 4p, 8p, cropped `.seat-summary`, and compact `1024×696` layouts. No new Windows package.
+
 ### 2026-12-13 — Right-click arrows to delete them like Cockatrice
 
 - Added direct right-click arrow deletion across both 3D card-to-card arcs (`src/setting.js`, `src/table.js`) and 2D player-targeted overlay arrows (`src/arrows.js`, `src/table.js`, `src/ui.js`) via screen-space curve/arrowhead hit-testing (`hitTestPolyline`, `hitTestPlayerArrow`), hover glow highlighting + pointer cursor feedback, foreground hand occlusion checks, and `#players` overlay pointer tracking so right-clicking a player arrow near or over a portrait deletes it without interfering with right-drag arrow creation, camera panning, card context menus, or mana-pill right-clicks.
