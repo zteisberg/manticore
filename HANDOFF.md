@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Cache-bust web CSS/JS assets on static deploys
+
+- Updated `scripts/build-web.mjs` to append 8-character SHA-256 content hashes (`?v=<hash>`) to `style.css` and `scene.js` in `dist-web/index.html`, preventing browsers from mixing fresh HTML with cached older CSS/JS after GitHub Pages deploys (which previously left new drawer chat markup unstyled and unwired until a hard refresh).
+- Added a regression test in `test/web.test.js` verifying `buildWeb()` injects matching content hashes for both `style.css` and `scene.js`.
+- Verified `5d2a2fa` merged with `fa9f874` on `0.5.1`: 128/128 tests, desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-13 — Clear off-turn phase/turn feedback instead of context mismatch error
 
 - Guarded phase buttons, **Next phase**, **Pass turn**, and phase/turn keyboard shortcuts (`F5`–`F10`, `Tab`, `Ctrl+Space`, `Ctrl+Enter`) in `src/ui.js` via `canControlTurn`, `turnWaitReason`, and `notYourTurnToast` (`src/turn-notice.js`) when it is not your turn (or after conceding), marking off-turn controls `aria-disabled="true"` with updated styles (`src/style.css`) and contextual tooltips (`<Phase> · <Player>’s turn`) while showing a clear `It’s not your turn · <Player>’s turn` toast instead of sending doomed server commands.

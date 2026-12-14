@@ -1,6 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createRequire } from 'node:module'
+import { buildWeb } from '../scripts/build-web.mjs'
 import * as webProto from '../src/web/proto.js'
 import * as webAuth from '../src/web/auth.js'
 import { Feed as WebFeed } from '../src/web/feed.js'
@@ -1379,5 +1384,27 @@ test('web Feed rotates seats cyclically in ascending player_id turn order from t
       `web seat order for viewer ${me}`,
     )
     assert.equal(view.active, 1)
+  }
+})
+
+test('buildWeb appends content hashes to style.css and scene.js in index.html', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'manticore-web-'))
+  try {
+    await buildWeb(dir)
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8')
+    const cssHash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(path.join(dir, 'style.css')))
+      .digest('hex')
+      .slice(0, 8)
+    const jsHash = crypto
+      .createHash('sha256')
+      .update(fs.readFileSync(path.join(dir, 'scene.js')))
+      .digest('hex')
+      .slice(0, 8)
+    assert.ok(html.includes(`href="style.css?v=${cssHash}"`), 'index.html should cache-bust style.css')
+    assert.ok(html.includes(`src="scene.js?v=${jsHash}"`), 'index.html should cache-bust scene.js')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
