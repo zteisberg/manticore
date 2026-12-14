@@ -960,6 +960,14 @@ export async function tabletop(canvas, events) {
     for (const n of cards.values()) if (n !== exclude && n.group.visible) list.push(n.front)
     return ray.intersectObjects(list, false)[0]?.object.userData.node
   }
+  // Reuse the card ray only after a miss. Props never become card targets
+  // or claim a touch sequence that might turn into a pan or pinch.
+  function hoverAt(node) {
+    const prop = !node && room.pick(ray.ray)
+    setHover(node)
+    canvas.style.cursor = node || prop ? 'pointer' : 'grab'
+    return prop
+  }
   const interactive = (card) =>
     !card.hidden || (events.editable() && card.side === 0 && card.zone === 'table')
   function cancelClick() {
@@ -971,6 +979,8 @@ export async function tabletop(canvas, events) {
     if (e.pointerType === 'touch') clearTimeout(clickTimer)
     drag = {
       node,
+      prop:
+        !node && e.button === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && room.pick(ray.ray),
       x: e.clientX,
       y: e.clientY,
       button: e.button,
@@ -987,8 +997,7 @@ export async function tabletop(canvas, events) {
   function move(e, moved) {
     const hit = pointer(e)
     if (!drag) {
-      setHover(hit)
-      canvas.style.cursor = hover ? 'pointer' : 'grab'
+      hoverAt(hit)
       return
     }
     const dx = e.clientX - drag.x,
@@ -1060,20 +1069,20 @@ export async function tabletop(canvas, events) {
   }
   function finish(e) {
     if (!drag) return
-    const { node, moved, point, button, shift, marquee } = drag
+    const { node, prop, moved, point, button, shift, marquee } = drag
     drag = null
     clearPreviewArc()
     hideSelectionBox()
     const end = pointer(e)
+    const endProp = hoverAt(end)
     if (marquee) {
-      setHover(end)
-      canvas.style.cursor = hover ? 'pointer' : 'grab'
       return
     }
     if (!node) {
-      if (!moved && button === 0) clearSelection()
-      setHover(end)
-      canvas.style.cursor = hover ? 'pointer' : 'grab'
+      if (!moved && button === 0) {
+        if (prop && prop === endProp) prop()
+        else clearSelection()
+      }
       return
     }
     if (node) {
@@ -1108,11 +1117,7 @@ export async function tabletop(canvas, events) {
         else if (['grave', 'rfg'].includes(node.card.zone) && events.live())
           events.browse(node.card.side, node.card.zone)
         else if (interactive(node.card)) {
-          if (events.pickTarget?.(node.card)) {
-            setHover(end)
-            canvas.style.cursor = hover ? 'pointer' : 'grab'
-            return
-          }
+          if (events.pickTarget?.(node.card)) return
           const canDbl =
             events.dblclick &&
             events.editable() &&
@@ -1143,8 +1148,6 @@ export async function tabletop(canvas, events) {
         }
       }
     }
-    setHover(end)
-    canvas.style.cursor = hover ? 'pointer' : 'grab'
   }
   canvas.onpointerleave = () => setHover(null)
   function cancel() {

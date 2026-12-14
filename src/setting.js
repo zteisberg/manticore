@@ -2,11 +2,12 @@ import * as T from 'three'
 import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
 import { scenery, surfaceLighting } from './scenery.js'
 import { playmatGeometry } from './playmat-geometry.js'
+import { playmatEffects, pulse } from './playmat-effects.js'
 import { terrain } from './terrain.js'
 import { loadDetails, dressProps, finishMaterial } from './model-materials.js'
 
 const tau = 2 * Math.PI
-function candle(parent, x, z, h, r, { gold, wax, dark }) {
+function candle(parent, x, z, h, r, { gold, wax, dark }, onTap) {
   const group = new T.Group()
   parent.add(group)
   group.position.set(x, 0, z)
@@ -75,14 +76,17 @@ function candle(parent, x, z, h, r, { gold, wax, dark }) {
   )
   const aura = radiance(group, 0xff8d25, 2.6, 0, h + 0.36, 0, 1)
   radiance(group, 0xffce54, 1.1, 0, h + 0.26, 0, 0.93)
+  const age = onTap(group, r + 0.27, h)
   return (t) => {
     const f = 0.92 + 0.07 * Math.sin(t * 8 + x) + 0.08 * Math.cos(t * 11 + z)
-    flame.scale.set(0.086, 0.26 * f, 0.086)
-    flame.rotation.z = 0.13 * Math.sin(t * 6 + x)
-    aura.scale.setScalar(2.8 * f)
+    const flick = pulse(age(), 0.96)
+    flame.scale.set(0.086 + 0.06 * flick, 0.26 * f + 0.38 * flick, 0.086 + 0.06 * flick)
+    flame.position.y = h + flame.scale.y
+    flame.rotation.z = 0.13 * Math.sin(t * 6 + x) + 0.52 * flick * Math.sin(t * 14)
+    aura.scale.setScalar(2.8 * f + 2.2 * flick)
   }
 }
-function crystals(scene, x, z, tint, maps) {
+function crystals(scene, x, z, tint, maps, { tick, onTap }) {
   const group = new T.Group()
   scene.add(group)
   group.position.set(x, 0, z)
@@ -110,7 +114,15 @@ function crystals(scene, x, z, tint, maps) {
     mesh(prism, new T.CylinderGeometry(0.16, 0.21, h, 5), mat, 0, h * 0.5).castShadow = true
     mesh(prism, new T.ConeGeometry(0.16, 0.42, 5), mat, 0, h + 0.207)
   }
-  radiance(group, tint, 2.2, 0, 0.9, 0, 0.54)
+  const glow = radiance(group, tint, 2.2, 0, 0.9, 0, 0.54)
+  const age = onTap(group, 0.97, 0.85)
+  tick.push(() => {
+    const flash = pulse(age(), 1.15)
+    glow.scale.setScalar(2.2 + 2 * flash)
+    mat.emissiveIntensity = 0.15 + 2.4 * flash
+    fill.intensity = 2.3 + 11 * flash
+    group.scale.y = 1 + 0.36 * flash
+  })
 }
 // Horizontal center line of assets/board.webp (y ≈ 448.38 of 941) in local plane Z coordinates.
 export const PLAYMAT_LINE_Z = (448.38 / 941 - 0.5) * 17.8
@@ -170,7 +182,8 @@ export function sceneSetting(scene, centerZ) {
   const time = { value: 0 }
   let props,
     maps,
-    animate,
+    effects,
+    alignProps,
     clearCorner,
     request = 0
   async function select(theme) {
@@ -201,12 +214,17 @@ export function sceneSetting(scene, centerZ) {
     surfaceLighting(mat, theme.id, time)
     props = new T.Group()
     playmat.add(props)
-    if (maps) terrain(props, theme.id, maps)
-    animate = theme.id === 'classic' ? astrolabe(props, maps) : scenery(props, theme.id, maps)
+    effects = maps && playmatEffects()
+    alignProps = undefined
+    if (maps) {
+      terrain(props, theme.id, maps, effects)
+      alignProps =
+        theme.id === 'classic' ? astrolabe(props, maps, effects) : scenery(props, theme.id, maps, effects)
+    }
     dressProps(props)
-    animate?.align?.(clearCorner)
+    alignProps?.(clearCorner)
     time.value = 0
-    animate?.(0, 0)
+    effects?.update(0, 0)
     return true
   }
   return {
@@ -214,24 +232,27 @@ export function sceneSetting(scene, centerZ) {
     align(z, clear) {
       playmat.position.z = z - PLAYMAT_LINE_Z
       clearCorner = clear
-      animate?.align?.(clear)
+      alignProps?.(clear)
+    },
+    pick(ray) {
+      if (!reduced.matches) return effects?.pick(ray)
     },
     update(dt) {
-      if (!animate || reduced.matches) return
+      if (!effects || reduced.matches) return
       time.value += dt
-      animate(time.value, dt)
+      effects.update(time.value, dt)
     },
   }
 }
 
-function astrolabe(playmat, maps) {
+function astrolabe(playmat, maps, effects) {
   const gold = finishMaterial(maps, 'brass')
   const metals = {
     gold,
     wax: finishMaterial(maps, 'plaster', { color: 0xfbd899, bumpScale: 0.18 }),
     dark: finishMaterial(maps, 'brass', { color: 0x623e2c }),
   }
-  const tick = []
+  const { tick, onTap } = effects
   const nearCorner = new T.Group()
   playmat.add(nearCorner)
   for (const side of [-1, 1]) {
@@ -239,9 +260,9 @@ function astrolabe(playmat, maps) {
     const x = side === 1 ? 10.84 : -8.83,
       z = side === 1 ? -4.22 : 5.66
     tick.push(
-      candle(corner, x, z, 1.75, 0.42, metals),
-      candle(corner, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32, metals),
-      candle(corner, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28, metals),
+      candle(corner, x, z, 1.75, 0.42, metals, onTap),
+      candle(corner, x - 0.56 * side, z + 0.75 * side, 1.12, 0.32, metals, onTap),
+      candle(corner, x + 0.24 * side, z + 1.04 * side, 0.8, 0.28, metals, onTap),
     )
     const light = new T.PointLight(0xff892e, 18, 7, 1.65)
     light.position.set(x - 0.5 * side, 2.92, z + 0.38 * side)
@@ -253,6 +274,7 @@ function astrolabe(playmat, maps) {
       side === 1 ? -1.1 : 1.34,
       side === 1 ? 0xb65aff : 0x127694,
       maps,
+      effects,
     )
     for (let j = 0; j < 9; j++) {
       const u = x + side * Math.sin(j * 43) * 0.88,
@@ -261,6 +283,12 @@ function astrolabe(playmat, maps) {
       coin.rotation.z = Math.sin(j * 5) * 0.18
       coin.castShadow = true
       mesh(coin, new T.TorusGeometry(0.126, 0.013, 5, 22), gold, 0, 0.031, 0).rotation.x = Math.PI / 2
+      const age = onTap(coin, 0.27)
+      tick.push(() => {
+        const u = Math.min(1, age() / 0.74)
+        coin.position.y = 0.04 + j * 0.014 + 4.8 * u * (1 - u)
+        coin.rotation.x = u * tau * 2
+      })
     }
   }
   const motes = new Float32Array(175 * 3)
@@ -285,19 +313,17 @@ function astrolabe(playmat, maps) {
   )
   playmat.add(dust)
   const heart = radiance(playmat, 0x3aede7, 1.5, 0, 0.23, PLAYMAT_LINE_Z, 0.7)
-  const update = (t, dt) => {
-    for (const f of tick) f(t)
+  tick.push((t, dt) => {
     for (let i = 0; i < motes.length; i += 3) {
       motes[i + 1] = (motes[i + 1] + dt * (0.07 + 0.06 * Math.sin(i))) % 3
       motes[i] += 0.046 * Math.sin(t + i) * dt
     }
     geo.attributes.position.needsUpdate = true
     heart.material.opacity = 0.58 + 0.16 * Math.cos(t * 1.8)
-  }
-  update.align = (clearCorner) => {
+  })
+  return (clearCorner) => {
     nearCorner.position.x = clearCorner ? -2.27 : 0
   }
-  return update
 }
 export function targeting(scene, from, to, color) {
   const group = new T.Group()
@@ -340,6 +366,7 @@ export function targeting(scene, from, to, color) {
 export function discard(obj) {
   obj.removeFromParent()
   obj.traverse((m) => {
+    if (m.isInstancedMesh) m.dispose()
     if (m.isMesh || m.isPoints) m.geometry.dispose()
     if (m.material) m.material.dispose()
   })

@@ -42,6 +42,8 @@ Open **Settings** from the main menu or table and pick a playmat. The choice tak
 
 Choose Ghostlight for haunted ruins, Corsair’s Chart for a pirate voyage, Summer Mill for a sunny orchard, Caldera for lava pools or Frostfall for glacial ice. Press **C** to cycle to Cinematic for a closer look at the raised scenery and sculpted edges. The scenery pauses when your system requests reduced motion. For a simpler table, choose Slate, Navy, Pine or Wine felt. The playmat grid and board layout work with every option.
 
+Click or tap the scenery around the edges. Tap the windmill again to build speed, coax a spray of lava from a crater, rock the ship or spin its compass. Try the butterflies, candles, coins, floating gems and ice crystals too. These effects stay local to your view and leave your selected cards alone.
+
 ### Board layout
 
 Open **Settings → Board layout** from the menu or table. Drag the Deck, Graveyard, Exile or Command Zone to an empty slot, or drop it on another zone to swap them. You can also select a zone and then its destination by tapping or using Tab and Enter.

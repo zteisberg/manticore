@@ -87,6 +87,94 @@ test('animated scenes honor reduced motion, switch cleanly and leave felt free o
   }
 })
 
+function pickAt(room, mat, x, z) {
+  mat.updateMatrixWorld()
+  return room.pick(new T.Ray(new T.Vector3(x, 12, z + mat.position.z), new T.Vector3(0, -1, 0)))
+}
+
+test('only animated scenery responds, including after the corner moves or the theme changes', async (t) => {
+  const { room, mat, motion } = setup(t)
+  for (const [id, x, z] of [
+    ['classic', -8.83, 5.66],
+    ['tides', -8.82, 5.72],
+    ['hollow', 10.96, -2.45],
+    ['frost', -10.9, -1.4],
+  ]) {
+    await room.select(playmats.find((m) => m.id === id))
+    room.align(-0.55, false)
+    assert.equal(pickAt(room, mat, 0, 0), undefined)
+    const tap = pickAt(room, mat, x, z)
+    assert.equal(typeof tap, 'function', id)
+    motion.matches = true
+    assert.equal(pickAt(room, mat, x, z), undefined)
+    motion.matches = false
+    tap()
+    room.update(0.25)
+    room.align(0.7, true)
+    if (id === 'classic' || id === 'tides') {
+      assert.equal(pickAt(room, mat, x, z), undefined)
+      assert.equal(pickAt(room, mat, -10.9, id === 'classic' ? z : 6.65), tap)
+    } else assert.equal(pickAt(room, mat, x, z), tap)
+  }
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(pickAt(room, mat, -10.9, -1.4), undefined)
+})
+
+test('windmill taps accelerate continuously, cap repeated boosts and coast back to idle', async (t) => {
+  const { room, mat } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'meadow'))
+  const sails = mat.getObjectByName('Windmill sails')
+  function speed() {
+    const before = sails.rotation.z
+    room.update(0.05)
+    return (before - sails.rotation.z) / 0.05
+  }
+  const idle = speed()
+  const tap = pickAt(room, mat, 11.14, 1.27)
+  const before = sails.rotation.z
+  tap()
+  assert.equal(sails.rotation.z, before)
+  const fast = speed()
+  assert.ok(fast > 5 * idle)
+  for (let i = 0; i < 50; i++) tap()
+  const peak = speed()
+  assert.ok(peak > fast && peak < 11)
+  room.update(10)
+  assert.ok(Math.abs(speed() - idle) < 0.001)
+})
+
+test('lava sprays from just the tapped vent in a fresh direction and releases its instances', async (t) => {
+  const { room, mat } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'caldera'))
+  const sprays = []
+  mat.traverse((obj) => {
+    if (obj.isInstancedMesh) sprays.push(obj)
+  })
+  const tap = pickAt(room, mat, -11.16, -2.46)
+  assert.equal(typeof pickAt(room, mat, 11.29, 6.41), 'function')
+  const random = t.mock.method(Math, 'random', () => 0.5)
+  for (const direction of [1, -1]) {
+    random.mock.mockImplementationOnce(() => (direction === 1 ? 0 : 0.5))
+    tap()
+    room.update(0.38)
+    const active = sprays.filter((s) => s.visible)
+    assert.equal(active.length, 1)
+    const [spray] = active
+    assert.ok(spray.count > 0)
+    const pose = new T.Matrix4()
+    spray.getMatrixAt(0, pose)
+    const drop = new T.Vector3().setFromMatrixPosition(pose)
+    assert.ok(drop.y > 1 && drop.x * direction > 0)
+    room.update(1)
+    assert.equal(spray.visible, false)
+  }
+  random.mock.restore()
+  let released = 0
+  for (const spray of sprays) spray.addEventListener('dispose', () => released++)
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(released, sprays.length)
+})
+
 test('scenery shares local textures, keeps UVs in range and frees maps on a switch to felt', async (t) => {
   const { room, mat } = setup(t)
   await room.select(playmats.find((m) => m.id === 'tides'))
