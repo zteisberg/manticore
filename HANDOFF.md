@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Fix Firefox/WebCrypto OperationError during web scrypt login
+
+- Replaced WebCrypto `PBKDF2` (`deriveBits` at 8192 bits / 1024-byte scrypt block), `HMAC-SHA256`, and `SHA-1` in `src/web/auth.js` with pure-JS SHA-1, SHA-256, HMAC-SHA256, and single-iteration PBKDF2-HMAC-SHA256 (RFC 8018 §5.2), eliminating `DOMException: OperationError ("The operation failed for an operation-specific reason")` thrown by Firefox/NSS (and WebKit) during Cockatrice 3.1.2 scrypt challenge-response login.
+- Added regression coverage in `test/web.test.js` verifying `deriveScryptKey`, `computeChallengeResponse`, and `computeClientId` match Node OpenSSL byte-for-byte across edge-case key/salt/cost inputs even when `crypto.subtle` rejects PBKDF2/HMAC/SHA-1 with `OperationError`.
+- Verified `ff8f76a` merged with `9e7acd3` on `0.5.1`: 119/119 tests, desktop and web builds, and Electron `Table ready` (exit 0). Live Firefox/Safari sign-in check remains open.
+
 ### 2026-12-13 — Partner commanders in the command zone
 
 - Extended live game opening setup (`src/opening-hand.js`) to automatically move both partner commanders (1 or 2 cards in reserve `sb`, leaving 3+ card sideboards untouched) into the command zone (`stack`) before dealing the opening hand.

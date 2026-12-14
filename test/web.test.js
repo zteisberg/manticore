@@ -100,6 +100,72 @@ test('web auth crypto matches Node OpenSSL byte-for-byte (legacy, clientId, HMAC
   assert.equal(nodeAuth.parsePasswordVerifier(verifier).isValid, true)
 })
 
+test('web auth scrypt, challenge-response, and clientId bypass WebCrypto PBKDF2/HMAC/SHA-1 limits', async (t) => {
+  const subtle = globalThis.crypto.subtle
+  const origImportKey = subtle.importKey
+  const origDeriveBits = subtle.deriveBits
+  const origSign = subtle.sign
+  const origDigest = subtle.digest
+
+  const opErr = () =>
+    new DOMException('The operation failed for an operation-specific reason', 'OperationError')
+  subtle.importKey = async () => {
+    throw opErr()
+  }
+  subtle.deriveBits = async () => {
+    throw opErr()
+  }
+  subtle.sign = async () => {
+    throw opErr()
+  }
+  subtle.digest = async (alg, data) => {
+    if (alg === 'SHA-1' || alg === 'SHA-256') throw opErr()
+    return origDigest.call(subtle, alg, data)
+  }
+  t.after(() => {
+    subtle.importKey = origImportKey
+    subtle.deriveBits = origDeriveBits
+    subtle.sign = origSign
+    subtle.digest = origDigest
+  })
+
+  // Client ID (SHA-1) across multiple input lengths including 55/56/64-byte padding boundaries
+  for (const host of ['', 'a', 'server.cockatrice.us', 'x'.repeat(23), 'y'.repeat(24), 'z'.repeat(80)]) {
+    assert.equal(
+      await webAuth.computeClientId('0123456789abcdef0123456789abcdef', host),
+      nodeAuth.computeClientId('0123456789abcdef0123456789abcdef', host),
+    )
+  }
+
+  // Scrypt across empty, short, 64-byte, >64-byte, Unicode passwords and different (r, p) params
+  const cases = [
+    ['', Buffer.from('0123456789abcdef', 'utf8'), 1024, 8, 1],
+    ['p@ssw0rd!21charsLong!', Buffer.from('0123456789abcdef', 'utf8'), 1024, 8, 1],
+    ['a'.repeat(64), Buffer.from('salt-at-64-byte-key-boundary', 'utf8'), 1024, 8, 1],
+    ['b'.repeat(90) + '🔥✨', Buffer.from('long-unicode-key-salt', 'utf8'), 1024, 8, 2],
+    ['MultiBlockR16', Buffer.from('0123456789abcdef', 'utf8'), 1024, 16, 1],
+  ]
+  for (const [pw, salt, n, r, p] of cases) {
+    const webKey = await webAuth.deriveScryptKey(pw, new Uint8Array(salt), n, r, p)
+    const nodeKey = nodeAuth.deriveScryptKey(pw, salt, n, r, p)
+    assert.deepEqual(Buffer.from(webKey), nodeKey)
+
+    // Verify challenge-response with both normal 64-byte scrypt key and >64-byte key (legacy migration)
+    const nonce = new Uint8Array([42, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15])
+    assert.equal(
+      await webAuth.computeChallengeResponse(webKey, nonce),
+      nodeAuth.computeChallengeResponse(nodeKey, Buffer.from(nonce)),
+    )
+  }
+
+  const longKey = new TextEncoder().encode('k'.repeat(104))
+  const subNonce = new Uint8Array([0, 99, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100]).subarray(2, 10)
+  assert.equal(
+    await webAuth.computeChallengeResponse(longKey, subNonce),
+    nodeAuth.computeChallengeResponse(Buffer.from(longKey), Buffer.from(subNonce)),
+  )
+})
+
 test('web Feed applies game join, state, sideboard, commander mode, and full action log', () => {
   const feed = new WebFeed()
   feed.packet({
