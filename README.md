@@ -62,6 +62,8 @@ In the editor, **⌘Z** undoes a deck edit and **⇧⌘Z** redoes it. Text field
 
 ### Keyboard and mouse
 
+Drag a card or selection onto another player’s battlefield to give them control. The highlighted board and player name show where it will go. Drop on their portrait for automatic placement, or right-click a card and choose the receiving battlefield. Cockatrice limits transfers between players to the battlefield.
+
 When zooming or panning cuts off part of the board, all players move into a compact summary in the upper right, with the currently viewed seat highlighted by a border. Click a portrait or a name in the summary to focus that seat (or click the highlighted seat again to reset), or click the hand and library counts to browse zones. Zoom back out or press **Home** to restore the full table.
 
 | Action                                  | Input                                             |

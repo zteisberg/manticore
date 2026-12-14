@@ -270,11 +270,11 @@ export function deriveMatchCues(prev, next, freshLog = []) {
           push('untap', { byMe })
         } else if (text.startsWith('declared ') && text.endsWith(' as attacker')) {
           push('combat', { byMe })
-        } else if (text.startsWith('played ')) {
+        } else if (text.startsWith('played ') || text.endsWith('’s battlefield')) {
           push('play', { byMe })
-        } else if (text.startsWith('exiled ')) {
+        } else if (text.startsWith('exiled ') || text.endsWith('’s exile')) {
           push('exile', { byMe })
-        } else if (text.startsWith('destroyed ') || text.includes('to their graveyard')) {
+        } else if (text.startsWith('destroyed ') || text.endsWith('graveyard')) {
           push('grave', { byMe })
         } else if (text.startsWith('moved ') || text.startsWith('put ')) {
           push('tuck', { byMe })

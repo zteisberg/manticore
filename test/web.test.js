@@ -1490,3 +1490,69 @@ test('buildWeb appends content hashes to style.css and scene.js in index.html', 
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('web Feed handles cross-player MoveCard with target owner logging and print preservation', () => {
+  const feed = new WebFeed()
+  feed.packet({
+    key: 'standalone-102',
+    client: 'standalone',
+    id: 102,
+    join: { game_info: { game_id: 102 }, player_id: 1, spectator: false },
+  })
+  feed.packet({
+    key: 'standalone-102',
+    client: 'standalone',
+    id: 102,
+    event: {
+      game_id: 102,
+      event_list: [
+        {
+          '[Event_GameStateChanged.ext]': {
+            game_started: true,
+            active_player_id: 1,
+            active_phase: 3,
+            player_list: [
+              {
+                properties: { player_id: 1, user_info: { name: 'Ari' } },
+                zone_list: [
+                  { name: 'deck', card_count: 98 },
+                  {
+                    name: 'table',
+                    card_list: [{ id: 10, name: 'Gilded Drake', provider_id: 'uuid-drake', x: 0, y: 0 }],
+                  },
+                ],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+              {
+                properties: { player_id: 2, user_info: { name: 'Jace' } },
+                zone_list: [{ name: 'deck', card_count: 99 }],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+            ],
+          },
+        },
+        {
+          player_id: 1,
+          '[Event_MoveCard.ext]': {
+            start_player_id: 1,
+            start_zone: 'table',
+            card_id: 10,
+            card_name: 'Gilded Drake',
+            target_player_id: 2,
+            target_zone: 'table',
+            new_card_id: 21,
+            x: 6,
+            y: 0,
+          },
+        },
+      ],
+    },
+  })
+  const view = feed.state().current
+  assert.equal(view.cards.length, 1)
+  assert.equal(view.cards[0].ownerId, 2)
+  assert.equal(view.cards[0].side, 1)
+  assert.equal(view.cards[0].print, 'uuid-drake')
+  assert.equal(view.cards[0].gx, 6)
+  assert.equal(view.log.at(-1).text, 'moved Gilded Drake to Jace’s battlefield')
+})

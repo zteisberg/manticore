@@ -736,6 +736,21 @@ test('standalone client sends all basic gameplay commands with valid protobuf pa
     assert.ok(gameCmds[18].unconcede)
     assert.equal(gameCmds[19].game_say.message, 'Good game!')
 
+    await client.moveCard(99, {
+      startPlayerId: 7,
+      startZone: 'table',
+      cardId: 12,
+      targetPlayerId: 0,
+      targetZone: 'table',
+      x: -1,
+      y: 0,
+    })
+    const transfer = gameCmds[20].move_card
+    assert.equal(transfer.start_player_id, 7)
+    assert.equal(transfer.target_player_id, 0)
+    assert.equal(transfer.target_zone, 'table')
+    assert.equal(transfer.x, -1)
+
     const view = feed.state().current
     assert.equal(view.meId, 7)
     assert.equal(view.log.length, 4)

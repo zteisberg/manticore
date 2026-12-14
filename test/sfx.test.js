@@ -415,4 +415,12 @@ test('deriveMatchCues maps standalone events, turn alerts, life/arrows, and comp
   assert.ok(compCues.includes('untapAll'))
   assert.ok(compCues.includes('play'))
   assert.ok(compCues.includes('draw'))
+
+  // Cross-player move log messages map to appropriate foley cues
+  const crossCues = deriveMatchCues(aliceTurn, aliceTurn, [
+    { kind: 'action', who: 'Bob', text: 'moved Sol Ring to Alice’s battlefield' },
+    { kind: 'action', who: 'Bob', text: 'moved Sol Ring to Alice’s graveyard' },
+    { kind: 'action', who: 'Bob', text: 'moved Sol Ring to Alice’s exile' },
+  ]).map((c) => c.cue)
+  assert.deepEqual(crossCues, ['play', 'grave', 'exile'])
 })

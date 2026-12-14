@@ -61,14 +61,15 @@ import { version } from '../package.json'
 import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
 import { pod } from './pods.js'
-import { layout, seatAt, accents, worldToGrid, dropZoneAt, fieldOffset } from './layout.js'
+import { layout, seatAt, accents, worldToGrid, fieldOffset, battlefieldFrame } from './layout.js'
 import {
   LAND_ROW,
   isLandCard,
   liveTableCoordsForPlay,
-  practiceTablePointForPlay,
+  practiceLandSpot,
   shouldAutoPlaceLand,
 } from './land-zone.js'
+import { liveCardMoves } from './card-moves.js'
 import { loadBoard, saveBoard } from './board-layout.js'
 import { setupBoardEditor } from './board-editor.js'
 import { setupPlaymats } from './playmats.js'
@@ -258,7 +259,6 @@ let previousLife = [],
   privateHand = false,
   deck = null,
   practiceFromFile = false,
-  stock = [],
   inspecting = null
 const emptyTable = () => ({ phase: -1, active: -1, turn: 0, players: [], cards: [], arrows: [] })
 let step = 0,
@@ -995,7 +995,6 @@ function menu() {
   live = false
   activeSession = false
   inMenu = true
-  stock = []
   privateHand = false
   resetHandManualOrder()
   clearPreview()
@@ -1398,243 +1397,80 @@ function fieldCenter(side) {
   const seat = seatAt(side, game.players.length)
   return { ...seat, x: seat.x + fieldOffset(side, game.players.length, board) }
 }
-function move(card, p, under = null, opts = {}) {
-  const targetZone = dropZoneAt(game, p, under, board)
-  if (canPlay()) {
-    if (card.ownerId !== game.meId) return
-    if (targetZone === 'hand') {
-      if (card.zone === 'hand') return
-      sfx.play('tuck', { local: true })
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: card.zone,
-          cardId: card.cardId,
-          targetPlayerId: game.meId,
-          targetZone: 'hand',
-          x: 0,
-          y: 0,
-        }),
-      )
-      return
-    }
-    if (targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck' || targetZone === 'stack') {
-      if (card.zone === targetZone) return
-      sfx.play(zoneCue(targetZone), { local: true })
-      const note =
-        targetZone === 'grave'
-          ? 'Moved to graveyard'
-          : targetZone === 'rfg'
-            ? 'Moved to exile'
-            : targetZone === 'stack'
-              ? game.commander
-                ? 'Moved to Command Zone'
-                : 'Moved to stack'
-              : 'Put on top of library'
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: card.zone,
-          cardId: card.cardId,
-          targetPlayerId: game.meId,
-          targetZone,
-          x: 0,
-          y: 0,
-        }),
-        note,
-      )
-      return
-    }
-    withHandPlayMeta(card, ([current]) => {
-      if (!canPlay() || !current || current.ownerId !== game.meId) return
-      const drop = opts.isDrop ? worldToGrid(game, current.side, p, board) : null
-      const { x, y } = liveTableCoordsForPlay(current, {
-        meta: lookupCachedMeta(current),
-        drop,
-      })
-      sfx.play('play', { local: true })
-      runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
-          startPlayerId: game.meId,
-          startZone: current.zone,
-          cardId: current.cardId,
-          targetPlayerId: game.meId,
-          targetZone: 'table',
-          x,
-          y,
-        }),
-      )
-    })
-    return
-  }
-  if (!edit() || card.hidden) return
-  card = game.cards.find((c) => c.uid === card.uid) || card
-  if (
-    card.side === 0 &&
-    (targetZone === 'hand' ||
-      targetZone === 'grave' ||
-      targetZone === 'rfg' ||
-      targetZone === 'deck' ||
-      targetZone === 'stack')
-  ) {
-    if (card.zone === targetZone) return
-    if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
-    if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
-    if (targetZone === 'deck') {
-      const idx = game.cards.indexOf(card)
-      if (idx >= 0) game.cards.splice(idx, 1)
-      if (deck) stock.push({ name: card.name, print: card.print, leader: card.leader })
-      game.players[0].deck = (game.players[0].deck || 0) + 1
-    } else {
-      Object.assign(card, { zone: targetZone, tapped: false })
-      delete card.world
-      if (targetZone === 'grave') game.players[0].grave = (game.players[0].grave || 0) + 1
-      if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
-    }
-    render()
-    sfx.play(zoneCue(targetZone))
-    return
-  }
-  withHandPlayMeta(card, ([ready]) => {
-    if (!edit() || !ready || ready.hidden) return
-    const current = game.cards.find((c) => c.uid === ready.uid) || ready
-    const point = practiceTablePointForPlay(game, current, p, {
-      meta: lookupCachedMeta(current),
-      board,
-      isDrop: Boolean(opts.isDrop),
-    })
-    if (deck) castCommander(game, current)
-    const other = layout(game, board).positions.filter(
-      (o) => o.card.zone === 'table' && current.uid !== o.card.uid,
-    )
-    const x = Math.min(10, Math.max(-10, point.x))
-    if (current.zone === 'grave')
-      game.players[current.side].grave = Math.max(0, game.players[current.side].grave - 1)
-    if (current.zone === 'rfg')
-      game.players[current.side].rfg = Math.max(0, game.players[current.side].rfg - 1)
-    Object.assign(current, {
-      zone: 'table',
-      world: true,
-      scale: seatAt(current.side, game.players.length).scale,
-      // Practice stores positions relative to the original mat across layout and seat changes.
-      x: x - fieldOffset(current.side, game.players.length, board),
-      z: Math.min(6, Math.max(-6, point.z)),
-    })
-    current.lift = Math.max(
-      0.075,
-      ...other.filter((o) => Math.hypot(o.x - x, o.z - current.z) < 1.95 * o.scale).map((o) => o.y + 0.095),
-    )
-    render()
-    sfx.play('play')
-  })
+function playCards(cards, side = 0) {
+  moveCards(cards, { side, zone: 'table' })
 }
-function moveMany(cards, p, under = null, opts = {}) {
-  const list = (cards || []).filter((c) => c && c.side === 0)
+
+function moveCards(cards, target, point = null) {
+  if (!target || !cards.length) return
+  const { side, zone: targetZone } = target
+  const player = game.players[side]
+  if (!player) return
+  const crossPlayer = side !== cards[0].side
+  // Servatrice only permits a change of controller onto a battlefield.
+  if (crossPlayer && targetZone !== 'table') return toast('Drop on the player’s battlefield or portrait')
+  const list = cards.filter(
+    (c) => c.side === cards[0].side && (targetZone === 'table' || c.zone !== targetZone),
+  )
   if (!list.length) return
-  if (list.length === 1) {
-    move(list[0], p, under, opts)
-    return
-  }
-  const targetZone = dropZoneAt(game, p, under, board)
+  const transferNote = (count) =>
+    `Moved ${count === 1 ? 'card' : count + ' cards'} to ${player.name}’s battlefield`
   if (canPlay()) {
-    const owned = list.filter((c) => c.ownerId === game.meId)
-    if (!owned.length) return
-    if (
-      targetZone === 'hand' ||
-      targetZone === 'grave' ||
-      targetZone === 'rfg' ||
-      targetZone === 'deck' ||
-      targetZone === 'stack'
-    ) {
-      let moved = 0
-      for (const card of owned) {
-        if (card.zone === targetZone && targetZone !== 'deck') continue
-        moved++
-        runGameCmd(
-          window.trice.game.moveCard(game.gameId, {
-            startPlayerId: game.meId,
-            startZone: card.zone,
-            cardId: card.cardId,
-            targetPlayerId: game.meId,
-            targetZone,
-            x: 0,
-            y: 0,
-          }),
-        )
+    const gameId = game.gameId
+    const send = async (ready) => {
+      if (!canPlay() || game.gameId !== gameId || game.players[side]?.id !== player.id) return
+      const current = ready.filter((c) =>
+        game.cards.some(
+          (item) =>
+            item.uid === c.uid &&
+            item.zone === c.zone &&
+            item.ownerId === game.meId &&
+            item.cardId === c.cardId,
+        ),
+      )
+      const moves = liveCardMoves(game, current, target, point, board, lookupCachedMeta)
+      if (!moves.length) return
+      sfx.play(zoneCue(targetZone), { local: true, count: moves.length, echoCount: moves.length })
+      const results = await Promise.all(
+        moves.map((opts) => runGameCmd(window.trice.game.moveCard(gameId, opts))),
+      )
+      if (!results.every((res) => res?.ok)) return
+      if (crossPlayer) toast(transferNote(moves.length))
+      else if (targetZone !== 'table' && (targetZone !== 'hand' || moves.length > 1)) {
+        const label = {
+          grave: 'graveyard',
+          rfg: 'exile',
+          hand: 'hand',
+          stack: game.commander ? 'Command Zone' : 'stack',
+          deck: 'top of library',
+        }[targetZone]
+        toast(moves.length > 1 ? `Moved ${moves.length} cards to ${label}` : `Moved to ${label}`)
       }
-      if (moved) {
-        sfx.play(zoneCue(targetZone), { local: true, count: moved, echoCount: moved })
-        const label =
-          targetZone === 'grave'
-            ? 'graveyard'
-            : targetZone === 'rfg'
-              ? 'exile'
-              : targetZone === 'hand'
-                ? 'hand'
-                : targetZone === 'stack'
-                  ? game.commander
-                    ? 'Command Zone'
-                    : 'stack'
-                  : 'top of library'
-        toast(`Moved ${moved} cards to ${label}`)
-        table?.clearSelection?.()
-      }
-      return
     }
-    withHandPlayMeta(owned, (ready) => {
-      if (!canPlay()) return
-      const activeOwned = ready.filter((c) => c.ownerId === game.meId)
-      if (!activeOwned.length) return
-      const { gx, gy } = worldToGrid(game, 0, p, board)
-      sfx.play('play', { local: true, count: activeOwned.length, echoCount: activeOwned.length })
-      let colIdx = 0
-      for (const card of activeOwned) {
-        const meta = lookupCachedMeta(card)
-        const autoLand = shouldAutoPlaceLand(card, 'table', { meta })
-        const coords = liveTableCoordsForPlay(card, {
-          meta,
-          drop: opts.isDrop ? { gx: gx + colIdx * 3, gy } : null,
-        })
-        if (opts.isDrop && (!autoLand || gy === LAND_ROW)) colIdx++
-        runGameCmd(
-          window.trice.game.moveCard(game.gameId, {
-            startPlayerId: game.meId,
-            startZone: card.zone,
-            cardId: card.cardId,
-            targetPlayerId: game.meId,
-            targetZone: 'table',
-            x: coords.x,
-            y: coords.y,
-          }),
-        )
-      }
-    })
+    if (targetZone === 'table') withHandPlayMeta(list, send)
+    else send(list)
     return
   }
   if (!edit()) return
-  if (
-    targetZone === 'hand' ||
-    targetZone === 'grave' ||
-    targetZone === 'rfg' ||
-    targetZone === 'deck' ||
-    targetZone === 'stack'
-  ) {
+  if (targetZone !== 'table') {
     for (const c of list) {
       const card = game.cards.find((x) => x.uid === c.uid) || c
       if (!card || card.hidden) continue
-      if (card.zone === targetZone && targetZone !== 'deck') continue
-      if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
-      if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+      if (card.zone === 'grave' || card.zone === 'rfg') {
+        const source = game.players[card.side]
+        source[card.zone] = Math.max(0, (source[card.zone] || 0) - 1)
+      }
       if (targetZone === 'deck') {
         const idx = game.cards.indexOf(card)
         if (idx >= 0) game.cards.splice(idx, 1)
-        if (deck) stock.push({ name: card.name, print: card.print, leader: card.leader })
-        game.players[0].deck = (game.players[0].deck || 0) + 1
+        if (deck && player.stock)
+          player.stock.push({ name: card.name, print: card.print, leader: card.leader })
+        player.deck = (player.deck || 0) + 1
       } else {
-        Object.assign(card, { zone: targetZone, tapped: false })
+        Object.assign(card, { zone: targetZone, tapped: false, hidden: targetZone === 'hand' && side !== 0 })
         delete card.world
-        if (targetZone === 'grave') game.players[0].grave = (game.players[0].grave || 0) + 1
-        if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
+        if (targetZone === 'grave') player.grave = (player.grave || 0) + 1
+        if (targetZone === 'rfg') player.rfg = (player.rfg || 0) + 1
       }
     }
     table?.clearSelection?.()
@@ -1643,39 +1479,44 @@ function moveMany(cards, p, under = null, opts = {}) {
     return
   }
   withHandPlayMeta(list, (ready) => {
-    if (!edit()) return
-    const scale = seatAt(0, game.players.length).scale
-    const stepX = 1.75 * scale
-    const dropInLandRow = Boolean(opts.isDrop && worldToGrid(game, 0, p, board).gy === LAND_ROW)
+    if (!edit() || game.players[side] !== player) return
+    const p = point || fieldCenter(side)
+    const scale = seatAt(side, game.players.length).scale
+    const dropInLandRow = Boolean(point && worldToGrid(game, side, p, board).gy === LAND_ROW)
     const entries = ready
       .map((c) => game.cards.find((x) => x.uid === c.uid) || c)
       .filter((card) => card && !card.hidden)
       .map((card) => {
         const meta = lookupCachedMeta(card)
         const autoLand = !dropInLandRow && shouldAutoPlaceLand(card, 'table', { meta })
-        return { card, meta, autoLand }
+        return { card, autoLand }
       })
     if (!entries.length) return
     const fanCount = entries.filter((e) => !e.autoLand).length
-    const startX = p.x - ((fanCount - 1) * stepX) / 2
+    const frame = battlefieldFrame(seatAt(side, game.players.length), side, game.players.length, board)
+    const halfSpan = frame.halfW - 0.81 * scale
+    const stepX = crossPlayer
+      ? Math.min(1.75 * scale, (2 * halfSpan) / Math.max(1, fanCount - 1))
+      : 1.75 * scale
+    const width = Math.max(0, fanCount - 1) * stepX
+    const startX = crossPlayer
+      ? Math.max(frame.x - halfSpan, Math.min(frame.x + halfSpan - width, p.x - width / 2))
+      : p.x - width / 2
     const placedLands = []
     const existingTable = layout(game, board)
       .positions.filter((o) => o.card.zone === 'table' && !entries.some((e) => e.card.uid === o.card.uid))
       .map((o) => ({ x: o.x, z: o.z, y: o.y, scale: o.scale }))
     let fanIdx = 0
-    for (const { card, meta, autoLand } of entries) {
-      if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
-      if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+    for (const { card, autoLand } of entries) {
+      if (card.zone === 'grave' || card.zone === 'rfg') {
+        const source = game.players[card.side]
+        source[card.zone] = Math.max(0, (source[card.zone] || 0) - 1)
+      }
       if (deck) castCommander(game, card)
       let targetX
       let targetZ
       if (autoLand) {
-        const spot = practiceTablePointForPlay(game, card, p, {
-          meta,
-          board,
-          isDrop: false,
-          extraOccupied: placedLands,
-        })
+        const spot = practiceLandSpot(game, side, board, { excludeUid: card.uid, extraOccupied: placedLands })
         placedLands.push(spot)
         targetX = Math.min(10, Math.max(-10, spot.x))
         targetZ = Math.min(6, Math.max(-6, spot.z))
@@ -1692,16 +1533,18 @@ function moveMany(cards, p, under = null, opts = {}) {
       )
       existingTable.push({ x: targetX, z: targetZ, y: lift, scale })
       Object.assign(card, {
+        side,
         zone: 'table',
         world: true,
         scale,
-        x: targetX - fieldOffset(0, game.players.length, board),
+        x: targetX - fieldOffset(side, game.players.length, board),
         z: targetZ,
         lift,
       })
     }
     render()
     sfx.play(zoneCue(targetZone), { count: entries.length })
+    if (crossPlayer) toast(transferNote(entries.length))
   })
 }
 function dblclickMany(cards) {
@@ -1768,7 +1611,7 @@ function dblclickMany(cards) {
     })
     return
   }
-  moveMany(playableCards, fieldCenter(0))
+  playCards(playableCards)
 }
 function dblclick(card) {
   if (card.zone === 'table') {
@@ -1797,7 +1640,7 @@ function dblclick(card) {
       return
     }
     if (!edit()) return
-    move(card, fieldCenter(card.side))
+    playCards([card], card.side)
   }
 }
 function draw(side) {
@@ -2311,11 +2154,15 @@ function inspect(card, img) {
         card.counters[1] = Math.max(0, (card.counters[1] || 0) + delta)
         render()
       })
-  } else if (!live)
-    action('Play to table', () => {
-      const s = fieldCenter(card.side)
-      move(card, { x: s.x + 4.7 * s.scale, z: s.z - s.sign * 1.3 * s.scale })
+  } else if (!live) action('Play to table', () => playCards([card], card.side))
+  if ((!live && !card.hidden) || (canPlay() && card.ownerId === game.meId)) {
+    game.players.forEach((player, side) => {
+      if (side !== card.side)
+        action(`To ${player.name}’s board`, () => {
+          if (game.players[side]?.id === player.id) playCards([card], side)
+        })
     })
+  }
   d.showModal()
 }
 el('details').onclose = () => {
@@ -2785,7 +2632,6 @@ function follow(data, reset = false) {
 function watch(data) {
   pause()
   deck = null
-  stock = []
   inMenu = false
   live = true
   activeSession = true
@@ -2799,7 +2645,6 @@ function demo() {
   live = false
   inMenu = false
   activeSession = true
-  stock = []
   privateHand = false
   updateMenu()
   el('connect').close()
@@ -2819,7 +2664,6 @@ function practice() {
   updateMenu()
   step = 0
   game = startPractice(deck, () => 'practice' + uid++, Number(el('count').value))
-  stock = game.players[0].stock
   table.reset()
   render(true)
   updateSources()
@@ -2838,7 +2682,6 @@ el('practiceSeat').onclick = () => {
   resetHandManualOrder()
   const prev = { ...game }
   rotatePractice(game)
-  stock = game.players[0].stock
   table.reset()
   render(true)
   const change = tableTransition(prev, game)
@@ -3238,8 +3081,7 @@ async function start() {
     dblclick,
     dblclickMany,
     draw,
-    move: (card, p, under) => move(card, p, under, { isDrop: true }),
-    moveMany: (cards, p, under) => moveMany(cards, p, under, { isDrop: true }),
+    drop: moveCards,
     arrow,
     canDeleteArrow,
     deleteArrow,
@@ -3317,9 +3159,9 @@ async function start() {
     getTable: () => table,
     draw,
     tap,
-    move,
-    playCard: (card) => move(card, fieldCenter(card.side)),
-    playCards: (cards) => moveMany(cards, fieldCenter(0)),
+    moveCards,
+    playCards,
+    isLive: () => live,
     getCardMeta: lookupCachedMeta,
     withHandPlayMeta,
     browse,

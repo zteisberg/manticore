@@ -133,7 +133,19 @@ class Match {
     this.players = new Map()
     this.log = []
   }
-  zoneLabel(z) {
+  zoneLabel(z, ownerName = '') {
+    if (ownerName) {
+      if (z === 'stack') return `${ownerName}’s ${this.commander ? 'command zone' : 'stack'}`
+      const owned = {
+        table: 'battlefield',
+        hand: 'hand',
+        grave: 'graveyard',
+        rfg: 'exile',
+        deck: 'library',
+        sb: 'commander reserve',
+      }[z]
+      return owned ? `${ownerName}’s ${owned}` : `${ownerName}’s ${z}`
+    }
     if (z === 'stack') return this.commander ? 'the command zone' : 'the stack'
     return (
       {
@@ -264,6 +276,7 @@ class Match {
       if (i >= 0) c = from.splice(i, 1)[0]
       if (src === 'sb') from.forEach((v, idx) => (v.id = idx))
     }
+    const crossPlayer = start.id !== dest.id
     if (tgt === 'deck') {
       dest.deck++
       const label = c?.name && src !== 'hand' && src !== 'sb' && !c.down ? c.name : 'a card'
@@ -271,7 +284,7 @@ class Match {
       this.record({
         kind: 'action',
         who: start.name,
-        text: `put ${label} onto ${pos}${this.zoneLabel('deck')}`,
+        text: `put ${label} onto ${pos}${this.zoneLabel('deck', crossPlayer ? dest.name : '')}`,
       })
       return
     }
@@ -288,10 +301,20 @@ class Match {
         attach: null,
       })
     if (e.card_name != null) {
+      const changedName = c.name !== e.card_name
       c.name = e.card_name
-      c.print = e.new_card_provider_id || ''
+      if (e.new_card_provider_id) c.print = e.new_card_provider_id
+      else if (changedName) c.print = ''
     }
     c.id = e.new_card_id ?? e.card_id ?? -1
+    if (crossPlayer && src === 'table' && tgt === 'table') {
+      // Auras and equipment still refer to the permanent by its old controller and ID.
+      for (const player of this.players.values()) {
+        for (const child of player.zones.table) {
+          if (child.attach?.[0] === start.id && child.attach[1] === e.card_id) child.attach = [dest.id, c.id]
+        }
+      }
+    }
     c.down = !!e.face_down
     c.gx = e.x ?? 0
     c.gy = e.y ?? 0
@@ -301,11 +324,12 @@ class Match {
     }
     to.splice(sum(e.x), 0, c)
     if (tgt === 'sb') to.forEach((v, idx) => (v.id = idx))
-    if (src !== tgt) {
+    if (src !== tgt || crossPlayer) {
       const hidden = c.down || !c.name || ((tgt === 'hand' || tgt === 'sb') && dest.id !== this.me)
       const label = hidden ? (c.down ? 'a face-down card' : 'a card') : c.name
-      const verb =
-        tgt === 'table'
+      const verb = crossPlayer
+        ? `moved ${label} to ${this.zoneLabel(tgt, dest.name)}`
+        : tgt === 'table'
           ? `played ${label}`
           : tgt === 'rfg'
             ? `exiled ${label}`

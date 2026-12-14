@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Transfer cards to another player’s battlefield
+
+- Added single and group transfers by dragging to a highlighted battlefield or portrait, with right-click and inspector actions. Desktop and web use the receiving player’s grid and preserve card identity, counters, and attached cards across controller changes.
+- Verified `8bb955a` integrated with `7126556` on `0.5.1` with 150/150 tests, desktop and web builds, and Electron `Table ready` (exit 0). A simulated four-player Electron match confirmed the outgoing commands for direct, portrait, group, menu and inspector transfers and rejected an opponent’s library drop. No public match or new Windows package.
+
 ### 2026-12-13 — Printed power and toughness on the table
 
 - Added P/T badges for visible battlefield and command zone or stack cards using the shared card metadata cache. The inspector, preview, P/T editor and cloning use the same values. Manual overrides and token stats take priority, and double-faced cards use the visible face.
@@ -461,7 +466,7 @@
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
-The [board layout](README.md#board-layout) is stored in `manticore:boardLayout` for the viewing seat only. Practice keeps original mat coordinates across seat rotations. Live commands use the existing Cockatrice grid.
+The [board layout](README.md#board-layout) is stored in `manticore:boardLayout` for the viewing seat only. Practice keeps original mat coordinates across seat rotations. Live commands use the existing Cockatrice grid. [Card transfers](src/card-moves.js) use the destination seat’s player ID. Servatrice restricts ordinary changes of control to a public zone with coordinates (the battlefield).
 
 The [turn notice](src/turn-notice.js) and [match sounds](src/sfx.js) share turn and phase detection. A combined change prioritizes the player's name and shows the phase above it. The notice respects reduced motion and leaves the table clickable.
 
@@ -519,6 +524,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
+- Cross-player control changes have simulated coverage. Check both clients’ views of an enchanted permanent when giving it away and returning it in the next live Cockatrice match.
 - Check prop tap accuracy, frame pacing and battery use on physical phones with the animated playmats, especially in eight-seat games.
 - Physical iPad Safari still needs a pass with an attached keyboard, with and without a trackpad. Check browser-reserved shortcuts, the system touch callout and fullscreen transitions.
 - Browsers can require interaction before music starts. The menu retries automatically on a click, tap or keypress. Physical mobile devices still need a check.
@@ -538,7 +544,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 During the next mobile table check, tap the windmill and a crater, then pan and pinch from the same spots to check gesture handling. Switch between an animated scene and felt with the grid enabled and confirm that the cards and zone guides stay legible.
 
-Prioritize Commander playtesting with real partner decks, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
+Prioritize Commander playtesting with real partner decks, battlefield transfers, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 
 For the next independent task, fetch `origin/master` before editing and reuse the worktree assigned to that task.
 
