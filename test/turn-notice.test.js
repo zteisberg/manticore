@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTurnNotice, tableTransition } from '../src/turn-notice.js'
+import {
+  canControlTurn,
+  createTurnNotice,
+  notYourTurnToast,
+  tableTransition,
+  turnWaitReason,
+} from '../src/turn-notice.js'
 import { rotatePractice, startPractice } from '../src/practice.js'
 
 const players = [
@@ -69,4 +75,50 @@ test('a simultaneous turn and phase change shows the player, then rapid phases t
   assert.ok(animations[2].frames.every((frame) => !frame.transform && frame.opacity === 1))
   animations[2].onfinish()
   assert.equal(element.hidden, true)
+})
+
+test('turn control guards and off-turn messages identify whose turn it is and conceded state', () => {
+  const myTurn = {
+    ...game,
+    active: 0,
+    players: [
+      { id: 12, name: 'Rin' },
+      { id: 7, name: 'Veyr' },
+    ],
+  }
+  assert.equal(canControlTurn(myTurn, true), true)
+  assert.equal(canControlTurn(myTurn, false), false)
+
+  const rivalTurn = { ...myTurn, active: 1 }
+  assert.equal(canControlTurn(rivalTurn, true), false)
+  assert.equal(turnWaitReason(rivalTurn), 'Veyr’s turn')
+  assert.equal(notYourTurnToast(rivalTurn), 'It’s not your turn · Veyr’s turn')
+
+  const unknownActive = { ...myTurn, active: -1 }
+  assert.equal(canControlTurn(unknownActive, true), false)
+  assert.equal(turnWaitReason(unknownActive), 'Not your turn')
+  assert.equal(notYourTurnToast(unknownActive), 'It’s not your turn')
+
+  const unnamedRival = {
+    ...myTurn,
+    active: 1,
+    players: [
+      { id: 12, name: 'Rin' },
+      { id: 7, name: '  ' },
+    ],
+  }
+  assert.equal(turnWaitReason(unnamedRival), 'Not your turn')
+  assert.equal(notYourTurnToast(unnamedRival), 'It’s not your turn')
+
+  const conceded = {
+    ...myTurn,
+    active: 0,
+    players: [
+      { id: 12, name: 'Rin', conceded: true },
+      { id: 7, name: 'Veyr' },
+    ],
+  }
+  assert.equal(canControlTurn(conceded, true), false)
+  assert.equal(turnWaitReason(conceded), 'You conceded')
+  assert.equal(notYourTurnToast(conceded), 'You have conceded')
 })

@@ -106,7 +106,7 @@ button {
     border-color 0.15s,
     filter 0.15s;
 }
-button:hover:not(:disabled),
+button:hover:not(:disabled):not([aria-disabled='true']),
 button:focus-visible {
   color: #ffdf9c;
   background-color: #fadb9e1a;
@@ -117,10 +117,11 @@ summary:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 2px;
 }
-button:active:not(:disabled) {
+button:active:not(:disabled):not([aria-disabled='true']) {
   transform: scale(0.97);
 }
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   opacity: 0.48;
   cursor: default;
 }
@@ -228,7 +229,8 @@ small,
   border: 1px solid transparent;
   color: #d0d9d9;
 }
-.phase-buttons button:disabled {
+.phase-buttons button:disabled,
+.phase-buttons button[aria-disabled='true'] {
   opacity: 1;
 }
 .phase-buttons .past {
@@ -1173,7 +1175,7 @@ button.action.primary {
     inset 0 0 0 1px #fff6c557,
     0 2px 14px #b88f3d1a;
 }
-button.action.primary:hover:not(:disabled),
+button.action.primary:hover:not(:disabled):not([aria-disabled='true']),
 button.action.primary:focus-visible {
   filter: brightness(1.09);
   color: #181a1c;

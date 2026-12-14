@@ -535,6 +535,7 @@ test('standalone client handles protocol mismatch and registration activation fl
 
 test('standalone client sends all basic gameplay commands with valid protobuf payloads and logs table events', async () => {
   const gameCmds = []
+  let rejectContext = false
   const mock = await createMockServatrice({
     onHandshake(_, send) {
       send({
@@ -597,6 +598,13 @@ test('standalone client sends all basic gameplay commands with valid protobuf pa
         })
       } else if (gc) {
         gameCmds.push(gc)
+        if (rejectContext) {
+          send({
+            message_type: MessageType.RESPONSE,
+            response: { cmd_id: cmd.cmd_id, response_code: ResponseCode.RespContextError },
+          })
+          return
+        }
         if (gc.dump_zone) {
           send({
             message_type: MessageType.RESPONSE,
@@ -735,6 +743,11 @@ test('standalone client sends all basic gameplay commands with valid protobuf pa
     assert.match(view.log[1].text, /shuffled/)
     assert.match(view.log[2].text, /rolled 19 \(d20\)/)
     assert.equal(view.log[3].text, 'Good game!')
+
+    rejectContext = true
+    await assert.rejects(() => client.setActivePhase(99, 9), /^Error: It’s not your turn\.$/)
+    await assert.rejects(() => client.nextTurn(99), /^Error: It’s not your turn\.$/)
+    await assert.rejects(() => client.undoDraw(99), /^Error: Game or room context mismatch\.$/)
   } finally {
     client.disconnect('', false)
     await mock.close()

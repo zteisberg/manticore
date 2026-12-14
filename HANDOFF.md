@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Clear off-turn phase/turn feedback instead of context mismatch error
+
+- Guarded phase buttons, **Next phase**, **Pass turn**, and phase/turn keyboard shortcuts (`F5`–`F10`, `Tab`, `Ctrl+Space`, `Ctrl+Enter`) in `src/ui.js` via `canControlTurn`, `turnWaitReason`, and `notYourTurnToast` (`src/turn-notice.js`) when it is not your turn (or after conceding), marking off-turn controls `aria-disabled="true"` with updated styles (`src/style.css`) and contextual tooltips (`<Phase> · <Player>’s turn`) while showing a clear `It’s not your turn · <Player>’s turn` toast instead of sending doomed server commands.
+- Translated `ResponseCode.RespContextError` on `set_active_phase` and `next_turn` commands to `It’s not your turn.` in both desktop (`app/client.cjs`) and browser (`src/web/client.js`) standalone clients so race-condition rejections also report a clear message while preserving `Game or room context mismatch.` for other commands.
+- Verified `29ac7ac` merged with `e4b5f00` on `0.5.1`: 127/127 tests (`test/turn-notice.test.js`, `test/client.test.cjs`, `test/web.test.js`), desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-13 — Optional table chat in card preview drawer
 
 - Added a persisted **Chat** toggle to `#cardDrawer` (`src/drawer.js`, `src/index.html`, `src/style.css`, `src/ui.js`) so players can dock the live Table Chat & Match Log below the hovered card preview (`Both` / `Art` / `Text`), drag or keyboard-adjust the vertical split (`#drawerSplitter`, double-click to reset), or expand chat to fill the full drawer (`#drawerChatExpand`, restoring the split automatically when clicking `Both`, `Art`, or `Text`).
