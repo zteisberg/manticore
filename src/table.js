@@ -641,7 +641,7 @@ export async function tabletop(canvas, events) {
       ctx.lineWidth = Math.max(3.2, 4.2 * s)
       drawCornerBrackets(ctx, bx, by, bw, bh, Math.max(18, 42 * s), rad)
 
-      // Horizontal dividers separating the 3 battlefield rows (Front / Mid / Lands)
+      // Horizontal dividers separating the 3 battlefield rows (Creatures / Permanents / Lands)
       const rowLines = [cz - sign * 0.925 * s, cz + sign * 0.925 * s]
       for (const rz of rowLines) {
         const py = wz(rz)
@@ -675,7 +675,7 @@ export async function tabletop(canvas, events) {
       // Subtle row captions on seat 0 (and opponent in 2p)
       if (front || !multi) {
         const labels = [
-          [cz - sign * 1.85 * s, 'FRONTLINE'],
+          [cz - sign * 1.85 * s, 'CREATURES'],
           [cz, 'PERMANENTS'],
           [cz + sign * 1.85 * s, 'LANDS'],
         ]
