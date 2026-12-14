@@ -229,6 +229,14 @@ function primaryType(typeLine) {
 
 const DFC_LAYOUTS = new Set(['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'])
 
+// Both face names can point at the same record, including in older IndexedDB caches.
+function metaForFace(name, meta) {
+  const back = meta.transformFaces?.[1]
+  if (!back?.name || foldName(name) !== foldName(back.name)) return meta
+  const type = back.type || meta.type
+  return { ...meta, type, maintype: primaryType(type), pt: back.pt || '' }
+}
+
 function mapScryfallCard(card) {
   const faces = Array.isArray(card.card_faces) && card.card_faces.length ? card.card_faces : null
   const face = faces ? faces[0] : card
@@ -979,7 +987,7 @@ export function createWebArtResolver(options = {}) {
         metaCache.get(foldName(name)) ||
         metaCache.get(foldName(front))
       if (hit) {
-        out[name] = hit
+        out[name] = metaForFace(name, hit)
         memHits++
         continue
       }
@@ -1055,7 +1063,7 @@ export function createWebArtResolver(options = {}) {
         metaCache.get(front.toLowerCase()) ||
         metaCache.get(foldName(name)) ||
         metaCache.get(foldName(front))
-      if (hit) out[name] = hit
+      if (hit) out[name] = metaForFace(name, hit)
     }
     return out
   }

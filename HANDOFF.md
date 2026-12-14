@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Printed power and toughness on the table
+
+- Added P/T badges for visible battlefield and command zone or stack cards using the shared card metadata cache. The inspector, preview, P/T editor and cloning use the same values. Manual overrides and token stats take priority, and double-faced cards use the visible face.
+- Verified `25068b3` on `46e8977` with 146/146 tests, desktop and web builds and Electron `Table ready` (exit 0). Checked badges and an annotation-only edit in a simulated Electron match. No live server test or new Windows package.
+
 ### 2026-12-13 — Interactive playmat scenery
 
 - Added local click and tap reactions on all six animated mats. Repeated taps accelerate the Summer Mill sails, lava sprays in a fresh direction from each crater, and ships, compasses, butterflies, candles, coins, gems and ice react independently. Card hits take priority and prop taps preserve selection.
@@ -449,6 +454,8 @@
 ---
 
 ## 1. Current State Summary
+
+[Card stats](src/card-stats.js) fall back to printed P/T when the game supplies no explicit value. Clearing a manual override restores printed stats. Hidden cards stay unmarked, and Demo faces retain their painted stats.
 
 [Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. The [prop targets and effects](src/playmat-effects.js) share the scene clock and follow the models. Reduced motion freezes decorative animation and disables prop hits. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
 

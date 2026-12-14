@@ -1,5 +1,6 @@
 // Context menus, library viewer, prompt helper, and token picker for 3Dtrice.
 import { liveTableCoordsForPlay } from './land-zone.js'
+import { effectiveCardPt } from './card-stats.js'
 
 function adjustPt(current, dp, dt) {
   const m = /^([+-]?\d+)\s*\/\s*([+-]?\d+)$/.exec(String(current || '').trim())
@@ -312,7 +313,7 @@ export function createMenus({
       meta: card.name || 'Card',
       title: 'Set Power / Toughness',
       label: 'Power / Toughness',
-      value: card.pt || '',
+      value: effectiveCardPt(card, getCardMeta?.(card)),
       quick: [
         { label: '+1/+1', apply: (v) => adjustPt(v, 1, 1) },
         { label: '−1/−1', apply: (v) => adjustPt(v, -1, -1) },
@@ -384,11 +385,12 @@ export function createMenus({
   function cloneCardAsToken(card) {
     const game = getGame()
     if (!card) return
+    const pt = effectiveCardPt(card, getCardMeta?.(card))
     if (canPlay()) {
       runGameCmd(
         window.trice.game.createToken(game.gameId, {
           name: card.name || 'Token',
-          pt: card.pt || '',
+          pt,
           annotation: card.note || 'Copy',
           providerId: card.print || '',
         }),
@@ -399,7 +401,7 @@ export function createMenus({
     if (!game.interactive && spawnLocalToken) {
       spawnLocalToken({
         name: card.name || 'Token',
-        pt: card.pt || '',
+        pt,
         note: card.note || 'Copy',
         providerId: card.print || '',
       })
