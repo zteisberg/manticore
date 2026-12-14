@@ -1,5 +1,6 @@
 import { build } from 'esbuild'
 import { icon } from './windows.mjs'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -29,6 +30,12 @@ export async function buildWeb(outDir = 'dist-web') {
     legalComments: 'eof',
   })
 
+  fs.copyFileSync('src/style.css', path.join(outDir, 'style.css'))
+  const hashFile = (filePath) =>
+    crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex').slice(0, 8)
+  const cssHash = hashFile(path.join(outDir, 'style.css'))
+  const jsHash = hashFile(path.join(outDir, 'scene.js'))
+
   const rawHtml = fs.readFileSync('src/index.html', 'utf8')
   const cspRe = /<meta\s+http-equiv="Content-Security-Policy"\s+content="[^"]*"\s*\/>/i
   if (!cspRe.test(rawHtml)) {
@@ -40,8 +47,9 @@ export async function buildWeb(outDir = 'dist-web') {
       '<title>Manticore</title>',
       '<title>Manticore</title>\n    <link rel="icon" type="image/png" href="icon.png" />',
     )
+    .replace('href="style.css"', `href="style.css?v=${cssHash}"`)
+    .replace('src="scene.js"', `src="scene.js?v=${jsHash}"`)
   fs.writeFileSync(path.join(outDir, 'index.html'), webHtml, 'utf8')
-  fs.copyFileSync('src/style.css', path.join(outDir, 'style.css'))
 
   for (const name of ['board', 'portraits', 'atlas', 'seats', 'menu-portrait']) {
     fs.copyFileSync('assets/' + name + '.webp', path.join(outDir, name + '.webp'))
