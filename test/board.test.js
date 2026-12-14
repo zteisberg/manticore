@@ -257,3 +257,58 @@ test('boardCenterZ sits symmetrically between top and bottom players across 2–
     )
   }
 })
+test('partner commanders separate cleanly without overlap across 2–8 seats and accept drops on both slots', () => {
+  const CARD_H = 2.265
+  for (let seats = 2; seats <= 8; seats++) {
+    const game = {
+      commander: true,
+      players: Array.from({ length: seats }, () => ({ deck: 98, grave: 1, rfg: 1 })),
+      cards: Array.from({ length: seats }, (_, side) => [
+        { uid: `p1-${side}`, side, zone: 'stack', name: 'Tymna the Weaver' },
+        { uid: `p2-${side}`, side, zone: 'stack', name: 'Thrasios, Triton Hero' },
+      ]).flat(),
+    }
+    const { positions } = layout(game)
+    for (let side = 0; side < seats; side++) {
+      const p1 = positions.find((p) => p.card.uid === `p1-${side}`)
+      const p2 = positions.find((p) => p.card.uid === `p2-${side}`)
+      assert.equal(p1.x, p2.x, `partners share command column on seat ${side} in ${seats}p`)
+      assert.ok(
+        Math.abs(p2.z - p1.z) > CARD_H * p1.scale,
+        `partners have zero overlap on seat ${side} in ${seats}p (${Math.abs(p2.z - p1.z)} > ${CARD_H * p1.scale})`,
+      )
+      if (side === 0) {
+        assert.equal(isHandDrop(game, p1), false, `partner 1 stays above hand drop in ${seats}p`)
+        assert.equal(isHandDrop(game, p2), false, `partner 2 stays above hand drop in ${seats}p`)
+        // Dropping onto either partner slot lands in the command zone even when empty.
+        const empty = { ...game, cards: [] }
+        assert.equal(dropZoneAt(empty, p1), 'stack', `drop on partner 1 slot in ${seats}p`)
+        assert.equal(dropZoneAt(empty, p2), 'stack', `drop on partner 2 slot in ${seats}p`)
+      }
+      if (seats === 2) {
+        const mid = boardCenterZ(2)
+        if (side === 0) {
+          assert.ok(p1.z - (CARD_H * p1.scale) / 2 > mid)
+          assert.ok(p2.z - (CARD_H * p2.scale) / 2 > mid)
+        } else {
+          assert.ok(p1.z + (CARD_H * p1.scale) / 2 < mid)
+          assert.ok(p2.z + (CARD_H * p2.scale) / 2 < mid)
+        }
+      }
+    }
+  }
+  // When 3+ cards fan upward (top-row seat), closer cards sit higher in y so rear name bars stay exposed.
+  const fanUp = {
+    commander: true,
+    players: [{ deck: 97 }, { deck: 97 }],
+    cards: [
+      { uid: 'c0', side: 1, zone: 'stack', name: 'Partner A' },
+      { uid: 'c1', side: 1, zone: 'stack', name: 'Partner B' },
+      { uid: 'c2', side: 1, zone: 'stack', name: 'Companion' },
+    ],
+  }
+  const { positions: upPos } = layout(fanUp)
+  const [c0, c1, c2] = ['c0', 'c1', 'c2'].map((uid) => upPos.find((p) => p.card.uid === uid))
+  assert.ok(c0.z > c1.z && c1.z > c2.z)
+  assert.ok(c0.y > c1.y && c1.y > c2.y)
+})

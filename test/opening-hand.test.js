@@ -71,14 +71,58 @@ function commands() {
   return { calls, moveCard: record('move'), drawCards: record('draw'), mulligan: record('mulligan') }
 }
 
-test('only a sole reserve moves, and an existing hand never gets a second deal', async () => {
-  for (const sb of [0, 1, 2]) {
+test('one or two reserve cards move as commanders, larger sideboards stay put, and existing hands never re-deal', async () => {
+  for (const sb of [0, 1, 2, 3, 15]) {
     const game = start(match(), sb, [{ name: 'Island', id: 23 }])
     const api = commands()
     await startOpening(game, api, () => game, assert.fail)
-    assert.equal(api.calls.length, sb === 1 ? 1 : 0)
-    if (sb === 1) assert.equal(api.calls[0][0], 'move')
+    const expected = sb === 1 || sb === 2 ? sb : 0
+    assert.equal(api.calls.length, expected)
+    for (const call of api.calls) {
+      assert.equal(call[0], 'move')
+      assert.equal(call[2].startZone, 'sb')
+      assert.equal(call[2].cardId, 0)
+      assert.equal(call[2].targetZone, 'stack')
+    }
   }
+})
+
+test('partner commanders both move to the command zone before the opening deal and stop cleanly on change or error', async () => {
+  const game = start(match(), 2)
+  const api = commands()
+  const count = await startOpening(game, api, () => game, assert.fail)
+  assert.equal(count, 7)
+  assert.deepEqual(api.calls, [
+    [
+      'move',
+      9,
+      { startPlayerId: 3, startZone: 'sb', cardId: 0, targetPlayerId: 3, targetZone: 'stack', x: 0, y: 0 },
+    ],
+    [
+      'move',
+      9,
+      { startPlayerId: 3, startZone: 'sb', cardId: 0, targetPlayerId: 3, targetZone: 'stack', x: 0, y: 0 },
+    ],
+    ['draw', 9, 7],
+  ])
+
+  // If the game changes after moving the first partner, cancel the second move and deal.
+  const apiCancelled = commands()
+  await startOpening(game, apiCancelled, () => start(match(), 2), assert.fail)
+  assert.equal(apiCancelled.calls.length, 1)
+
+  // If moving the first partner fails, warn with plural copy and still deal the opening hand.
+  let warning
+  const apiFailed = commands()
+  apiFailed.moveCard = () => ({ ok: false, error: 'Rejected' })
+  await startOpening(
+    game,
+    apiFailed,
+    () => game,
+    (msg) => (warning = msg),
+  )
+  assert.match(warning, /Commanders still in reserve.*Rejected/)
+  assert.deepEqual(apiFailed.calls, [['draw', 9, 7]])
 })
 
 test('failed placement still deals, but a game change cancels the pending deal', async () => {
@@ -258,8 +302,16 @@ test('unlimited free redraws always keep seven and never increase the London pen
 
 test('Practice redraws preserve the library, commanders and other seats, with one review per seat', async (t) => {
   let serial = 0
-  const deck = { main: [{ name: 'Island', count: 20 }], side: [{ name: 'Leader', count: 1 }] }
+  const deck = {
+    main: [{ name: 'Island', count: 20 }],
+    side: [
+      { name: 'Tymna the Weaver', count: 1 },
+      { name: 'Thrasios, Triton Hero', count: 1 },
+    ],
+  }
   const game = startPractice([deck, deck], () => String(serial++))
+  assert.equal(game.cards.filter((c) => c.side === 0 && c.zone === 'stack').length, 2)
+  assert.equal(game.cards.filter((c) => c.side === 1 && c.zone === 'stack').length, 2)
   const fixed = game.cards.filter((c) => c.side === 1 || c.zone === 'stack')
   const { el, sync } = dialog(t, {}, game)
   const update = () => sync(game, true, false)

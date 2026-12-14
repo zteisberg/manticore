@@ -28,12 +28,24 @@ async function check(request) {
 
 export async function startOpening(game, api, current, warn) {
   if (!liveOpening(game)) return
-  if (game.players[0].sb === 1) {
+  const reserve = game.players[0].sb
+  if (reserve === 1 || reserve === 2) {
     // Servatrice addresses hidden zones by position, even before a zone dump.
-    try {
-      await check(api.moveCard(game.gameId, commanderMove(game, 0)))
-    } catch (error) {
-      warn('Commander still in reserve. Use Ctrl+F3 after keeping your hand. ' + error.message)
+    for (let i = 0; i < reserve; i++) {
+      if (i > 0) {
+        const latest = current()
+        if (!latest || liveOpening(latest) !== game.openingId) return
+      }
+      try {
+        await check(api.moveCard(game.gameId, commanderMove(game, 0)))
+      } catch (error) {
+        warn(
+          (reserve > 1 ? 'Commanders still in reserve.' : 'Commander still in reserve.') +
+            ' Use Ctrl+F3 after keeping your hand. ' +
+            error.message,
+        )
+        break
+      }
     }
   }
   const latest = current()

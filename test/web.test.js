@@ -196,6 +196,72 @@ test('web Feed applies game join, state, sideboard, commander mode, and full act
   assert.equal(sbCards.length, 2)
   assert.equal(sbCards[0].name, 'Atraxa, Praetors’ Voice')
   assert.equal(sbCards[0].hidden, false)
+  assert.deepEqual(
+    sbCards.map((c) => c.cardId),
+    [0, 1],
+  )
+  // Moving index 0 from sb to stack re-indexes the remaining partner card to position 0.
+  feed.packet({
+    key: 'standalone-99',
+    client: 'standalone',
+    id: 99,
+    event: {
+      game_id: 99,
+      event_list: [
+        {
+          player_id: 0,
+          '[Event_MoveCard.ext]': {
+            start_player_id: 0,
+            start_zone: 'sb',
+            card_id: -1,
+            position: 0,
+            target_player_id: 0,
+            target_zone: 'stack',
+            new_card_id: 201,
+            card_name: 'Atraxa, Praetors’ Voice',
+            x: 0,
+            y: 0,
+          },
+        },
+      ],
+    },
+  })
+  const afterFirst = feed.state().current
+  assert.deepEqual(
+    afterFirst.cards.filter((c) => c.zone === 'sb' && c.side === 0).map((c) => [c.name, c.cardId]),
+    [['Arcane Signet', 0]],
+  )
+  feed.packet({
+    key: 'standalone-99',
+    client: 'standalone',
+    id: 99,
+    event: {
+      game_id: 99,
+      event_list: [
+        {
+          player_id: 0,
+          '[Event_MoveCard.ext]': {
+            start_player_id: 0,
+            start_zone: 'sb',
+            card_id: -1,
+            position: 0,
+            target_player_id: 0,
+            target_zone: 'stack',
+            new_card_id: 202,
+            card_name: 'Arcane Signet',
+            x: 0,
+            y: 0,
+          },
+        },
+      ],
+    },
+  })
+  const afterBoth = feed.state().current
+  assert.equal(afterBoth.players[0].sb, 0)
+  assert.deepEqual(
+    afterBoth.cards.filter((c) => c.zone === 'stack' && c.side === 0).map((c) => c.name),
+    ['Arcane Signet', 'Atraxa, Praetors’ Voice'],
+  )
 })
 
 test('WebStandaloneClient completes scrypt WSS auth + room + game command and rejects TCP', async () => {

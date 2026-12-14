@@ -162,6 +162,7 @@ export class Match {
         if (!zones.includes(z.name)) continue
         const cards = many(z.card_list).map((c) => this.card(c))
         while (cards.length < sum(z.card_count)) cards.push(this.card())
+        if (z.name === 'sb') cards.forEach((v, idx) => (v.id = idx))
         p.zones[z.name] = cards
       }
       for (const c of many(item.counter_list)) p.counters.set(c.id, c)
@@ -179,10 +180,17 @@ export class Match {
     let c
     if (src === 'deck') start.deck = Math.max(0, start.deck - 1)
     else if (Array.isArray(from)) {
-      let i = from.findIndex((v) => v.id === e.card_id)
-      if (i < 0 && e.position >= 0) i = e.position
+      let i =
+        src === 'sb' && e.position >= 0 && e.position < from.length
+          ? e.position
+          : e.card_id >= 0
+            ? from.findIndex((v) => v.id === e.card_id)
+            : -1
+      if (i < 0 && e.position >= 0 && e.position < from.length) i = e.position
       if (i < 0) i = from.findIndex((v) => v.id === -1)
+      if (i < 0 && src === 'sb' && from.length) i = 0
       if (i >= 0) c = from.splice(i, 1)[0]
+      if (src === 'sb') from.forEach((v, idx) => (v.id = idx))
     }
     if (tgt === 'deck') {
       dest.deck++
@@ -220,6 +228,7 @@ export class Match {
       c.print = ''
     }
     to.splice(sum(e.x), 0, c)
+    if (tgt === 'sb') to.forEach((v, idx) => (v.id = idx))
     if (src !== tgt) {
       const hidden = c.down || !c.name || ((tgt === 'hand' || tgt === 'sb') && dest.id !== this.me)
       const label = hidden ? (c.down ? 'a face-down card' : 'a card') : c.name
@@ -480,7 +489,9 @@ export class Match {
   applyDump({ playerId, zoneName, cards }) {
     const p = this.players.get(playerId)
     if (!p || !Array.isArray(p.zones[zoneName])) return false
-    p.zones[zoneName] = many(cards).map((c) => this.card(c))
+    const list = many(cards).map((c) => this.card(c))
+    if (zoneName === 'sb') list.forEach((v, idx) => (v.id = idx))
+    p.zones[zoneName] = list
     return true
   }
   view() {
