@@ -104,6 +104,72 @@ export function quadPoint(c, t) {
   }
 }
 
+function pointToSegmentDistSq(px, py, ax, ay, bx, by) {
+  const dx = bx - ax
+  const dy = by - ay
+  const lenSq = dx * dx + dy * dy
+  if (lenSq <= 1e-9) {
+    const ex = px - ax
+    const ey = py - ay
+    return { distSq: ex * ex + ey * ey, t: 0 }
+  }
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
+  const cx = ax + dx * t
+  const cy = ay + dy * t
+  const ex = px - cx
+  const ey = py - cy
+  return { distSq: ex * ex + ey * ey, t }
+}
+
+export function hitTestPolyline(point, pts, threshold = 13) {
+  if (!point || !Array.isArray(pts) || pts.length < 2) return null
+  const maxDistSq = threshold * threshold
+  let bestDistSq = Infinity
+  let bestZ = 0
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i]
+    const b = pts[i + 1]
+    const { distSq, t } = pointToSegmentDistSq(point.x, point.y, a.x, a.y, b.x, b.y)
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq
+      bestZ = a.z != null && b.z != null ? a.z + (b.z - a.z) * t : 0
+    }
+  }
+  if (bestDistSq > maxDistSq) return null
+  return { dist: Math.sqrt(bestDistSq), z: bestZ }
+}
+
+export function hitTestPlayerArrow(point, curve, opts = {}) {
+  if (!point || !curve) return null
+  const px = opts.px ?? 1
+  const threshold = opts.threshold ?? 13 * px
+  const steps = opts.steps ?? 24
+  const pts = []
+  for (let i = 0; i <= steps; i++) pts.push(quadPoint(curve, i / steps))
+  pts.push({ x: curve.tipX, y: curve.tipY })
+  const polyHit = hitTestPolyline(point, pts, threshold)
+  let bestDist = polyHit ? polyHit.dist : null
+
+  const arrowLen = opts.arrowLen ?? 22 * px
+  const arrowHalfW = opts.arrowHalfW ?? 9.4 * px
+  const pad = 4 * px
+  const dx = point.x - curve.tipX
+  const dy = point.y - curve.tipY
+  const cos = Math.cos(curve.angle)
+  const sin = Math.sin(curve.angle)
+  const lx = dx * cos + dy * sin
+  const ly = -dx * sin + dy * cos
+  if (lx <= pad && lx >= -arrowLen - pad) {
+    const along = Math.max(0, Math.min(arrowLen, -lx))
+    const halfW = (along / arrowLen) * arrowHalfW + pad
+    if (Math.abs(ly) <= halfW) {
+      const headDist = Math.abs(ly) * 0.5
+      bestDist = bestDist == null ? headDist : Math.min(bestDist, headDist)
+    }
+  }
+  return bestDist
+}
+
 function drawGlow(ctx, x, y, radius, rgb, alpha) {
   if (radius <= 0.5 || alpha <= 0) return
   const g = ctx.createRadialGradient(x, y, 0, x, y, radius)
@@ -117,11 +183,12 @@ function drawGlow(ctx, x, y, radius, rgb, alpha) {
   ctx.fill()
 }
 
-export function drawPlayerArrow(ctx, curve, colorHex, now, px = 1) {
+export function drawPlayerArrow(ctx, curve, colorHex, now, px = 1, opts = {}) {
   const rgb = parseHexColor(colorHex)
   const hex = typeof colorHex === 'string' && colorHex ? colorHex : '#eb4040'
-  const arrowLen = 22 * px
-  const arrowHalfW = 9.4 * px
+  const highlighted = Boolean(opts.highlighted)
+  const arrowLen = (highlighted ? 25 : 22) * px
+  const arrowHalfW = (highlighted ? 10.8 : 9.4) * px
 
   ctx.save()
   ctx.lineCap = 'round'
@@ -135,17 +202,17 @@ export function drawPlayerArrow(ctx, curve, colorHex, now, px = 1) {
   }
 
   trace()
-  ctx.lineWidth = 17 * px
-  ctx.strokeStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},0.22)`
+  ctx.lineWidth = (highlighted ? 21 : 17) * px
+  ctx.strokeStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${highlighted ? 0.36 : 0.22})`
   ctx.stroke()
 
   trace()
-  ctx.lineWidth = 8.4 * px
-  ctx.strokeStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},0.58)`
+  ctx.lineWidth = (highlighted ? 10.2 : 8.4) * px
+  ctx.strokeStyle = `rgba(${rgb.r},${rgb.g},${rgb.b},${highlighted ? 0.78 : 0.58})`
   ctx.stroke()
 
   trace()
-  ctx.lineWidth = 2.8 * px
+  ctx.lineWidth = (highlighted ? 3.8 : 2.8) * px
   ctx.strokeStyle = 'rgba(255,239,214,0.96)'
   ctx.stroke()
 

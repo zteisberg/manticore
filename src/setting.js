@@ -313,6 +313,7 @@ export function targeting(scene, from, to, color) {
   mid.y += Math.min(3, a.distanceTo(b) * 0.56)
   mid.x += 0.45
   const curve = new T.QuadraticBezierCurve3(a, mid, b)
+  const layers = []
   for (const [r, alpha, col] of [
     [0.14, 0.11, color],
     [0.076, 0.46, color],
@@ -326,13 +327,30 @@ export function targeting(scene, from, to, color) {
       depthWrite: false,
     })
     mesh(group, new T.TubeGeometry(curve, 40, r, 8, false), mat)
+    layers.push(mat)
   }
+  const tangent = curve.getTangent(1)
   const arrow = mesh(group, new T.ConeGeometry(0.19, 0.53, 10), new T.MeshBasicMaterial({ color }))
   arrow.position.copy(b)
-  arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), curve.getTangent(1))
-  radiance(group, color, 1.25).position.copy(a)
-  radiance(group, color, 1.5).position.copy(b)
+  arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), tangent)
+  const startGlow = radiance(group, color, 1.25)
+  startGlow.position.copy(a)
+  const endGlow = radiance(group, color, 1.5)
+  endGlow.position.copy(b)
   const sparks = Array.from({ length: 7 }, () => radiance(group, color, 0.41))
+  let highlighted = false
+  group.userData.curve = curve
+  group.userData.tip = b.clone().addScaledVector(tangent, 0.265)
+  group.userData.setHighlight = (active) => {
+    const next = Boolean(active)
+    if (next === highlighted) return
+    highlighted = next
+    layers[0].opacity = next ? 0.28 : 0.11
+    layers[1].opacity = next ? 0.78 : 0.46
+    arrow.scale.setScalar(next ? 1.2 : 1)
+    startGlow.scale.setScalar(next ? 1.55 : 1.25)
+    endGlow.scale.setScalar(next ? 1.85 : 1.5)
+  }
   group.userData.animate = (t) =>
     sparks.forEach((s, i) => s.position.copy(curve.getPointAt((t * 0.74 + i / 7) % 1)))
   return group
