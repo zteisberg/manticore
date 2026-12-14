@@ -85,7 +85,7 @@ test('the local stream selects one perspective and ignores duplicate events', ()
   assert.equal(view().players[0].deck, 98)
   assert.deepEqual(
     view().players.map((p) => p.id),
-    [7, 1, 2, 9],
+    [7, 9, 1, 2],
   )
   assert.equal(view().active, 0)
   assert.equal(feed.errors, 0)
@@ -159,8 +159,8 @@ test('arrows, attachments, tokens, life, active player and phase are independent
   const g = view()
   assert.equal(g.turn, 2)
   assert.equal(g.phase, 9)
-  assert.equal(g.active, 2)
-  assert.equal(g.players[3].life, 33)
+  assert.equal(g.active, 3)
+  assert.equal(g.players[1].life, 33)
   assert.equal(g.cards[1].parent, g.cards[0].uid)
   assert.deepEqual(g.arrows, [{ from: g.cards[0].uid, to: g.cards[1].uid, color: '#2212ff' }])
   send(event('DeleteArrow', 'arrow_id: 6', 1), event('DestroyCard', 'zone_name: "table" card_id: 2', 1))
@@ -592,4 +592,83 @@ test('Feed keeps sideboard positions indexed across dumps and partner commander 
     view.cards.filter((c) => c.zone === 'stack').map((c) => c.name),
     ['Tymna the Weaver', 'Thrasios, Triton Hero'],
   )
+})
+
+test('Feed orders seats clockwise in ascending player_id turn order starting from the viewing player', () => {
+  const playerIds = [9, 1, 7, 2] // Arrive out of order; turn order is 1 -> 2 -> 7 -> 9 -> 1.
+  const expected = {
+    1: [1, 2, 7, 9],
+    2: [2, 7, 9, 1],
+    7: [7, 9, 1, 2],
+    9: [9, 1, 2, 7],
+  }
+  for (const [me, order] of Object.entries(expected)) {
+    const feed = new Feed()
+    feed.packet({
+      key: 'standalone-77',
+      client: 'standalone',
+      id: 77,
+      join: { game_info: { game_id: 77 }, player_id: Number(me), spectator: false },
+    })
+    feed.packet({
+      key: 'standalone-77',
+      client: 'standalone',
+      id: 77,
+      event: {
+        game_id: 77,
+        event_list: [
+          {
+            '[Event_GameStateChanged.ext]': {
+              game_started: true,
+              active_player_id: Number(me),
+              player_list: playerIds.map((pid) => ({
+                properties: { player_id: pid, user_info: { name: 'P' + pid } },
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              })),
+            },
+          },
+        ],
+      },
+    })
+    const view = feed.state().current
+    assert.deepEqual(
+      view.players.map((p) => p.id),
+      order,
+      `seat order for viewer ${me}`,
+    )
+    assert.equal(view.active, 0)
+  }
+  // Spectators see ascending turn order without rotation.
+  const specFeed = new Feed()
+  specFeed.packet({
+    key: 'standalone-78',
+    client: 'standalone',
+    id: 78,
+    join: { game_info: { game_id: 78 }, player_id: 99, spectator: true },
+  })
+  specFeed.packet({
+    key: 'standalone-78',
+    client: 'standalone',
+    id: 78,
+    event: {
+      game_id: 78,
+      event_list: [
+        {
+          '[Event_GameStateChanged.ext]': {
+            game_started: true,
+            active_player_id: 2,
+            player_list: playerIds.map((pid) => ({
+              properties: { player_id: pid, user_info: { name: 'P' + pid } },
+              counter_list: [{ id: 0, name: 'life', count: 40 }],
+            })),
+          },
+        },
+      ],
+    },
+  })
+  assert.deepEqual(
+    specFeed.state().current.players.map((p) => p.id),
+    [1, 2, 7, 9],
+  )
+  assert.equal(specFeed.state().current.active, 1)
 })

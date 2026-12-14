@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Clockwise turn-order seat rotation
+
+- Fixed live match seat ordering in both desktop and web `Feed` (`app/feed.cjs`, `src/web/feed.js`) to sort non-spectator players by ascending `player_id` (matching Servatrice turn order) and cyclically rotate the ring (`seats.push(...seats.splice(0, me))`) instead of extracting `me` to index 0, keeping the viewing player at seat 0 (bottom-left in 4/6/8p pods, bottom-center in 2/3/5/7p) while remaining seats follow turn order strictly clockwise around the table.
+- Added unit tests in `test/feed.test.cjs`, `test/web.test.js`, and `test/board.test.js` covering clockwise turn-order rotation across viewer positions, out-of-order joins, spectator perspective, and 2–8 seat geometry.
+- Verified `eb99d9c` merged with `5823516` on `0.5.1`: 122/122 tests, desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-13 — Fix Firefox/WebCrypto OperationError during web scrypt login
 
 - Replaced WebCrypto `PBKDF2` (`deriveBits` at 8192 bits / 1024-byte scrypt block), `HMAC-SHA256`, and `SHA-1` in `src/web/auth.js` with pure-JS SHA-1, SHA-256, HMAC-SHA256, and single-iteration PBKDF2-HMAC-SHA256 (RFC 8018 §5.2), eliminating `DOMException: OperationError ("The operation failed for an operation-specific reason")` thrown by Firefox/NSS (and WebKit) during Cockatrice 3.1.2 scrypt challenge-response login.

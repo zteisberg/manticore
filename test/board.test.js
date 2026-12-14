@@ -312,3 +312,29 @@ test('partner commanders separate cleanly without overlap across 2–8 seats and
   assert.ok(c0.z > c1.z && c1.z > c2.z)
   assert.ok(c0.y > c1.y && c1.y > c2.y)
 })
+
+test('seats run strictly clockwise from seat 0 (bottom-left for even pods, bottom-center for 2p/odd)', () => {
+  for (let total = 2; total <= 8; total++) {
+    const midZ = boardCenterZ(total)
+    const seats = Array.from({ length: total }, (_, side) => seatAt(side, total))
+    // Viewing seat (side 0) sits on the bottom row: bottom-left for 4/6/8p, bottom-center for 2/3/5/7p.
+    assert.ok(seats[0].z > midZ, `seat 0 on bottom half in ${total}p`)
+    if (total > 2 && total % 2 === 0) {
+      assert.ok(seats[0].x < 0, `seat 0 on bottom-left in ${total}p`)
+    } else {
+      assert.equal(seats[0].x, 0, `seat 0 centered on bottom in ${total}p`)
+    }
+    // Clockwise angle measured from 6 o'clock (+z) around (0, midZ) increases strictly with side.
+    const clockwiseAngle = (s) => {
+      const a = Math.atan2(-s.x, s.z - midZ)
+      return a < 0 ? a + Math.PI * 2 : a
+    }
+    const angles = seats.map(clockwiseAngle)
+    for (let i = 1; i < angles.length; i++) {
+      assert.ok(
+        angles[i] > angles[i - 1],
+        `seat ${i} (${angles[i].toFixed(3)}) is clockwise after seat ${i - 1} (${angles[i - 1].toFixed(3)}) in ${total}p`,
+      )
+    }
+  }
+})
