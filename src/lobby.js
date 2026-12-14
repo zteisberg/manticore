@@ -148,6 +148,8 @@ export function createLobby({
   let pendingJoin = null // { roomId, gameId, spectator, title }
   let lastChatCount = 0
   let lastMotdRaw = ''
+  let lastUsersKey = ''
+  let lastUsersRoomId = null
   let lastCreateGamePrefs = loadCreateGamePrefs(storage)
   let formInitialized = false
   let connectGeneration = 0
@@ -543,6 +545,8 @@ export function createLobby({
 
   function renderLobby() {
     if (!serverState.connected) {
+      lastUsersKey = ''
+      lastUsersRoomId = null
       if (el('lobby').open) el('lobby').close()
       if (el('createGameDialog').open) el('createGameDialog').close()
       if (el('joinPassDialog').open) el('joinPassDialog').close()
@@ -623,16 +627,37 @@ export function createLobby({
 
     // Users list
     const usersEl = el('roomUsers')
-    usersEl.replaceChildren()
-    el('roomUsersTitle').textContent = active?.joined ? `Players (${active.users.length})` : 'Players'
+    const roomUsers = active?.joined ? active.users || [] : []
+    el('roomUsersTitle').textContent = active?.joined ? `Players (${roomUsers.length})` : 'Players'
     if (active?.joined) {
-      const sorted = active.users.slice().sort((a, b) => a.name.localeCompare(b.name))
-      for (const u of sorted.slice(0, 200)) {
-        const row = document.createElement('div')
-        row.className = 'user-row'
-        row.textContent = u.name
-        usersEl.append(row)
+      const sorted = roomUsers
+        .filter((u) => u?.name)
+        .sort(
+          (a, b) =>
+            a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.name.localeCompare(b.name),
+        )
+      const selfLower = String(serverState.user?.name || '').toLowerCase()
+      const usersKey = `${active.id}\0${selfLower}\0${sorted.map((u) => u.name).join('\0')}`
+      if (usersKey !== lastUsersKey) {
+        const sameRoom = active.id === lastUsersRoomId
+        const prevScrollTop = sameRoom ? usersEl.scrollTop : 0
+        lastUsersKey = usersKey
+        lastUsersRoomId = active.id
+        const frag = document.createDocumentFragment()
+        for (const u of sorted) {
+          const row = document.createElement('div')
+          row.className = selfLower && u.name.toLowerCase() === selfLower ? 'user-row self' : 'user-row'
+          row.textContent = u.name
+          frag.append(row)
+        }
+        usersEl.replaceChildren(frag)
+        usersEl.scrollTop = prevScrollTop
       }
+    } else if (lastUsersKey !== '') {
+      lastUsersKey = ''
+      lastUsersRoomId = null
+      usersEl.replaceChildren()
+      usersEl.scrollTop = 0
     }
 
     // Games list
