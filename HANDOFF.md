@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Rename playmat grid row label from Frontline to Creatures
+
+- Renamed the top battlefield row caption on the optional playmat grid overlay (`src/table.js`) from `FRONTLINE` to `CREATURES` (alongside `PERMANENTS` and `LANDS`).
+- Verified `9d8e0a2` merged with `0cc31bd` on `0.5.1`: 128/128 tests, desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-13 — Cache-bust web CSS/JS assets on static deploys
 
 - Updated `scripts/build-web.mjs` to append 8-character SHA-256 content hashes (`?v=<hash>`) to `style.css` and `scene.js` in `dist-web/index.html`, preventing browsers from mixing fresh HTML with cached older CSS/JS after GitHub Pages deploys (which previously left new drawer chat markup unstyled and unwired until a hard refresh).
