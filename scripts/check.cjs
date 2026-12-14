@@ -10,9 +10,6 @@ module.exports = async (win, folder) => {
     await wait(230)
     fs.writeFileSync(folder + '/' + name + '.png', (await wc.capturePage()).toPNG())
   }
-  await wait(800)
-  await snap('table')
-  console.log('Seats on startup', await run("document.querySelectorAll('.portrait').length"))
   const click = (id) => run("document.getElementById('" + id + "').click()")
   const until = async (expr, ms = 12000) => {
     const start = Date.now()
@@ -24,6 +21,11 @@ module.exports = async (win, folder) => {
       await wait(250)
     }
   }
+  await until("document.getElementById('loading').hidden")
+  await click('menuDemo')
+  await wait(2000)
+  await snap('table')
+  console.log('Seats on startup', await run("document.querySelectorAll('.portrait').length"))
   if (process.env.TRICE_CLIENT && process.env.TRICE_DECK) {
     await click('source')
     await snap('connect')
@@ -55,13 +57,37 @@ module.exports = async (win, folder) => {
   await snap('inspect')
   await run("document.querySelector('#actions button').click();document.getElementById('library').close()")
   await click('reset')
+  await wait(600)
   const mouse = (type, x, y, button = 'left') => wc.sendInputEvent({ type, x, y, button, clickCount: 1 })
-  mouse('mouseMove', 386, 550)
-  mouse('mouseDown', 386, 550)
-  mouse('mouseUp', 386, 550)
+  const clickCard = (x, y, button = 'left') => {
+    mouse('mouseMove', x, y)
+    mouse('mouseDown', x, y, button)
+    mouse('mouseUp', x, y, button)
+  }
+  // An opponent's card, a hand card and our Ancient Warden in the four-seat demo.
+  for (const [x, y] of [
+    [600, 333],
+    [770, 710],
+    [550, 490],
+  ]) {
+    clickCard(x, y)
+    await wait(400)
+    if (await run("document.querySelector('#details[open], #contextMenu:popover-open') !== null"))
+      throw new Error(`Single click at ${x}, ${y} opened card actions`)
+  }
+  clickCard(550, 490)
+  clickCard(550, 490)
+  clickCard(550, 490, 'right')
+  await until("document.querySelector('#contextMenu:popover-open')?.innerText.includes('Untap')")
+  await run(
+    "[...document.querySelectorAll('#contextMenu button')].find(b => b.textContent === 'Inspect card').click()",
+  )
   await until("document.getElementById('details').open")
   await run("document.getElementById('details').close()")
-  mouse('mouseDown', 386, 550)
+  clickCard(600, 333, 'middle')
+  await until("document.getElementById('details').open")
+  await run("document.getElementById('details').close()")
+  mouse('mouseDown', 550, 490)
   mouse('mouseMove', 475, 533)
   mouse('mouseMove', 531, 495)
   mouse('mouseUp', 531, 495)

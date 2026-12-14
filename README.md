@@ -24,7 +24,7 @@ In live games and Practice, the opening hand stays on screen until you choose **
 
 ## Try a table
 
-- **Demo match** — Space plays or pauses a sequence. The arrows step between moments. Drag a face-up card, right-click for actions, shift-drag from one card to another to target, and click a deck to draw. Click a card to inspect it and change counters. Each new moment resets your edits.
+- **Demo match** — Space plays or pauses a sequence. The arrows step between moments. Drag a face-up card, right-click for actions, shift-drag from one card to another to target, and click a deck to draw. Middle-click a card to inspect it and change counters. Each new moment resets your edits.
 - **Practice with a deck** opens a Cockatrice .cod file directly. Click the library to draw or use **Redeal** to start over.
 - **Watch Cockatrice** — Close the regular Cockatrice window before starting. Choose **Connect**, select **Include online games** only if needed, then **Launch Cockatrice**. Start a local game or join a game in the newly launched client. Continue playing in Cockatrice. The viewer is read-only. Use the source menu to switch between open games, practice, and the demo.
 
@@ -54,7 +54,7 @@ Drag the Battlefield across a column to move all three rows together. You can pu
 
 Use **F** or the fullscreen button for a single row of phases and controls. If the browser declines fullscreen, fit mode uses the available window. Use the same button or **F** to exit. Tap a portrait or press **1–4** to focus a seat at a four-player table.
 
-Tap to inspect a card or draw from your library. Hold a card or pile for half a second to open its actions. Double-tap to play a card or tap a permanent. Drag a card to move it.
+Tap your library to draw. Hold a card or pile for half a second to open its actions. Choose **Inspect card** for a closer look. Double-tap to play a card or tap a permanent. Drag a card to move it.
 
 Drag empty space with one finger to pan. Turn on **Select** beside the camera to drag a box around cards. Turn it off to pan again without losing your selection. Tap empty space to clear the selection. Two fingers always pan and pinch to zoom. Lift both before moving a card.
 
@@ -71,7 +71,7 @@ Left-click your life total to gain 1 life or right-click it to lose 1. Hold **Sh
 | Action                                  | Input                                             |
 | --------------------------------------- | ------------------------------------------------- |
 | Focus a seat or leave focus             | Click its portrait or use its number              |
-| Inspect a card                          | Click its face                                    |
+| Inspect a card                          | Middle-click or right-click → Inspect card        |
 | Browse visible cards by player and zone | G, book button, or click the hand and deck counts |
 | Orbit, pan, zoom                        | Drag empty space, right-drag, scroll              |
 | Change camera or reset                  | C or Home                                         |
