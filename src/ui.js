@@ -100,6 +100,7 @@ import {
   applyHandSort,
 } from './hand-sort.js'
 import { installTooltips } from './tooltips.js'
+import { bindSeatControls } from './life-controls.js'
 import {
   DEFAULT_CHAT_SPLIT,
   loadDrawerState,
@@ -1118,13 +1119,10 @@ function render(instant = false) {
     box.dataset.side = String(idx)
     box.style.setProperty('--tint', accents[idx % accents.length])
     box.style.setProperty('--seat-top', seat.top + '%')
-    box.title = p.name + ' · Focus seat ' + (idx + 1)
     playerBoxes.push(box)
     box.classList.toggle('active', idx === game.active)
-    box.innerHTML =
-      '<div class="portrait"><div class="life"></div></div><div class="name"></div><div class="numbers"></div>'
+    box.innerHTML = '<div class="portrait"></div><div class="name"></div><div class="numbers"></div>'
     const portrait = box.querySelector('.portrait')
-    portrait.onclick = () => table.focus(idx)
     if (p.avatar) {
       portrait.classList.add('has-avatar')
       portrait.style.backgroundImage = `url("${p.avatar}")`
@@ -1146,50 +1144,26 @@ function render(instant = false) {
       pop.style.color = delta > 0 ? '#92ffd0' : '#ff9974'
       portrait.append(pop)
     }
-    const name = box.querySelector('.name')
-    name.textContent = p.name
-    name.onclick = portrait.onclick
-    box.querySelector('.life').textContent = p.life
-    if (deck || (playable && idx === 0)) {
-      portrait.title = p.name + ' · Click to focus · Middle-click to modify life (Ctrl+L)'
-      portrait.onmousedown = (e) => {
-        if (e.button === 1) {
-          e.preventDefault()
-          e.stopPropagation()
+    box.querySelector('.name').textContent = p.name
+    bindSeatControls({
+      portrait,
+      player: p,
+      seatIndex: idx,
+      editable: Boolean(deck || (playable && idx === 0)),
+      onFocus: () => table.focus(idx),
+      onAdjustLife: (change) => {
+        if (deck) {
+          p.life += change
+          render()
+          return
         }
-      }
-      portrait.onauxclick = (e) => {
-        if (e.button === 1) {
-          e.preventDefault()
-          e.stopPropagation()
-          if (deck) el('practiceCounters').click()
-          else openLifeDialog()
-        }
-      }
-      for (const [cls, label, stepDelta] of [
-        ['minus', '−', -1],
-        ['plus', '+', 1],
-      ]) {
-        const btn = document.createElement('button')
-        btn.type = 'button'
-        btn.className = 'life-step ' + cls
-        btn.textContent = label
-        btn.title = `${stepDelta > 0 ? '+' : '−'}1 life (Shift for ${stepDelta > 0 ? '+' : '−'}5)`
-        btn.setAttribute('aria-label', `${stepDelta > 0 ? 'Gain' : 'Lose'} 1 life · ${p.name}`)
-        btn.onclick = (e) => {
-          e.stopPropagation()
-          if (deck) {
-            p.life += stepDelta * (e.shiftKey ? 5 : 1)
-            render()
-            return
-          }
-          runGameCmd(
-            window.trice.game.incCounter(game.gameId, p.lifeId ?? 0, stepDelta * (e.shiftKey ? 5 : 1)),
-          )
-        }
-        portrait.append(btn)
-      }
-    }
+        runGameCmd(window.trice.game.incCounter(game.gameId, p.lifeId ?? 0, change))
+      },
+      onModifyLife: () => {
+        if (deck) el('practiceCounters').click()
+        else openLifeDialog()
+      },
+    })
     const numbers = box.querySelector('.numbers')
     numbers.title = 'Click to browse zones'
     numbers.onclick = () => browse(idx, 'table')
@@ -3124,10 +3098,11 @@ async function start() {
   })
   setupPlaymats(el('playmats'), table.initialPlaymat, table.setPlaymat)
   const playersBox = el('players')
+  const overCounter = (e) => e.target instanceof Element && e.target.closest('.mana-pill, .life, .life-step')
   let playersArrowDown = null
   playersBox.addEventListener('pointerdown', (e) => {
     if (e.button !== 2 || e.pointerType === 'touch') return
-    if (e.target instanceof Element && e.target.closest('.mana-pill')) return
+    if (overCounter(e)) return
     const targetArrow = table?.hitPlayerArrowAt?.(e.clientX, e.clientY)
     if (!targetArrow) return
     playersArrowDown = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, arrow: targetArrow }
@@ -3147,7 +3122,9 @@ async function start() {
     playersArrowDown = null
   })
   playersBox.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'touch' && game.arrows?.length) table?.hoverArrowAt?.(e.clientX, e.clientY)
+    if (e.pointerType === 'touch' || !game.arrows?.length) return
+    if (overCounter(e)) table?.clearArrowHover?.()
+    else table?.hoverArrowAt?.(e.clientX, e.clientY)
   })
   playersBox.addEventListener('pointerleave', () => table?.clearArrowHover?.())
   menus = createMenus({

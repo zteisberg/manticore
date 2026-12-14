@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Click life totals without changing the camera
+
+- Left-click gains 1 life and right-click loses 1. Shift changes the amount to 5. Only the avatar focuses the seat, including in the compact summary. Counter clicks take priority over overlapping arrows.
+- Verified `aa05fde` integrated with `8b5221e` on `0.5.1` with 153/153 tests, desktop and web builds and Electron `Table ready` (exit 0). Electron checks covered Demo, Practice, both layouts and simulated live commands, opponent and spectator restrictions. No public match or new Windows package.
+
 ### 2026-12-13 — Transfer cards to another player’s battlefield
 
 - Added single and group transfers by dragging to a highlighted battlefield or portrait, with right-click and inspector actions. Desktop and web use the receiving player’s grid and preserve card identity, counters, and attached cards across controller changes.
@@ -466,6 +471,8 @@
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
+[Seat controls](src/life-controls.js) separate avatar focus from life adjustments. Life totals support left, right and middle clicks for your own seat in live play and all seats in Practice.
+
 The [board layout](README.md#board-layout) is stored in `manticore:boardLayout` for the viewing seat only. Practice keeps original mat coordinates across seat rotations. Live commands use the existing Cockatrice grid. [Card transfers](src/card-moves.js) use the destination seat’s player ID. Servatrice restricts ordinary changes of control to a public zone with coordinates (the battlefield).
 
 The [turn notice](src/turn-notice.js) and [match sounds](src/sfx.js) share turn and phase detection. A combined change prioritizes the player's name and shows the phase above it. The notice respects reduced motion and leaves the table clickable.
@@ -571,4 +578,4 @@ The transport, auth, lobby, and generic `client.sendGameCommand(gameId, cmd)` pi
      - Drag card (hand → battlefield, battlefield → battlefield, or inspector → grave/exile/hand/deck) → `move_card` (converting 3D drop coordinates to Cockatrice grid `(x, y)` coordinates)
      - Shift+drag between cards/players → `create_arrow` / `delete_arrow`
      - Card inspector buttons → tap/untap, `+1/-1` counter (`inc_card_counter`), flip (`flip_card`), move to graveyard / exile / hand / top or bottom of library
-     - Player portrait / HUD controls → life `+1/-1` (`inc_counter` on `counter_id: 0`), phase bar clicks (`set_active_phase`), next turn button (`next_turn`), untap all (`set_card_attr` without `card_id`), shuffle, mulligan, roll die, concede, and an in-game chat/log drawer (`game_say` + `Event_GameSay`).
+     - HUD controls → phase bar clicks (`set_active_phase`), next turn button (`next_turn`), untap all (`set_card_attr` without `card_id`), shuffle, mulligan, roll die, concede, and an in-game chat/log drawer (`game_say` + `Event_GameSay`).
