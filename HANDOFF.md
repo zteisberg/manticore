@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Interactive playmat scenery
+
+- Added local click and tap reactions on all six animated mats. Repeated taps accelerate the Summer Mill sails, lava sprays in a fresh direction from each crater, and ships, compasses, butterflies, candles, coins, gems and ice react independently. Card hits take priority and prop taps preserve selection.
+- Verified `005a642` merged with `bd617a2` on `0.5.1` with 140/140 tests, desktop and web builds and Electron `Table ready` (exit 0). Checked the windmill, lava spray and right-click arrow deletion in Electron Demo. No new Windows package.
+
 ### 2026-12-13 — Show all players’ mana counters across every seat
 
 - Removed the opponent/spectator zero-counter filter in `src/ui.js` via `describePlayerCounter` and `playerCounterRows` (`src/mana.js`), so every player’s mana counters (`W`, `U`, `B`, `R`, `G`, `C`, `Commander Tax` / `S`, plus custom counters) remain visible on all seats (and in Spectator/Companion modes and cropped `.seat-summary`), while keeping only seat 0 interactive when playable and highlighting non-zero values cleanly.
@@ -445,7 +450,7 @@
 
 ## 1. Current State Summary
 
-[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. Reduced motion freezes decorative animation. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
+[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. The [prop targets and effects](src/playmat-effects.js) share the scene clock and follow the models. Reduced motion freezes decorative animation and disables prop hits. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
@@ -507,7 +512,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
-- Check frame pacing and battery use on physical phones with the animated playmats, especially in eight-seat games.
+- Check prop tap accuracy, frame pacing and battery use on physical phones with the animated playmats, especially in eight-seat games.
 - Physical iPad Safari still needs a pass with an attached keyboard, with and without a trackpad. Check browser-reserved shortcuts, the system touch callout and fullscreen transitions.
 - Browsers can require interaction before music starts. The menu retries automatically on a click, tap or keypress. Physical mobile devices still need a check.
 - Very large displays still enlarge the 1254 px portrait. Display changes were emulated in Chromium. Check menu motion and portrait sharpness on physical mixed-DPI monitors.
@@ -524,7 +529,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-During the next mobile table check, switch between an animated scene and felt with the grid enabled and confirm that the cards and zone guides stay legible.
+During the next mobile table check, tap the windmill and a crater, then pan and pinch from the same spots to check gesture handling. Switch between an animated scene and felt with the grid enabled and confirm that the cards and zone guides stay legible.
 
 Prioritize Commander playtesting with real partner decks, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 

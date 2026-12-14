@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
 import { radiance } from './paint.js'
 import { landscape } from './model-materials.js'
+import { lavaBurst } from './playmat-effects.js'
 
 const tau = Math.PI * 2
 const { sin, cos } = Math
@@ -111,7 +112,7 @@ function palm(part, x, y, z, s) {
   }
 }
 
-function islands(part, parent, random) {
+function islands(part, parent, random, effects) {
   for (const [x, z, s] of [
     [-11.46, -5.7, 1.14],
     [-11.5, 0, 0.88],
@@ -144,6 +145,7 @@ function islands(part, parent, random) {
       part(volcano, 'basalt', x, 0.18, z, 0.95, 1.42, 0.93)
       part(pillar, 'lava', x, 1.46, z, 0.26, 0.04, 0.26)
       radiance(parent, 0xff6a21, 2.4, x, 1.66, z)
+      lavaBurst(parent, effects, x, 1.46, z, 0.69)
     } else if (s > 0.8) {
       part(tower, 'plaster', x, 0.87, z, 0.28, 1.18, 0.28)
       part(pillar, 'masonry', x, 0.44, z, 0.32, 0.36, 0.32)
@@ -274,7 +276,7 @@ function peak(seed, crater = false) {
 const volcano = peak(3, true)
 const mountains = []
 
-function caldera(part, parent, random) {
+function caldera(part, parent, random, effects) {
   for (const side of [-1, 1]) {
     for (let i = 0; i < 14; i++) {
       const x = side * (10.48 + 0.61 * (i % 4) + 0.11 * sin(i))
@@ -302,6 +304,7 @@ function caldera(part, parent, random) {
     }
     radiance(parent, 0xff530a, 3.2, x, 1.78, z, 1)
     radiance(parent, 0xffdf44, 1.4, x, 1.65, z, 1)
+    lavaBurst(parent, effects, x, 1.49, z - 0.16, 0.89)
   }
 }
 const column = sculpt(new T.CylinderGeometry(0.86, 1, 1, 7, 4), (x, y, z) => [
@@ -368,7 +371,7 @@ const regions = {
   frost: [glacier, 'ice', 'snow'],
 }
 
-export function terrain(parent, id, maps) {
+export function terrain(parent, id, maps, effects) {
   const [build, low, high] = regions[id]
   const { part, finish } = landscape(maps)
   let seed = 911
@@ -422,6 +425,6 @@ export function terrain(parent, id, maps) {
       }
     }
   }
-  build(part, parent, random)
+  build(part, parent, random, effects)
   finish(parent)
 }

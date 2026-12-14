@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
 import { finishMaterial, landscape } from './model-materials.js'
+import { lavaBurst, pulse } from './playmat-effects.js'
 
 const { sin, cos, PI } = Math
 const tau = 2 * PI
@@ -135,7 +136,7 @@ function drift(parent, color, size, speed, count = 110) {
 
 // Broken stone spires cradle levitating soul lights. A trailing helix of
 // emissive mist curls around each one.
-function ghostlight(root, tick, maps) {
+function ghostlight(root, { tick, onTap }, maps) {
   const stone = finishMaterial(maps, 'tracery', { color: 0x77969a }),
     trim = finishMaterial(maps, 'brass', { color: 0xb4caba })
   const core = finishMaterial(maps, 'jade', { roughness: 0.13, envMapIntensity: 0.94, flatShading: true })
@@ -230,20 +231,25 @@ function ghostlight(root, tick, maps) {
       const p = trail.getPoint(i / 9)
       radiance(wisp, 0x45ffbb, 0.9, p.x, p.y, p.z, 0.09 + i * 0.035)
     }
+    const age = onTap(shrine, 1.23, 1.19)
     tick.push((t) => {
       const a = t * 1.5 + side
-      gem.position.y = glow.position.y = 1.73 + 0.19 * sin(a)
+      const rise = pulse(age(), 1.65)
+      const spin = tau * (1 - Math.min(1, age() / 1.65)) ** 3
+      gem.position.y = glow.position.y = 1.73 + 0.19 * sin(a) + 0.87 * rise
       lamp.position.y = gem.position.y - 0.61
-      gem.rotation.y = t
+      gem.rotation.y = t - spin
+      glow.scale.setScalar(2.7 + 1.7 * rise)
       glow.material.opacity = 0.78 + 0.18 * sin(a * 1.7)
-      lamp.intensity = 6 + 1.6 * cos(a)
-      wisp.rotation.y = side + t * 0.68
+      lamp.intensity = 6 + 1.6 * cos(a) + 10 * rise
+      wisp.rotation.y = side + t * 0.68 - spin
+      wisp.scale.y = 1 + 0.45 * rise
     })
   }
   tick.push(drift(root, 0x68ffce, 0.23, 0.12))
 }
 
-function voyage(root, tick, maps) {
+function voyage(root, { tick, onTap }, maps) {
   const wood = finishMaterial(maps, 'oak', { color: 0xa67958 }),
     brass = finishMaterial(maps, 'brass')
   const sail = finishMaterial(maps, 'linen'),
@@ -359,6 +365,7 @@ function voyage(root, tick, maps) {
       mesh(mast, new T.TubeGeometry(path, 8, 0.012, 5), wood)
     }
   }
+  const rockAge = onTap(vessel, 1.48, 0.82)
   for (const side of [-1, 1]) {
     const foam = new T.MeshBasicMaterial({ color: 0xc6fffa, transparent: true, depthWrite: false })
     const wake = mesh(vessel, new T.TorusGeometry(0.56, 0.02, 5, 32, 2.4), foam, 0, -0.075, 0)
@@ -366,8 +373,9 @@ function voyage(root, tick, maps) {
     wake.rotation.z = side === 1 ? -1.3 : 2.05
     tick.push((t) => {
       const wave = 0.5 + 0.5 * cos(t * 2)
-      wake.scale.set(0.95 + wave * 0.34, 2.08, 1)
-      foam.opacity = 0.8 - wave * 0.55
+      const splash = pulse(rockAge(), 1.28)
+      wake.scale.set(0.95 + wave * 0.34 + splash, 2.08 + splash, 1)
+      foam.opacity = Math.min(1, 0.8 - wave * 0.55 + splash * 0.65)
     })
   }
   const compass = group(root, 10.81, 0, -2.13)
@@ -402,13 +410,20 @@ function voyage(root, tick, maps) {
       (side * PI) / 2
   }
   cylinder(compass, brass, 0.1, 0.12, 0.16, 0.32)
-  tick.push((t) => {
+  let spin = 0
+  onTap(compass, 1.11, 0.2, () => {
+    spin -= tau
+  })
+  tick.push((t, dt) => {
+    const roll = pulse(rockAge(), 1.8)
+    const phase = Math.min(rockAge(), 1.8) * 10
     vessel.position.x = 0.32 * sin(t * 0.34)
     vessel.rotation.y = -1.96 + 0.12 * cos(t * 0.34)
-    ship.rotation.z = 0.085 * sin(t * 1.7)
-    ship.rotation.x = 0.06 * cos(t * 1.35)
-    ship.position.y = 0.04 * sin(t * 2)
-    needle.rotation.y = 0.41 + 0.43 * sin(t * 0.72) + 0.09 * cos(t * 2.2)
+    ship.rotation.z = 0.085 * sin(t * 1.7) + 0.39 * roll * sin(phase)
+    ship.rotation.x = 0.06 * cos(t * 1.35) + 0.17 * roll * cos(phase)
+    ship.position.y = 0.04 * sin(t * 2) + 0.21 * roll
+    spin *= Math.exp(-dt * 3.6)
+    needle.rotation.y = 0.41 + 0.43 * sin(t * 0.72) + 0.09 * cos(t * 2.2) + spin
   })
   return (clearCorner) => {
     // Keep the sails out of a custom left column even in Cinematic view.
@@ -417,7 +432,7 @@ function voyage(root, tick, maps) {
   }
 }
 
-function orchard(root, tick, maps) {
+function orchard(root, { tick, onTap }, maps) {
   const mill = group(root, 11.14, 0, 1.27)
   mill.scale.setScalar(0.91)
   mill.rotation.y = -0.45
@@ -463,6 +478,7 @@ function orchard(root, tick, maps) {
   const hub = group(mill, 0, 1.64, 1.07)
   hub.rotation.x = -0.51
   const blades = group(hub, 0, 0, 0)
+  blades.name = 'Windmill sails'
   const rotor = landscape(maps)
   for (let i = 0; i < 4; i++) {
     const a = (i * PI) / 2
@@ -477,7 +493,19 @@ function orchard(root, tick, maps) {
   rotor.finish(blades)
   mesh(blades, new T.TorusGeometry(0.144, 0.034, 8, 32), oak)
   mesh(blades, new T.SphereGeometry(0.132, 24, 12), brass)
-  tick.push((t) => (blades.rotation.z = 0.6 - t * 0.55))
+  let boost = 0
+  const gust = () => {
+    boost = Math.min(10, boost + 5.8)
+  }
+  onTap(hub, 1.46, 0, gust)
+  onTap(mill, 1.16, 1.48, gust)
+  blades.rotation.z = 0.6
+  tick.push((t, dt) => {
+    // Integrate the decaying gust so taps never reset the blade angle.
+    const next = boost * Math.exp(-dt)
+    blades.rotation.z -= 0.55 * dt + boost - next
+    boost = next
+  })
   // Two lobes on each wing pivot together around the butterfly's body.
   for (let i = 0; i < 6; i++) {
     const x = (i % 2 ? -1 : 1) * (10.86 + 0.32 * cos(i))
@@ -494,17 +522,20 @@ function orchard(root, tick, maps) {
       mesh(wing, new T.SphereGeometry(0.09, 10, 6), color, 0.1 * side, 0, 0.07).scale.y = 0.17
       return wing
     })
+    const age = onTap(butterfly, 0.39)
     tick.push((t) => {
       const a = t * 0.68 + i * 1.7
-      butterfly.position.set(x + 0.52 * sin(a), 0.65 + 0.26 * sin(3 * a), z + 1.06 * cos(a))
+      const flutter = pulse(age(), 1.48)
+      butterfly.position.set(x + 0.52 * sin(a), 0.65 + 0.26 * sin(3 * a) + flutter, z + 1.06 * cos(a))
       butterfly.rotation.y = a - PI / 2
-      wings[0].rotation.z = -(wings[1].rotation.z = 0.4 + 0.76 * sin(19 * t + i))
+      wings[0].rotation.z = -(wings[1].rotation.z = 0.4 + 0.76 * sin(19 * t + i + 6 * flutter))
     })
   }
   tick.push(drift(root, 0xffe78b, 0.17, 0.08))
 }
 
-function caldera(root, tick, maps) {
+function caldera(root, effects, maps) {
+  const { tick } = effects
   const basalt = finishMaterial(maps, 'basalt', { roughness: 0.66 })
   const magma = finishMaterial(maps, 'lava', {
       emissive: 0xffbd69,
@@ -540,12 +571,14 @@ function caldera(root, tick, maps) {
     const heat = light(vent, 0xff5010, 9, 0.96)
     const lava = radiance(vent, 0xffcd46, 2.1, 0, 0.59, 0, 1)
     const flare = radiance(vent, 0xff4800, 3.9, 0, 1, 0)
+    const age = lavaBurst(vent, effects, 0, 0.5, 0, 1)
     tick.push((t) => {
-      const pulse = sin(2 * t + side) + 0.4 * cos(5.2 * t)
-      pool.position.y = 0.38 + 0.068 * pulse
-      lava.scale.setScalar(2.3 + 0.4 * pulse)
-      heat.intensity = 8 + 2.6 * pulse
-      flare.material.opacity = 0.73 + 0.16 * pulse
+      const heatWave = sin(2 * t + side) + 0.4 * cos(5.2 * t)
+      const burst = pulse(age(), 0.7)
+      pool.position.y = 0.38 + 0.068 * heatWave + 0.15 * burst
+      lava.scale.setScalar(2.3 + 0.4 * heatWave + burst)
+      heat.intensity = 8 + 2.6 * heatWave + 13 * burst
+      flare.material.opacity = 0.73 + 0.16 * heatWave + 0.26 * burst
     })
     for (let i = 0; i < 11; i++) {
       const drop = mesh(vent, new T.IcosahedronGeometry(0.054 + i * 0.004), i % 2 ? magma : sparks)
@@ -565,7 +598,7 @@ function caldera(root, tick, maps) {
   tick.push(drift(root, 0xff8624, 0.25, 0.32, 175))
 }
 
-function glacier(root, tick, maps) {
+function glacier(root, { tick, onTap }, maps) {
   const ice = finishMaterial(maps, 'ice', {
     emissive: 0x08254d,
     flatShading: true,
@@ -577,6 +610,7 @@ function glacier(root, tick, maps) {
   })
   for (const side of [-1, 1]) {
     const floe = group(root, 10.9 * side, 0, 1.4 * side)
+    const age = onTap(floe, 1.32, 1)
     for (let i = 0; i < 8; i++) {
       const a = (tau * i) / 7,
         h = i === 7 ? 1.93 : 0.78 + 0.42 * cos(i * 7.8)
@@ -605,16 +639,21 @@ function glacier(root, tick, maps) {
       }
       shardMesh.geometry.computeVertexNormals()
       const glint = radiance(prism, 0xafffff, 1.12, 0, h + 1.66 * r, 0)
-      tick.push(
-        (t) =>
-          (glint.material.opacity = 0.13 + 0.86 * Math.pow(Math.max(0, cos(1.8 * t + side + i * 2.3)), 8)),
-      )
+      tick.push((t) => {
+        const chime = pulse(age() - (i === 7 ? 0 : 0.1 + i * 0.075), 0.76)
+        prism.scale.y = 1 + 0.36 * chime
+        glint.scale.setScalar(1.12 + 1.2 * chime)
+        glint.material.opacity = Math.max(
+          chime,
+          0.13 + 0.86 * Math.pow(Math.max(0, cos(1.8 * t + side + i * 2.3)), 8),
+        )
+      })
     }
     const fill = light(floe, 0x5ffaff, 6, 1.53)
     fill.position.z = 1.07
     tick.push((t) => {
       fill.position.x = sin(t * 0.86 + side)
-      fill.intensity = 6 + 2.6 * cos(t * 1.43)
+      fill.intensity = 6 + 2.6 * cos(t * 1.43) + 11 * pulse(age(), 1.45)
     })
   }
   tick.push(drift(root, 0xe2faff, 0.2, -0.19, 220))
@@ -622,17 +661,12 @@ function glacier(root, tick, maps) {
 
 const scenes = { hollow: ghostlight, tides: voyage, meadow: orchard, caldera, frost: glacier }
 
-export function scenery(parent, id, maps) {
+export function scenery(parent, id, maps, effects) {
   const build = scenes[id]
   if (!build) return
-  const tick = []
-  const align = build(parent, tick, maps)
+  const align = build(parent, effects, maps)
   parent.traverse((obj) => {
     if (obj.isMesh && !obj.material.transparent) obj.castShadow = obj.receiveShadow = true
   })
-  const update = (t) => {
-    for (const step of tick) step(t)
-  }
-  update.align = align
-  return update
+  return align
 }
