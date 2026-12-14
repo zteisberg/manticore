@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { layoutAnnotation } from './annotation.js'
 export async function image(file) {
   const img = new Image()
   img.src = file
@@ -159,6 +160,33 @@ export function label(text, accent, round = false) {
   c.textBaseline = 'middle'
   c.fillText(text, c.canvas.width / 2, 78, c.canvas.width - 30)
   return texture(c)
+}
+let measureCtx
+export function annotationLabel(text) {
+  measureCtx ??= surface(16, 16)
+  const layout = layoutAnnotation(text, (str, fontSize) => {
+    measureCtx.font = `700 ${fontSize}px DM, sans-serif`
+    return measureCtx.measureText(str).width
+  })
+  const c = surface(layout.canvasW, layout.canvasH)
+  const inset = 3
+  c.fillStyle = '#000000'
+  c.beginPath()
+  c.roundRect(inset, inset, layout.canvasW - inset * 2, layout.canvasH - inset * 2, 26)
+  c.fill()
+  c.lineWidth = 3
+  c.strokeStyle = 'rgba(255, 255, 255, 0.28)'
+  c.stroke()
+  c.fillStyle = '#ffffff'
+  c.font = `700 ${layout.fontSize}px DM, sans-serif`
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  const maxTextW = layout.canvasW - layout.padX * 2
+  const firstY = layout.padY + layout.lineHeight * 0.5
+  layout.lines.forEach((line, i) => {
+    if (line) c.fillText(line, layout.canvasW / 2, firstY + i * layout.lineHeight, maxTextW)
+  })
+  return { map: texture(c), width: layout.worldW, height: layout.worldH }
 }
 export function halo(hard = false) {
   const c = surface(128, 128),
