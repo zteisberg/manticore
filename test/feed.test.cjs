@@ -672,3 +672,131 @@ test('Feed orders seats clockwise in ascending player_id turn order starting fro
   )
   assert.equal(specFeed.state().current.active, 1)
 })
+
+test('cross-player MoveCard transfers card across boards, preserves print/state, clears attach, and logs target owner', () => {
+  const feed = new Feed()
+  feed.packet({
+    key: 'standalone-91',
+    client: 'standalone',
+    id: 91,
+    join: { game_info: { game_id: 91 }, player_id: 7, spectator: false },
+  })
+  const send = (...event_list) =>
+    feed.packet({
+      key: 'standalone-91',
+      client: 'standalone',
+      id: 91,
+      event: { game_id: 91, event_list },
+    })
+  send({
+    '[Event_GameStateChanged.ext]': {
+      game_started: true,
+      active_player_id: 7,
+      active_phase: 3,
+      player_list: [
+        {
+          properties: { player_id: 7, user_info: { name: 'Ari' } },
+          zone_list: [
+            { name: 'deck', card_count: 98 },
+            {
+              name: 'table',
+              card_list: [
+                {
+                  id: 10,
+                  name: 'Sol Ring',
+                  provider_id: 'uuid-sol-ring',
+                  x: 0,
+                  y: 1,
+                  tapped: true,
+                  pt: '',
+                  attach_player_id: 7,
+                  attach_card_id: 12,
+                  counter_list: [{ id: 0, value: 2 }],
+                },
+              ],
+            },
+          ],
+          counter_list: [{ id: 0, name: 'life', count: 40 }],
+        },
+        {
+          properties: { player_id: 9, user_info: { name: 'Nissa' } },
+          zone_list: [{ name: 'deck', card_count: 99 }],
+          counter_list: [{ id: 0, name: 'life', count: 40 }],
+        },
+      ],
+    },
+  })
+  const initialCard = feed.state().current.cards[0]
+  assert.equal(initialCard.ownerId, 7)
+  assert.equal(initialCard.side, 0)
+  assert.equal(initialCard.print, 'uuid-sol-ring')
+
+  // Move Sol Ring from Ari's table onto Nissa's table
+  send({
+    player_id: 7,
+    '[Event_MoveCard.ext]': {
+      start_player_id: 7,
+      start_zone: 'table',
+      card_id: 10,
+      card_name: 'Sol Ring',
+      target_player_id: 9,
+      target_zone: 'table',
+      new_card_id: 44,
+      x: 3,
+      y: 2,
+    },
+  })
+  let cur = feed.state().current
+  assert.equal(cur.cards.length, 1)
+  assert.equal(cur.cards[0].uid, initialCard.uid)
+  assert.equal(cur.cards[0].ownerId, 9)
+  assert.equal(cur.cards[0].side, 1)
+  assert.equal(cur.cards[0].cardId, 44)
+  assert.equal(cur.cards[0].tapped, true)
+  assert.equal(cur.cards[0].print, 'uuid-sol-ring')
+  assert.equal(cur.cards[0].parent, null)
+  assert.equal(cur.cards[0].counters[0], 2)
+  assert.equal(cur.log.at(-1).who, 'Ari')
+  assert.equal(cur.log.at(-1).text, 'moved Sol Ring to Nissa’s battlefield')
+
+  // Move from Nissa's table back to Ari's graveyard
+  send({
+    player_id: 9,
+    '[Event_MoveCard.ext]': {
+      start_player_id: 9,
+      start_zone: 'table',
+      card_id: 44,
+      card_name: 'Sol Ring',
+      target_player_id: 7,
+      target_zone: 'grave',
+      new_card_id: 50,
+      x: 0,
+      y: 0,
+    },
+  })
+  cur = feed.state().current
+  assert.equal(cur.cards[0].ownerId, 7)
+  assert.equal(cur.cards[0].side, 0)
+  assert.equal(cur.cards[0].zone, 'grave')
+  assert.equal(cur.players[0].grave, 1)
+  assert.equal(cur.log.at(-1).who, 'Nissa')
+  assert.equal(cur.log.at(-1).text, 'moved Sol Ring to Ari’s graveyard')
+
+  // Move from Ari's graveyard onto top of Nissa's library
+  send({
+    player_id: 7,
+    '[Event_MoveCard.ext]': {
+      start_player_id: 7,
+      start_zone: 'grave',
+      card_id: 50,
+      card_name: 'Sol Ring',
+      target_player_id: 9,
+      target_zone: 'deck',
+      x: 0,
+      y: 0,
+    },
+  })
+  cur = feed.state().current
+  assert.equal(cur.players[1].deck, 100)
+  assert.equal(cur.log.at(-1).text, 'put Sol Ring onto top of Nissa’s library')
+})

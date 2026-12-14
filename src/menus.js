@@ -45,6 +45,7 @@ export function createMenus({
   draw,
   tap,
   move,
+  moveMany,
   browse,
   inspect,
   spawnLocalToken,
@@ -217,6 +218,122 @@ export function createMenus({
   }
 
   // --- Helpers for live game commands ---
+  function otherPlayers(sourceSide = 0) {
+    const game = getGame()
+    return (game.players || [])
+      .map((player, side) => ({ player, side }))
+      .filter(({ side }) => side !== sourceSide)
+  }
+
+  function zoneToastLabel(zone, game) {
+    if (zone === 'table') return 'battlefield'
+    if (zone === 'hand') return 'hand'
+    if (zone === 'grave') return 'graveyard'
+    if (zone === 'rfg') return 'exile'
+    if (zone === 'stack') return game.commander ? 'Command Zone' : 'stack'
+    if (zone === 'deck') return 'library'
+    return zone
+  }
+
+  function openPlayerZonesMenu(x, y, target, { title, onSelect, allowTapped = true, allowFaceDown = true }) {
+    const game = getGame()
+    const { player, side } = target
+    const stackLabel = game.commander ? 'Command Zone' : 'Stack'
+    const pick = (zone, extra = {}) => {
+      const posNote = zone === 'deck' ? (extra.x === -1 ? 'bottom of ' : 'top of ') : ''
+      const note = `Moved to ${posNote}${player.name}’s ${zoneToastLabel(zone, game)}`
+      onSelect(player, side, zone, { ...extra, toast: note })
+    }
+    const items = [
+      { header: `${title} → ${player.name}` },
+      { label: 'Battlefield', onClick: () => pick('table') },
+      ...(allowFaceDown
+        ? [{ label: 'Battlefield (Face down)', onClick: () => pick('table', { faceDown: true }) }]
+        : []),
+      ...(allowTapped
+        ? [{ label: 'Battlefield (Tapped)', onClick: () => pick('table', { tapped: true }) }]
+        : []),
+      'sep',
+      { label: 'Hand', onClick: () => pick('hand') },
+      { label: stackLabel, onClick: () => pick('stack') },
+      { label: 'Graveyard', onClick: () => pick('grave') },
+      { label: 'Exile', onClick: () => pick('rfg') },
+      { label: 'Top of Library', onClick: () => pick('deck', { x: 0 }) },
+      { label: 'Bottom of Library', onClick: () => pick('deck', { x: -1 }) },
+    ]
+    showContextMenu(x, y, items)
+  }
+
+  function openMoveToPlayerMenu(
+    x,
+    y,
+    { title, sourceSide = 0, onSelect, allowTapped = true, allowFaceDown = true },
+  ) {
+    const others = otherPlayers(sourceSide)
+    if (!others.length) return
+    if (others.length === 1) {
+      openPlayerZonesMenu(x, y, others[0], { title, onSelect, allowTapped, allowFaceDown })
+      return
+    }
+    const items = [{ header: `Move ${title} to…` }]
+    for (const { player, side } of others) {
+      items.push({
+        label: `${player.name}’s battlefield`,
+        onClick: () =>
+          onSelect(player, side, 'table', {
+            toast: `Moved to ${player.name}’s battlefield`,
+          }),
+      })
+    }
+    items.push('sep')
+    for (const target of others) {
+      items.push({
+        label: `${target.player.name}’s other zones ▸`,
+        onClick: () => openPlayerZonesMenu(x, y, target, { title, onSelect, allowTapped, allowFaceDown }),
+      })
+    }
+    showContextMenu(x, y, items)
+  }
+
+  function moveToPlayerMenuItems(
+    x,
+    y,
+    {
+      label = 'Give / Move to player ▸',
+      title,
+      sourceSide = 0,
+      onSelect,
+      allowTapped = true,
+      allowFaceDown = true,
+    },
+  ) {
+    const others = otherPlayers(sourceSide)
+    if (!others.length) return []
+    if (others.length === 1) {
+      const target = others[0]
+      return [
+        {
+          label: `Move to ${target.player.name}’s battlefield`,
+          onClick: () =>
+            onSelect(target.player, target.side, 'table', {
+              toast: `Moved to ${target.player.name}’s battlefield`,
+            }),
+        },
+        {
+          label: `Move to ${target.player.name}’s zone ▸`,
+          onClick: () => openPlayerZonesMenu(x, y, target, { title, onSelect, allowTapped, allowFaceDown }),
+        },
+      ]
+    }
+    return [
+      {
+        label,
+        onClick: () =>
+          openMoveToPlayerMenu(x, y, { title, sourceSide, onSelect, allowTapped, allowFaceDown }),
+      },
+    ]
+  }
+
   function moveCardCmd(card, targetZone, extra = {}) {
     const game = getGame()
     if (!canPlay()) return
@@ -225,13 +342,14 @@ export function createMenus({
         startPlayerId: game.meId,
         startZone: card.zone,
         cardId: card.cardId,
-        targetPlayerId: game.meId,
+        targetPlayerId: extra.targetPlayerId ?? game.meId,
         targetZone,
         x: extra.x ?? (targetZone === 'table' ? -1 : 0),
         y: extra.y ?? 0,
         faceDown: extra.faceDown,
         tapped: extra.tapped,
       }),
+      extra.toast || '',
     )
   }
 
@@ -243,12 +361,14 @@ export function createMenus({
         startPlayerId: game.meId,
         startZone: 'deck',
         cardId: 0,
-        targetPlayerId: game.meId,
+        targetPlayerId: extra.targetPlayerId ?? game.meId,
         targetZone,
         x: extra.x ?? (targetZone === 'table' ? -1 : 0),
         y: extra.y ?? 0,
         faceDown: extra.faceDown,
+        tapped: extra.tapped,
       }),
+      extra.toast || '',
     )
   }
 
@@ -771,12 +891,14 @@ export function createMenus({
         startPlayerId: game.meId,
         startZone: 'deck',
         cardId: c.id,
-        targetPlayerId: game.meId,
+        targetPlayerId: extra.targetPlayerId ?? game.meId,
         targetZone,
         x: extra.x ?? (targetZone === 'table' ? -1 : 0),
         y: extra.y ?? 0,
         faceDown: extra.faceDown,
+        tapped: extra.tapped,
       }),
+      extra.toast || '',
     )
     if (res?.ok && el('deckViewDialog').open && activeDeckView) {
       const nextCount =
@@ -795,6 +917,11 @@ export function createMenus({
 
   function openDeckCardMenu(c, x, y) {
     const stackLabel = getGame().commander ? 'Command Zone' : 'Stack'
+    const playerItems = moveToPlayerMenuItems(x, y, {
+      title: c.name || 'card',
+      onSelect: (player, _side, zone, extra) =>
+        moveFromDeckView(c, zone, { ...extra, targetPlayerId: player.id }),
+    })
     showContextMenu(x, y, [
       { header: c.name || 'Library card' },
       { label: 'Play to Battlefield', onClick: () => moveFromDeckView(c, 'table') },
@@ -807,6 +934,7 @@ export function createMenus({
       { label: 'Move to commander reserve', onClick: () => moveFromDeckView(c, 'sb') },
       { label: 'Move to Top of Library', onClick: () => moveFromDeckView(c, 'deck', { x: 0 }) },
       { label: 'Move to Bottom of Library', onClick: () => moveFromDeckView(c, 'deck', { x: -1 }) },
+      ...(playerItems.length ? ['sep', ...playerItems] : []),
     ])
   }
 
@@ -944,6 +1072,12 @@ export function createMenus({
       },
       { label: 'Top card → Graveyard', shortcut: 'Alt+Y', onClick: () => moveTopOfDeck('grave') },
       { label: 'Top card → Exile', onClick: () => moveTopOfDeck('rfg') },
+      ...moveToPlayerMenuItems(x, y, {
+        label: 'Top card → Player’s board ▸',
+        title: 'top card',
+        onSelect: (player, _side, zone, extra) =>
+          moveTopOfDeck(zone, { ...extra, targetPlayerId: player.id }),
+      }),
       {
         label: 'Mill cards to Graveyard…',
         onClick: async () => {
@@ -990,6 +1124,12 @@ export function createMenus({
         },
         { label: 'Move top card to Top of Library', onClick: () => moveCardCmd(top, 'deck', { x: 0 }) },
         { label: 'Move top card to Bottom of Library', onClick: () => moveCardCmd(top, 'deck', { x: -1 }) },
+        ...moveToPlayerMenuItems(x, y, {
+          label: 'Move top card to player ▸',
+          title: top.name || 'card',
+          onSelect: (player, _side, zone, extra) =>
+            moveCardCmd(top, zone, { ...extra, targetPlayerId: player.id }),
+        }),
       )
     }
     showCardMenuWithRelated(card, x, y, items, { own: true, allowRelated: true })
@@ -1044,14 +1184,24 @@ export function createMenus({
       } else if (!card.hidden) {
         items.push({
           label: 'Play to Battlefield',
-          onClick: () => move(card, { x: 0, z: 2 }),
+          onClick: () => move(card, { x: 0, z: 2 }, null, { side: card.side, zone: 'table', autoPos: true }),
         })
       }
       if (card.side === 0 && card.leader != null && card.zone !== 'stack')
         items.push({
           label: 'Return to command zone',
-          onClick: () => move(card, { x: 0, z: 0 }, { side: 0, zone: 'stack' }),
+          onClick: () => move(card, { x: 0, z: 0 }, null, { side: 0, zone: 'stack' }),
         })
+      if (!card.hidden) {
+        const offlineMoveItems = moveToPlayerMenuItems(x, y, {
+          title: card.name || 'card',
+          sourceSide: card.side,
+          allowTapped: false,
+          allowFaceDown: false,
+          onSelect: (_player, side, zone) => move(card, { x: 0, z: 0 }, null, { side, zone, autoPos: true }),
+        })
+        if (offlineMoveItems.length) items.push('sep', ...offlineMoveItems)
+      }
       if (!card.hidden && card.zone === 'table' && spawnLocalToken) {
         items.push({ label: 'Clone as token', onClick: () => cloneCardAsToken(card) })
       }
@@ -1079,6 +1229,11 @@ export function createMenus({
     const title = card.faceDown ? 'Face down permanent' : card.name || 'Card'
     const stackLabel = game.commander ? 'Command Zone' : 'Stack'
     const items = [{ header: title }]
+    const toPlayerItems = moveToPlayerMenuItems(x, y, {
+      title,
+      onSelect: (player, _side, zone, extra) =>
+        moveCardCmd(card, zone, { ...extra, targetPlayerId: player.id }),
+    })
 
     if (card.zone === 'table') {
       items.push(
@@ -1177,6 +1332,7 @@ export function createMenus({
           shortcut: 'Ctrl+B',
           onClick: () => moveCardCmd(card, 'deck', { x: -1 }),
         },
+        ...(toPlayerItems.length ? ['sep', ...toPlayerItems] : []),
         'sep',
         { label: 'Inspect card', onClick: () => table.inspect(card) },
       )
@@ -1196,6 +1352,7 @@ export function createMenus({
           shortcut: 'Ctrl+B',
           onClick: () => moveCardCmd(card, 'deck', { x: -1 }),
         },
+        ...(toPlayerItems.length ? ['sep', ...toPlayerItems] : []),
         'sep',
         { label: 'Inspect card', onClick: () => table.inspect(card) },
         ...handSortMenuItems(),
@@ -1219,6 +1376,7 @@ export function createMenus({
           : []),
         { label: 'Move to Top of Library', onClick: () => moveCardCmd(card, 'deck', { x: 0 }) },
         { label: 'Move to Bottom of Library', onClick: () => moveCardCmd(card, 'deck', { x: -1 }) },
+        ...(toPlayerItems.length ? ['sep', ...toPlayerItems] : []),
         'sep',
         { label: 'Inspect card', onClick: () => table.inspect(card) },
       )
@@ -1257,11 +1415,27 @@ export function createMenus({
         items.push({
           label: `Play all to Battlefield (${nonTable.length})`,
           onClick: () => {
-            nonTable.forEach((c, i) => move(c, { x: -3 + i * 1.4, z: 2 }))
+            if (moveMany) moveMany(nonTable, { x: 0, z: 2 }, null, { side: 0, zone: 'table', autoPos: true })
+            else
+              nonTable.forEach((c) =>
+                move(c, { x: 0, z: 2 }, null, { side: 0, zone: 'table', autoPos: true }),
+              )
             table.clearSelection?.()
           },
         })
       }
+      const offlineMultiMove = moveToPlayerMenuItems(x, y, {
+        label: 'Move all to player ▸',
+        title: `${list.length} cards`,
+        allowTapped: false,
+        allowFaceDown: false,
+        onSelect: (_player, side, zone) => {
+          if (moveMany) moveMany(list, { x: 0, z: 0 }, null, { side, zone, autoPos: true })
+          else list.forEach((c) => move(c, { x: 0, z: 0 }, null, { side, zone, autoPos: true }))
+          table.clearSelection?.()
+        },
+      })
+      if (offlineMultiMove.length) items.push('sep', ...offlineMultiMove)
       items.push('sep', {
         label: 'Clear selection',
         shortcut: 'Esc',
@@ -1390,12 +1564,20 @@ export function createMenus({
     }
 
     const moveAll = (zone, extra = {}) => {
+      const crossPlayer = extra.targetPlayerId != null && extra.targetPlayerId !== game.meId
       for (const c of owned) {
-        if (c.zone === zone && zone !== 'deck') continue
-        moveCardCmd(c, zone, extra)
+        if (!crossPlayer && c.zone === zone && zone !== 'deck') continue
+        moveCardCmd(c, zone, { ...extra, toast: '' })
       }
+      if (extra.toast) toast(extra.toast.replace(/^Moved to /, `Moved ${owned.length} cards to `))
       table.clearSelection?.()
     }
+
+    const multiToPlayer = moveToPlayerMenuItems(x, y, {
+      label: 'Move all to player ▸',
+      title: `${owned.length} cards`,
+      onSelect: (player, _side, zone, extra) => moveAll(zone, { ...extra, targetPlayerId: player.id }),
+    })
 
     if (owned.some((c) => c.zone !== 'hand')) {
       items.push({ label: 'Return all to Hand', onClick: () => moveAll('hand') })
@@ -1413,6 +1595,7 @@ export function createMenus({
         shortcut: 'Ctrl+B',
         onClick: () => moveAll('deck', { x: -1 }),
       },
+      ...(multiToPlayer.length ? ['sep', ...multiToPlayer] : []),
       'sep',
       { label: 'Clear selection', shortcut: 'Esc', onClick: () => table.clearSelection?.() },
     )

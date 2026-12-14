@@ -10,6 +10,7 @@ import {
   battlefieldFrame,
   boardFootprint,
   summaryFocus,
+  dropTargetAt,
 } from './layout.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { cardBack, face, image, label, texture, halo, surface, mesh, radiance } from './paint.js'
@@ -113,6 +114,7 @@ export async function tabletop(canvas, events) {
     selectedUids = new Set(),
     ray = new T.Raycaster()
   const selectionBoxEl = document.getElementById('selectionBox')
+  const dropBadgeEl = document.getElementById('dropBadge')
   const playersEl = document.getElementById('players')
   const arrowOverlay = document.getElementById('arrowOverlay')
   const arrowCtx = arrowOverlay?.getContext('2d') || null
@@ -121,7 +123,35 @@ export async function tabletop(canvas, events) {
   let previewPlayerArrow = null
   let arrowHoverSide = null
   let arrowHoverColor = ''
+  let dropHoverSide = null
   let overlayHasContent = false
+  const dropHighlight = (() => {
+    const ctx = surface(512, 320)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.12)'
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)'
+    ctx.lineWidth = 10
+    ctx.beginPath()
+    ctx.roundRect(10, 10, 492, 300, 26)
+    ctx.fill()
+    ctx.stroke()
+    const m = mesh(
+      scene,
+      new T.PlaneGeometry(1, 1),
+      new T.MeshBasicMaterial({
+        map: texture(ctx),
+        color: 0xffd27e,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+      }),
+      0,
+      0.022,
+      0,
+    )
+    m.rotation.x = -pi / 2
+    m.visible = false
+    return m
+  })()
   const selectable = (card) =>
     Boolean(
       events.editable() &&
@@ -225,6 +255,73 @@ export async function tabletop(canvas, events) {
     }
     previewPlayerArrow = null
     setArrowHoverPlayer(null)
+  }
+  function dropZoneLabel(zone) {
+    if (zone === 'table') return 'battlefield'
+    if (zone === 'grave') return 'graveyard'
+    if (zone === 'rfg') return 'exile'
+    if (zone === 'deck') return 'library (top)'
+    if (zone === 'hand') return 'hand'
+    if (zone === 'stack') return game?.commander ? 'command zone' : 'stack'
+    return zone
+  }
+  function setDropFeedback(target, clientX = 0, clientY = 0, count = 1, sourceSide = 0) {
+    const show = Boolean(target && game?.players?.[target.side] && target.side !== sourceSide)
+    const nextSide = show ? target.side : null
+    if (dropHoverSide !== nextSide) {
+      if (playersEl) {
+        for (const box of playersEl.querySelectorAll('.player.drop-target')) {
+          box.classList.remove('drop-target')
+        }
+        if (nextSide != null) {
+          playersEl.querySelector(`.player[data-side="${nextSide}"]`)?.classList.add('drop-target')
+        }
+      }
+      dropHoverSide = nextSide
+    }
+    if (!show) {
+      dropHighlight.visible = false
+      if (dropBadgeEl) dropBadgeEl.hidden = true
+      return
+    }
+    const tint = accents[target.side % accents.length]
+    const total = Math.max(2, game.players.length)
+    const seat = seatAt(target.side, total)
+    const board = events.boardLayout()
+    dropHighlight.material.color.set(tint)
+    if (target.zone === 'table') {
+      const frame = battlefieldFrame(seat, target.side, total, board)
+      dropHighlight.position.set(frame.x, 0.022, frame.z)
+      dropHighlight.scale.set(frame.halfW * 2, frame.halfH * 2, 1)
+      dropHighlight.visible = true
+    } else {
+      const spot = seatPileSpots(game, target.side, board).find((s) => s.zone === target.zone)
+      if (spot) {
+        const s = (spot.dense ? 0.85 : 1.05) * spot.scale
+        dropHighlight.position.set(spot.x, 0.022, spot.z)
+        dropHighlight.scale.set(W * s, H * s, 1)
+        dropHighlight.visible = true
+      } else {
+        dropHighlight.visible = false
+      }
+    }
+    if (dropBadgeEl) {
+      const playerName = game.players[target.side]?.name || `Seat ${target.side + 1}`
+      const prefix = count > 1 ? `${count} cards → ` : '→ '
+      dropBadgeEl.textContent = `${prefix}${playerName}’s ${dropZoneLabel(target.zone)}`
+      dropBadgeEl.style.setProperty('--drop-tint', tint)
+      dropBadgeEl.hidden = false
+      const pad = 12
+      const rect = dropBadgeEl.getBoundingClientRect()
+      const left = clamp(clientX + 16, pad, Math.max(pad, window.innerWidth - rect.width - pad))
+      const top = clamp(
+        clientY - rect.height - 16,
+        pad,
+        Math.max(pad, window.innerHeight - rect.height - pad),
+      )
+      dropBadgeEl.style.left = left + 'px'
+      dropBadgeEl.style.top = top + 'px'
+    }
   }
   function arrowColorFor(e) {
     if (e.ctrlKey || e.metaKey) return { r: 245, g: 205, b: 54, hex: '#f5cd36' }
@@ -957,11 +1054,26 @@ export async function tabletop(canvas, events) {
   function pointer(e, exclude = null) {
     pointRay(e, camera)
     const list = []
-    for (const n of cards.values()) if (n !== exclude && n.group.visible) list.push(n.front)
+    const isExcluded = exclude instanceof Set ? (n) => exclude.has(n) : (n) => n === exclude
+    for (const n of cards.values()) if (!isExcluded(n) && n.group.visible) list.push(n.front)
     return ray.intersectObjects(list, false)[0]?.object.userData.node
   }
   const interactive = (card) =>
     !card.hidden || (events.editable() && card.side === 0 && card.zone === 'table')
+  const canDragCard = (card) =>
+    interactive(card) && (!events.live() || (card.side === 0 && card.zone !== 'deck'))
+  function dragExcludedNodes(node) {
+    if (!node) return null
+    if (selectedUids.size > 1 && selectedUids.has(node.card.uid)) {
+      const set = new Set([node])
+      for (const uid of selectedUids) {
+        const n = cards.get(uid)
+        if (n) set.add(n)
+      }
+      return set
+    }
+    return node
+  }
   function cancelClick() {
     clearTimeout(clickTimer)
     lastClickUid = null
@@ -1038,10 +1150,23 @@ export async function tabletop(canvas, events) {
       return
     }
     canvas.style.cursor = 'grabbing'
-    if (drag.node && events.editable() && drag.button === 0 && interactive(drag.node.card) && !drag.shift) {
+    if (drag.node && events.editable() && drag.button === 0 && canDragCard(drag.node.card) && !drag.shift) {
       const p = ray.ray.intersectPlane(tablePlane, new T.Vector3())
-      if (p) drag.point = p
+      if (p) {
+        drag.point = p
+        const exclude = dragExcludedNodes(drag.node)
+        const count = exclude instanceof Set ? exclude.size : 1
+        const portraitSide = playerSideAt(e.clientX, e.clientY)
+        const target =
+          portraitSide != null && portraitSide !== drag.node.card.side && seats[portraitSide]
+            ? { side: portraitSide, zone: 'table', autoPos: true }
+            : game?.players?.length
+              ? dropTargetAt(game, p, pointer(e, exclude)?.card || null, events.boardLayout())
+              : null
+        setDropFeedback(target, e.clientX, e.clientY, count, drag.node.card.side)
+      }
     } else if (!drag.shift) {
+      setDropFeedback(null)
       if (drag.button === 2 || drag.button === 1) {
         goal.x = clamp(drag.base.x - ((dx / canvas.clientHeight) * 13) / goal.zoom, -12, 12)
         goal.z = clamp(drag.base.z - ((dy / canvas.clientHeight) * 13) / goal.zoom, -8, 8)
@@ -1063,6 +1188,7 @@ export async function tabletop(canvas, events) {
     const { node, moved, point, button, shift, marquee } = drag
     drag = null
     clearPreviewArc()
+    setDropFeedback(null)
     hideSelectionBox()
     const end = pointer(e)
     if (marquee) {
@@ -1089,13 +1215,19 @@ export async function tabletop(canvas, events) {
           events.arrow(node.card, { card: end.card }, col)
         }
       } else if (point) {
-        const under = pointer(e, node)?.card || null
+        const exclude = dragExcludedNodes(node)
+        const portraitSide = playerSideAt(e.clientX, e.clientY)
+        const explicitTarget =
+          portraitSide != null && portraitSide !== node.card.side && seats[portraitSide]
+            ? { side: portraitSide, zone: 'table', autoPos: true }
+            : null
+        const under = explicitTarget ? null : pointer(e, exclude)?.card || null
         if (isMulti && events.moveMany) {
           const group = selectedCards()
           clearSelection()
-          events.moveMany(group, point, under)
+          events.moveMany(group, point, under, explicitTarget)
         } else {
-          events.move(node.card, point, under)
+          events.move(node.card, point, under, explicitTarget)
         }
       } else if (!moved) {
         if (button === 2) {
@@ -1156,6 +1288,7 @@ export async function tabletop(canvas, events) {
     }
     drag = null
     clearPreviewArc()
+    setDropFeedback(null)
     hideSelectionBox()
     setHover(null)
     canvas.style.cursor = 'grab'

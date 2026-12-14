@@ -61,7 +61,7 @@ import { version } from '../package.json'
 import { tabletop } from './table.js'
 import { phases, beats, library } from './showcase.js'
 import { pod } from './pods.js'
-import { layout, seatAt, accents, worldToGrid, dropZoneAt, fieldOffset } from './layout.js'
+import { layout, seatAt, accents, worldToGrid, dropTargetAt, fieldOffset } from './layout.js'
 import { loadBoard, saveBoard } from './board-layout.js'
 import { setupBoardEditor } from './board-editor.js'
 import { setupPlaymats } from './playmats.js'
@@ -1377,110 +1377,145 @@ function fieldCenter(side) {
   const seat = seatAt(side, game.players.length)
   return { ...seat, x: seat.x + fieldOffset(side, game.players.length, board) }
 }
-function move(card, p, under = null) {
-  const targetZone = dropZoneAt(game, p, under, board)
+function moveToast(zone, targetPlayer, crossPlayer, count = 1) {
+  const plural = count > 1 ? `Moved ${count} cards to ` : 'Moved to '
+  if (crossPlayer && targetPlayer) {
+    const owner = `${targetPlayer.name}’s `
+    if (zone === 'table') return `${plural}${owner}battlefield`
+    if (zone === 'hand') return `${plural}${owner}hand`
+    if (zone === 'grave') return `${plural}${owner}graveyard`
+    if (zone === 'rfg') return `${plural}${owner}exile`
+    if (zone === 'stack') return `${plural}${owner}${game.commander ? 'Command Zone' : 'stack'}`
+    if (zone === 'deck') return `${plural}top of ${owner}library`
+    return `${plural}${owner}${zone}`
+  }
+  if (zone === 'table') return ''
+  if (zone === 'hand') return count > 1 ? `Moved ${count} cards to hand` : ''
+  if (zone === 'grave') return `${plural}graveyard`
+  if (zone === 'rfg') return `${plural}exile`
+  if (zone === 'stack') return `${plural}${game.commander ? 'Command Zone' : 'stack'}`
+  if (zone === 'deck') return count > 1 ? `Moved ${count} cards to top of library` : 'Put on top of library'
+  return ''
+}
+function move(card, p, under = null, explicitTarget = null) {
+  const resolved = explicitTarget || dropTargetAt(game, p, under, board)
+  const targetSide =
+    Number.isInteger(resolved.side) && resolved.side >= 0 && resolved.side < game.players.length
+      ? resolved.side
+      : (card.side ?? 0)
+  const targetZone = resolved.zone
+  const autoPos = Boolean(resolved.autoPos)
   if (canPlay()) {
     if (card.ownerId !== game.meId) return
+    const targetPlayer = game.players[targetSide]
+    const targetPlayerId = targetPlayer?.id ?? game.meId
+    const crossPlayer = targetPlayerId !== game.meId
     if (targetZone === 'hand') {
-      if (card.zone === 'hand') return
+      if (!crossPlayer && card.zone === 'hand') return
       sfx.play('tuck', { local: true })
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
           startZone: card.zone,
           cardId: card.cardId,
-          targetPlayerId: game.meId,
+          targetPlayerId,
           targetZone: 'hand',
           x: 0,
           y: 0,
         }),
+        moveToast('hand', targetPlayer, crossPlayer),
       )
       return
     }
     if (targetZone === 'grave' || targetZone === 'rfg' || targetZone === 'deck' || targetZone === 'stack') {
-      if (card.zone === targetZone) return
+      if (!crossPlayer && card.zone === targetZone && targetZone !== 'deck') return
       sfx.play(zoneCue(targetZone), { local: true })
-      const note =
-        targetZone === 'grave'
-          ? 'Moved to graveyard'
-          : targetZone === 'rfg'
-            ? 'Moved to exile'
-            : targetZone === 'stack'
-              ? game.commander
-                ? 'Moved to Command Zone'
-                : 'Moved to stack'
-              : 'Put on top of library'
       runGameCmd(
         window.trice.game.moveCard(game.gameId, {
           startPlayerId: game.meId,
           startZone: card.zone,
           cardId: card.cardId,
-          targetPlayerId: game.meId,
+          targetPlayerId,
           targetZone,
           x: 0,
           y: 0,
         }),
-        note,
+        moveToast(targetZone, targetPlayer, crossPlayer),
       )
       return
     }
-    const { gx, gy } = worldToGrid(game, card.side, p, board)
+    const { gx, gy } = autoPos ? { gx: -1, gy: 0 } : worldToGrid(game, targetSide, p, board)
     sfx.play('play', { local: true })
     runGameCmd(
       window.trice.game.moveCard(game.gameId, {
         startPlayerId: game.meId,
         startZone: card.zone,
         cardId: card.cardId,
-        targetPlayerId: game.meId,
+        targetPlayerId,
         targetZone: 'table',
         x: gx,
         y: gy,
       }),
+      moveToast('table', targetPlayer, crossPlayer),
     )
     return
   }
   if (!edit() || card.hidden) return
   card = game.cards.find((c) => c.uid === card.uid) || card
+  const oldSide = card.side ?? 0
+  const crossPlayer = targetSide !== oldSide
+  const targetPlayer = game.players[targetSide]
   if (
-    card.side === 0 &&
-    (targetZone === 'hand' ||
-      targetZone === 'grave' ||
-      targetZone === 'rfg' ||
-      targetZone === 'deck' ||
-      targetZone === 'stack')
+    targetZone === 'hand' ||
+    targetZone === 'grave' ||
+    targetZone === 'rfg' ||
+    targetZone === 'deck' ||
+    targetZone === 'stack'
   ) {
-    if (card.zone === targetZone) return
-    if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
-    if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+    if (!crossPlayer && card.zone === targetZone && targetZone !== 'deck') return
+    if (card.zone === 'grave')
+      game.players[oldSide].grave = Math.max(0, (game.players[oldSide].grave || 0) - 1)
+    if (card.zone === 'rfg') game.players[oldSide].rfg = Math.max(0, (game.players[oldSide].rfg || 0) - 1)
     if (targetZone === 'deck') {
       const idx = game.cards.indexOf(card)
       if (idx >= 0) game.cards.splice(idx, 1)
-      if (deck) stock.push({ name: card.name, print: card.print, leader: card.leader })
-      game.players[0].deck = (game.players[0].deck || 0) + 1
+      if (deck && targetPlayer?.stock)
+        targetPlayer.stock.push({ name: card.name, print: card.print, leader: card.leader })
+      targetPlayer.deck = (targetPlayer.deck || 0) + 1
     } else {
-      Object.assign(card, { zone: targetZone, tapped: false })
+      Object.assign(card, {
+        side: targetSide,
+        zone: targetZone,
+        tapped: false,
+        hidden: targetZone === 'hand' && targetSide !== 0,
+      })
       delete card.world
-      if (targetZone === 'grave') game.players[0].grave = (game.players[0].grave || 0) + 1
-      if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
+      if (targetZone === 'grave') targetPlayer.grave = (targetPlayer.grave || 0) + 1
+      if (targetZone === 'rfg') targetPlayer.rfg = (targetPlayer.rfg || 0) + 1
     }
     render()
     sfx.play(zoneCue(targetZone))
+    if (crossPlayer) toast(moveToast(targetZone, targetPlayer, true))
     return
   }
   if (deck) castCommander(game, card)
   const other = layout(game, board).positions.filter(
     (o) => o.card.zone === 'table' && card.uid !== o.card.uid,
   )
-  const x = Math.min(10, Math.max(-10, p.x))
-  if (card.zone === 'grave') game.players[card.side].grave = Math.max(0, game.players[card.side].grave - 1)
-  if (card.zone === 'rfg') game.players[card.side].rfg = Math.max(0, game.players[card.side].rfg - 1)
+  const dropPoint = autoPos ? fieldCenter(targetSide) : p
+  const x = Math.min(10, Math.max(-10, dropPoint.x))
+  const z = Math.min(6, Math.max(-6, dropPoint.z))
+  if (card.zone === 'grave') game.players[oldSide].grave = Math.max(0, (game.players[oldSide].grave || 0) - 1)
+  if (card.zone === 'rfg') game.players[oldSide].rfg = Math.max(0, (game.players[oldSide].rfg || 0) - 1)
   Object.assign(card, {
+    side: targetSide,
     zone: 'table',
+    hidden: false,
     world: true,
-    scale: seatAt(card.side, game.players.length).scale,
+    scale: seatAt(targetSide, game.players.length).scale,
     // Practice stores positions relative to the original mat across layout and seat changes.
-    x: x - fieldOffset(card.side, game.players.length, board),
-    z: Math.min(6, Math.max(-6, p.z)),
+    x: x - fieldOffset(targetSide, game.players.length, board),
+    z,
   })
   card.lift = Math.max(
     0.075,
@@ -1488,18 +1523,28 @@ function move(card, p, under = null) {
   )
   render()
   sfx.play('play')
+  if (crossPlayer) toast(moveToast('table', targetPlayer, true))
 }
-function moveMany(cards, p, under = null) {
+function moveMany(cards, p, under = null, explicitTarget = null) {
   const list = (cards || []).filter((c) => c && c.side === 0)
   if (!list.length) return
   if (list.length === 1) {
-    move(list[0], p, under)
+    move(list[0], p, under, explicitTarget)
     return
   }
-  const targetZone = dropZoneAt(game, p, under, board)
+  const resolved = explicitTarget || dropTargetAt(game, p, under, board)
+  const targetSide =
+    Number.isInteger(resolved.side) && resolved.side >= 0 && resolved.side < game.players.length
+      ? resolved.side
+      : 0
+  const targetZone = resolved.zone
+  const autoPos = Boolean(resolved.autoPos)
   if (canPlay()) {
     const owned = list.filter((c) => c.ownerId === game.meId)
     if (!owned.length) return
+    const targetPlayer = game.players[targetSide]
+    const targetPlayerId = targetPlayer?.id ?? game.meId
+    const crossPlayer = targetPlayerId !== game.meId
     if (
       targetZone === 'hand' ||
       targetZone === 'grave' ||
@@ -1509,14 +1554,14 @@ function moveMany(cards, p, under = null) {
     ) {
       let moved = 0
       for (const card of owned) {
-        if (card.zone === targetZone && targetZone !== 'deck') continue
+        if (!crossPlayer && card.zone === targetZone && targetZone !== 'deck') continue
         moved++
         runGameCmd(
           window.trice.game.moveCard(game.gameId, {
             startPlayerId: game.meId,
             startZone: card.zone,
             cardId: card.cardId,
-            targetPlayerId: game.meId,
+            targetPlayerId,
             targetZone,
             x: 0,
             y: 0,
@@ -1525,24 +1570,13 @@ function moveMany(cards, p, under = null) {
       }
       if (moved) {
         sfx.play(zoneCue(targetZone), { local: true, count: moved, echoCount: moved })
-        const label =
-          targetZone === 'grave'
-            ? 'graveyard'
-            : targetZone === 'rfg'
-              ? 'exile'
-              : targetZone === 'hand'
-                ? 'hand'
-                : targetZone === 'stack'
-                  ? game.commander
-                    ? 'Command Zone'
-                    : 'stack'
-                  : 'top of library'
-        toast(`Moved ${moved} cards to ${label}`)
+        const msg = moveToast(targetZone, targetPlayer, crossPlayer, moved)
+        if (msg) toast(msg)
         table?.clearSelection?.()
       }
       return
     }
-    const { gx, gy } = worldToGrid(game, 0, p, board)
+    const { gx, gy } = autoPos ? { gx: -1, gy: 0 } : worldToGrid(game, targetSide, p, board)
     sfx.play('play', { local: true, count: owned.length, echoCount: owned.length })
     owned.forEach((card, i) => {
       runGameCmd(
@@ -1550,22 +1584,27 @@ function moveMany(cards, p, under = null) {
           startPlayerId: game.meId,
           startZone: card.zone,
           cardId: card.cardId,
-          targetPlayerId: game.meId,
+          targetPlayerId,
           targetZone: 'table',
-          x: gx + i * 3,
+          x: autoPos ? -1 : gx + i * 3,
           y: gy,
         }),
       )
     })
+    if (crossPlayer) toast(moveToast('table', targetPlayer, true, owned.length))
     return
   }
   if (!edit()) return
-  const scale = seatAt(0, game.players.length).scale
+  const targetPlayer = game.players[targetSide]
+  const crossPlayer = targetSide !== 0
+  const dropPoint = autoPos ? fieldCenter(targetSide) : p
+  const scale = seatAt(targetSide, game.players.length).scale
   const stepX = 1.75 * scale
-  const startX = p.x - ((list.length - 1) * stepX) / 2
+  const startX = dropPoint.x - ((list.length - 1) * stepX) / 2
   list.forEach((c, i) => {
     const card = game.cards.find((x) => x.uid === c.uid) || c
     if (!card || card.hidden) return
+    const oldSide = card.side ?? 0
     if (
       targetZone === 'hand' ||
       targetZone === 'grave' ||
@@ -1573,37 +1612,49 @@ function moveMany(cards, p, under = null) {
       targetZone === 'deck' ||
       targetZone === 'stack'
     ) {
-      if (card.zone === targetZone && targetZone !== 'deck') return
-      if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
-      if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+      if (oldSide === targetSide && card.zone === targetZone && targetZone !== 'deck') return
+      if (card.zone === 'grave')
+        game.players[oldSide].grave = Math.max(0, (game.players[oldSide].grave || 0) - 1)
+      if (card.zone === 'rfg') game.players[oldSide].rfg = Math.max(0, (game.players[oldSide].rfg || 0) - 1)
       if (targetZone === 'deck') {
         const idx = game.cards.indexOf(card)
         if (idx >= 0) game.cards.splice(idx, 1)
-        if (deck) stock.push({ name: card.name, print: card.print, leader: card.leader })
-        game.players[0].deck = (game.players[0].deck || 0) + 1
+        if (deck && targetPlayer?.stock)
+          targetPlayer.stock.push({ name: card.name, print: card.print, leader: card.leader })
+        targetPlayer.deck = (targetPlayer.deck || 0) + 1
       } else {
-        Object.assign(card, { zone: targetZone, tapped: false })
+        Object.assign(card, {
+          side: targetSide,
+          zone: targetZone,
+          tapped: false,
+          hidden: targetZone === 'hand' && targetSide !== 0,
+        })
         delete card.world
-        if (targetZone === 'grave') game.players[0].grave = (game.players[0].grave || 0) + 1
-        if (targetZone === 'rfg') game.players[0].rfg = (game.players[0].rfg || 0) + 1
+        if (targetZone === 'grave') targetPlayer.grave = (targetPlayer.grave || 0) + 1
+        if (targetZone === 'rfg') targetPlayer.rfg = (targetPlayer.rfg || 0) + 1
       }
       return
     }
-    if (card.zone === 'grave') game.players[0].grave = Math.max(0, game.players[0].grave - 1)
-    if (card.zone === 'rfg') game.players[0].rfg = Math.max(0, game.players[0].rfg - 1)
+    if (card.zone === 'grave')
+      game.players[oldSide].grave = Math.max(0, (game.players[oldSide].grave || 0) - 1)
+    if (card.zone === 'rfg') game.players[oldSide].rfg = Math.max(0, (game.players[oldSide].rfg || 0) - 1)
     if (deck) castCommander(game, card)
     Object.assign(card, {
+      side: targetSide,
       zone: 'table',
+      hidden: false,
       world: true,
       scale,
-      x: Math.min(10, Math.max(-10, startX + i * stepX)) - fieldOffset(0, game.players.length, board),
-      z: Math.min(6, Math.max(-6, p.z)),
+      x:
+        Math.min(10, Math.max(-10, startX + i * stepX)) - fieldOffset(targetSide, game.players.length, board),
+      z: Math.min(6, Math.max(-6, dropPoint.z)),
       lift: 0.075,
     })
   })
-  if (targetZone !== 'table') table?.clearSelection?.()
+  if (targetZone !== 'table' || crossPlayer) table?.clearSelection?.()
   render()
   sfx.play(zoneCue(targetZone), { count: list.length })
+  if (crossPlayer) toast(moveToast(targetZone, targetPlayer, true, list.length))
 }
 function dblclickMany(cards) {
   const list = (cards || []).filter((c) => c && c.side === 0)
@@ -1985,14 +2036,29 @@ function inspect(card, img) {
           startPlayerId: game.meId,
           startZone: card.zone,
           cardId: card.cardId,
-          targetPlayerId: game.meId,
+          targetPlayerId: extra.targetPlayerId ?? game.meId,
           targetZone,
           x: extra.x ?? (targetZone === 'table' ? -1 : 0),
           y: extra.y ?? 0,
           faceDown: extra.faceDown,
           tapped: extra.tapped,
         }),
+        extra.toast || '',
       )
+    const addOtherPlayerActions = () => {
+      const others = game.players.slice(1)
+      for (const opp of others) {
+        action(
+          `To ${opp.name}’s board`,
+          () =>
+            moveTo('table', {
+              targetPlayerId: opp.id,
+              toast: `Moved to ${opp.name}’s battlefield`,
+            }),
+          `Move ${card.name || 'card'} onto ${opp.name}’s battlefield`,
+        )
+      }
+    }
     if (card.zone === 'table') {
       action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
       action(card.attacking ? 'Stop attacking' : 'Attack', () =>
@@ -2062,6 +2128,7 @@ function inspect(card, img) {
       action('Commander reserve', () => moveTo('sb'), 'Move to sideboard / commander reserve')
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
       action('Bottom of Deck', () => moveTo('deck', { x: -1 }), 'Put on bottom of library (Ctrl+B)')
+      addOtherPlayerActions()
 
       const form = document.createElement('form')
       form.className = 'inspect-form'
@@ -2115,6 +2182,7 @@ function inspect(card, img) {
         action('Commander reserve', () => moveTo('sb'), 'Move to sideboard / commander reserve')
       action('Top of Deck', () => moveTo('deck', { x: 0 }))
       action('Bottom of Deck', () => moveTo('deck', { x: -1 }), 'Put on bottom of library (Ctrl+B)')
+      addOtherPlayerActions()
     }
   } else if (!live && card.zone === 'table') {
     action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
@@ -2127,7 +2195,10 @@ function inspect(card, img) {
   } else if (!live)
     action('Play to table', () => {
       const s = fieldCenter(card.side)
-      move(card, { x: s.x + 4.7 * s.scale, z: s.z - s.sign * 1.3 * s.scale })
+      move(card, { x: s.x + 4.7 * s.scale, z: s.z - s.sign * 1.3 * s.scale }, null, {
+        side: card.side,
+        zone: 'table',
+      })
     })
   d.showModal()
 }
@@ -3101,6 +3172,7 @@ async function start() {
     draw,
     tap,
     move,
+    moveMany,
     browse,
     inspect,
     handSort: {

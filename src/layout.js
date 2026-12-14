@@ -307,35 +307,65 @@ export function handDropZ(game) {
 export function isHandDrop(game, p) {
   return p.z >= handDropZ(game)
 }
-export function dropZoneAt(game, p, under = null, board) {
+export function dropTargetAt(game, p, under = null, board) {
+  const total = Math.max(1, game.players.length)
   if (
     under &&
-    under.side === 0 &&
+    Number.isInteger(under.side) &&
+    under.side >= 0 &&
+    under.side < total &&
     (under.zone === 'hand' ||
       under.zone === 'deck' ||
       under.zone === 'grave' ||
       under.zone === 'rfg' ||
       (game.commander && under.zone === 'stack'))
   ) {
-    return under.zone
+    return { side: under.side, zone: under.zone }
   }
-  if (isHandDrop(game, p)) return 'hand'
-  const total = Math.max(2, game.players.length)
-  const seat = seatAt(0, total)
-  for (const spot of seatPileSpots(game, 0, board)) {
-    const xPad = 1
-    const zPad = spot.dense ? 0.91 : 1.3
-    if (Math.abs(p.x - spot.x) > xPad * spot.scale) continue
-    if (spot.zone === 'stack' && spot.open) {
-      const { direction, maxPair } = commandZoneSpan(spot, seat, total > 2)
-      const minZ = Math.min(spot.z, spot.z + direction * maxPair) - zPad * spot.scale
-      const maxZ = Math.max(spot.z, spot.z + direction * maxPair) + zPad * spot.scale
-      if (p.z >= minZ && p.z <= maxZ) return spot.zone
-    } else if (Math.abs(p.z - spot.z) <= zPad * spot.scale) {
-      return spot.zone
+  if (isHandDrop(game, p)) return { side: 0, zone: 'hand' }
+  const layoutTotal = Math.max(2, total)
+  for (let side = 0; side < total; side++) {
+    const seat = seatAt(side, layoutTotal)
+    for (const spot of seatPileSpots(game, side, board)) {
+      const xPad = 1
+      const zPad = spot.dense ? 0.91 : 1.3
+      if (Math.abs(p.x - spot.x) > xPad * spot.scale) continue
+      if (spot.zone === 'stack' && spot.open) {
+        const { direction, maxPair } = commandZoneSpan(spot, seat, layoutTotal > 2)
+        const minZ = Math.min(spot.z, spot.z + direction * maxPair) - zPad * spot.scale
+        const maxZ = Math.max(spot.z, spot.z + direction * maxPair) + zPad * spot.scale
+        if (p.z >= minZ && p.z <= maxZ) return { side, zone: spot.zone }
+      } else if (Math.abs(p.z - spot.z) <= zPad * spot.scale) {
+        return { side, zone: spot.zone }
+      }
     }
   }
-  return 'table'
+  if (
+    under &&
+    under.zone === 'table' &&
+    Number.isInteger(under.side) &&
+    under.side >= 0 &&
+    under.side < total
+  ) {
+    return { side: under.side, zone: 'table' }
+  }
+  let bestSide = 0
+  let bestDistSq = Infinity
+  for (let side = 0; side < total; side++) {
+    const seat = seatAt(side, layoutTotal)
+    const frame = battlefieldFrame(seat, side, layoutTotal, board)
+    const dx = Math.max(0, Math.abs(p.x - frame.x) - frame.halfW)
+    const dz = Math.max(0, Math.abs(p.z - frame.z) - frame.halfH)
+    const distSq = dx * dx + dz * dz
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq
+      bestSide = side
+    }
+  }
+  return { side: bestSide, zone: 'table' }
+}
+export function dropZoneAt(game, p, under = null, board) {
+  return dropTargetAt(game, p, under, board).zone
 }
 export function worldToGrid(game, side, p, board) {
   const total = game.players.length

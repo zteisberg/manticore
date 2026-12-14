@@ -7,9 +7,11 @@ import {
   worldToGrid,
   isHandDrop,
   dropZoneAt,
+  dropTargetAt,
   seatPileSpots,
   seatAt,
   boardCenterZ,
+  battlefieldFrame,
   boardFootprint,
   summaryFocus,
 } from '../src/layout.js'
@@ -335,6 +337,84 @@ test('seats run strictly clockwise from seat 0 (bottom-left for even pods, botto
         angles[i] > angles[i - 1],
         `seat ${i} (${angles[i].toFixed(3)}) is clockwise after seat ${i - 1} (${angles[i - 1].toFixed(3)}) in ${total}p`,
       )
+    }
+  }
+})
+
+test('dropTargetAt and worldToGrid target every seat battlefield, pile, and hand across 2–8 players', () => {
+  for (let total = 2; total <= 8; total++) {
+    const game = {
+      commander: true,
+      players: Array.from({ length: total }, () => ({ deck: 99, grave: 1, rfg: 1 })),
+      cards: Array.from({ length: total }, (_, side) => [
+        { uid: `t0-${side}`, side, zone: 'table', gx: 0, gy: 0 },
+        { uid: `t1-${side}`, side, zone: 'table', gx: 6, gy: 1 },
+        { uid: `t2-${side}`, side, zone: 'table', gx: 12, gy: 2 },
+      ]).flat(),
+    }
+    const { positions } = layout(game)
+    for (let side = 0; side < total; side++) {
+      const seat = seatAt(side, total)
+      const frame = battlefieldFrame(seat, side, total)
+      assert.deepEqual(
+        dropTargetAt(game, { x: frame.x, z: frame.z }),
+        { side, zone: 'table' },
+        `battlefield center for seat ${side} in ${total}p`,
+      )
+      for (const spot of seatPileSpots(game, side)) {
+        assert.deepEqual(
+          dropTargetAt(game, spot),
+          { side, zone: spot.zone },
+          `${spot.zone} pile spot for seat ${side} in ${total}p`,
+        )
+        assert.deepEqual(
+          dropTargetAt(game, { x: 0, z: 0 }, { side, zone: spot.zone }),
+          { side, zone: spot.zone },
+          `under card in ${spot.zone} for seat ${side} in ${total}p`,
+        )
+      }
+      assert.deepEqual(
+        dropTargetAt(game, { x: 0, z: 0 }, { side, zone: 'hand' }),
+        { side, zone: 'hand' },
+        `under hand card for seat ${side} in ${total}p`,
+      )
+      assert.deepEqual(
+        dropTargetAt(game, { x: 0, z: 0 }, { side, zone: 'table' }),
+        { side, zone: 'table' },
+        `under battlefield card for seat ${side} in ${total}p`,
+      )
+    }
+    // worldToGrid round-trips battlefield cards on every seat (both bottom and top rows)
+    for (const spot of positions.filter((p) => p.card.zone === 'table')) {
+      assert.deepEqual(
+        worldToGrid(game, spot.card.side, { x: spot.x, z: spot.z }),
+        { gx: spot.card.gx, gy: spot.card.gy },
+        `worldToGrid round-trip for seat ${spot.card.side} row ${spot.card.gy} in ${total}p`,
+      )
+    }
+  }
+  // Custom board layout keeps seat 0 shifted battlefield and opponent battlefields distinct
+  const game4 = {
+    commander: true,
+    players: Array.from({ length: 4 }, () => ({ deck: 99, grave: 0, rfg: 0 })),
+    cards: [],
+  }
+  for (const left of [0, 1, 2, 3]) {
+    const board = { ...defaultBoard, left }
+    for (let side = 0; side < 4; side++) {
+      const frame = battlefieldFrame(seatAt(side, 4), side, 4, board)
+      assert.deepEqual(
+        dropTargetAt(game4, { x: frame.x, z: frame.z }, null, board),
+        { side, zone: 'table' },
+        `4p custom left=${left} battlefield seat ${side}`,
+      )
+      for (const spot of seatPileSpots(game4, side, board)) {
+        assert.deepEqual(
+          dropTargetAt(game4, spot, null, board),
+          { side, zone: spot.zone },
+          `4p custom left=${left} pile ${spot.zone} seat ${side}`,
+        )
+      }
     }
   }
 })
