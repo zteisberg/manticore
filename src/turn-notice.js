@@ -4,6 +4,19 @@ export function canControlTurn(game, playable = true) {
   return Boolean(playable && game?.active === 0 && !game?.players?.[0]?.conceded)
 }
 
+export function canPassTurn(game, playable = true) {
+  return Boolean(playable && !game?.players?.[0]?.conceded)
+}
+
+export function passTurnTitle(game, playable = true) {
+  if (playable && !canPassTurn(game, playable)) return `Pass turn · ${turnWaitReason(game)}`
+  if (playable && !canControlTurn(game, playable)) {
+    const active = game?.players?.[game.active]?.name?.trim()
+    return active ? `Pass ${active}’s turn (Ctrl+Enter)` : 'Pass turn (Ctrl+Enter)'
+  }
+  return 'Pass turn (Ctrl+Enter)'
+}
+
 export function turnWaitReason(game) {
   if (game?.players?.[0]?.conceded) return 'You conceded'
   const active = game?.players?.[game.active]?.name?.trim()

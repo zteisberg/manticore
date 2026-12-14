@@ -2,8 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   canControlTurn,
+  canPassTurn,
   createTurnNotice,
   notYourTurnToast,
+  passTurnTitle,
   tableTransition,
   turnWaitReason,
 } from '../src/turn-notice.js'
@@ -88,14 +90,22 @@ test('turn control guards and off-turn messages identify whose turn it is and co
   }
   assert.equal(canControlTurn(myTurn, true), true)
   assert.equal(canControlTurn(myTurn, false), false)
+  assert.equal(canPassTurn(myTurn, true), true)
+  assert.equal(canPassTurn(myTurn, false), false)
+  assert.equal(passTurnTitle(myTurn, true), 'Pass turn (Ctrl+Enter)')
+  assert.equal(passTurnTitle(myTurn, false), 'Pass turn (Ctrl+Enter)')
 
   const rivalTurn = { ...myTurn, active: 1 }
   assert.equal(canControlTurn(rivalTurn, true), false)
+  assert.equal(canPassTurn(rivalTurn, true), true)
+  assert.equal(passTurnTitle(rivalTurn, true), 'Pass Veyr’s turn (Ctrl+Enter)')
   assert.equal(turnWaitReason(rivalTurn), 'Veyr’s turn')
   assert.equal(notYourTurnToast(rivalTurn), 'It’s not your turn · Veyr’s turn')
 
   const unknownActive = { ...myTurn, active: -1 }
   assert.equal(canControlTurn(unknownActive, true), false)
+  assert.equal(canPassTurn(unknownActive, true), true)
+  assert.equal(passTurnTitle(unknownActive, true), 'Pass turn (Ctrl+Enter)')
   assert.equal(turnWaitReason(unknownActive), 'Not your turn')
   assert.equal(notYourTurnToast(unknownActive), 'It’s not your turn')
 
@@ -107,6 +117,8 @@ test('turn control guards and off-turn messages identify whose turn it is and co
       { id: 7, name: '  ' },
     ],
   }
+  assert.equal(canPassTurn(unnamedRival, true), true)
+  assert.equal(passTurnTitle(unnamedRival, true), 'Pass turn (Ctrl+Enter)')
   assert.equal(turnWaitReason(unnamedRival), 'Not your turn')
   assert.equal(notYourTurnToast(unnamedRival), 'It’s not your turn')
 
@@ -119,6 +131,12 @@ test('turn control guards and off-turn messages identify whose turn it is and co
     ],
   }
   assert.equal(canControlTurn(conceded, true), false)
+  assert.equal(canPassTurn(conceded, true), false)
+  assert.equal(passTurnTitle(conceded, true), 'Pass turn · You conceded')
   assert.equal(turnWaitReason(conceded), 'You conceded')
   assert.equal(notYourTurnToast(conceded), 'You have conceded')
+
+  const concededRivalTurn = { ...conceded, active: 1 }
+  assert.equal(canPassTurn(concededRivalTurn, true), false)
+  assert.equal(passTurnTitle(concededRivalTurn, true), 'Pass turn · You conceded')
 })
