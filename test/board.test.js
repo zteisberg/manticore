@@ -9,6 +9,7 @@ import {
   dropZoneAt,
   seatPileSpots,
   seatAt,
+  seatFrame,
   boardCenterZ,
   boardFootprint,
   summaryFocus,
@@ -234,6 +235,29 @@ test('hitTestPolyline and hitTestPlayerArrow match arrow shafts and heads with a
     'portrait center past arrowhead misses',
   )
 })
+test('only the current seat has a turn border across 2–8 players', () => {
+  for (let total = 2; total <= 8; total++) {
+    const game = pod(0, total)
+    const { seats } = layout(game)
+    const highlighted = () => seats.filter((seat, side) => seatFrame(game, seat, side)?.active)
+    assert.deepEqual(highlighted(), [seats[game.active]])
+    game.started = true
+    for (const [side, seat] of seats.entries()) {
+      game.active = side
+      assert.deepEqual(highlighted(), [seat])
+      const { x, width, height } = seatFrame(game, seat, side)
+      if (!seat.solo && total > 2) assert.ok(Math.abs(x) > width / 2)
+      for (const pile of seatPileSpots(game, side)) {
+        assert.ok(Math.abs(pile.x - x) < width / 2 && Math.abs(pile.z - seat.z) < height / 2)
+      }
+    }
+    game.active = -1
+    assert.deepEqual(highlighted(), [])
+    game.active = 0
+    game.started = false
+    assert.deepEqual(highlighted(), [])
+  }
+})
 test('boardCenterZ sits symmetrically between top and bottom players across 2–8 seats', () => {
   for (let total = 2; total <= 8; total++) {
     const mid = boardCenterZ(total)
@@ -257,7 +281,8 @@ test('boardCenterZ sits symmetrically between top and bottom players across 2–
       if (total === 2) {
         assert.ok(Math.abs((topMaxEdge + botMinEdge) / 2 - mid) < 1e-6, '2p battlefields centered on mid')
       } else {
-        const tileHalf = (s) => Math.min(5.1, total <= 4 ? 8.92 * s.scale : 10.2 / Math.ceil(total / 2)) / 2
+        const game = pod(0, total)
+        const tileHalf = (s) => seatFrame(game, s, seats.indexOf(s)).height / 2
         const topTileBottom = Math.max(...topSeats.map((s) => s.z + tileHalf(s)))
         const botTileTop = Math.min(...botSeats.map((s) => s.z - tileHalf(s)))
         assert.ok(topTileBottom < mid && botTileTop > mid, `tiles stay on own side of center in ${total}p`)

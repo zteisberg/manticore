@@ -4,6 +4,7 @@ import {
   needsHandScreen,
   accents,
   seatAt,
+  seatFrame,
   seatPileSpots,
   handDropZ,
   boardCenterZ,
@@ -74,38 +75,58 @@ export async function tabletop(canvas, events) {
   let summarySeat = null
   const projected = new T.Vector3()
   const projectSeat = ({ x, z }) => projected.set(x, 0, z).project(camera)
-  function tile(i) {
-    const ctx = surface(1000, 650),
-      tint = accents[i % accents.length]
-    ctx.lineWidth = 2
-    ctx.strokeStyle = tint + '82'
-    ctx.fillStyle = tint + '09'
+  // Tint shared masks on the mesh so passing the turn never repaints a canvas.
+  function tileMap(active, wide = false) {
+    const w = wide ? 1600 : 1000
+    const h = wide ? 500 : 650
+    const ctx = surface(w, h)
+    ctx.fillStyle = '#ffffff09'
     ctx.beginPath()
-    ctx.roundRect(10, 10, 980, 630, 43)
+    ctx.roundRect(10, 10, w - 20, h - 20, 43)
     ctx.fill()
+    if (active) {
+      // A dark keyline keeps the luminous rim distinct on pale playmats.
+      ctx.strokeStyle = '#091117b0'
+      ctx.lineWidth = 13
+      ctx.stroke()
+      ctx.shadowColor = 'white'
+      ctx.shadowBlur = 24
+      ctx.lineWidth = 8
+      ctx.strokeStyle = 'white'
+      ctx.stroke()
+      ctx.shadowBlur = 10
+    }
+    ctx.lineWidth = active ? 6 : 2
+    ctx.strokeStyle = active ? 'white' : '#ffffff82'
     ctx.stroke()
+    ctx.lineWidth = active ? 5 : 4
+    ctx.strokeStyle = 'white'
+    const inset = active ? 25 : 10
     for (const x of [1, -1])
       for (const y of [1, -1]) {
         ctx.save()
-        ctx.translate(500, 325)
+        ctx.translate(x > 0 ? 0 : w, y > 0 ? 0 : h)
         ctx.scale(x, y)
-        ctx.strokeStyle = tint
-        ctx.lineWidth = 4
         ctx.beginPath()
-        ctx.moveTo(366, 314)
-        ctx.lineTo(446, 314)
-        ctx.arcTo(490, 314, 490, 270, 43)
-        ctx.lineTo(490, 217)
+        ctx.moveTo(134, inset)
+        ctx.arcTo(inset, inset, inset, 108, 53 - inset)
+        ctx.lineTo(inset, 108)
         ctx.stroke()
         ctx.restore()
       }
+    return texture(ctx)
+  }
+  const idleTile = tileMap(false)
+  const turnTile = tileMap(true)
+  const wideTurnTile = tileMap(true, true)
+  function tile(i) {
     const m = mesh(
       scene,
       new T.PlaneGeometry(1, 1),
-      new T.MeshBasicMaterial({ map: texture(ctx), transparent: true, depthWrite: false }),
+      new T.MeshBasicMaterial({ color: accents[i % accents.length], transparent: true, depthWrite: false }),
     )
     m.rotation.x = -pi / 2
-    tiles.push(m)
+    tiles[i] = m
     return m
   }
   const cards = new Map(),
@@ -958,16 +979,15 @@ export async function tabletop(canvas, events) {
     tiles.forEach((tile) => (tile.visible = false))
     for (const [i, s] of seats.entries()) {
       targets.set('player' + i, new T.Vector3(s.x + s.edge * 6 * s.scale, 0.46, s.z))
-      if (seats.length > 2) {
+      const frame = seatFrame(game, s, i)
+      if (frame) {
+        const { active, x, width, height } = frame
         const m = tiles[i] || tile(i)
         m.visible = true
-        m.position.set(s.x, 0.006, s.z)
-        m.scale.set(
-          s.solo && seats.length === 3 ? 15.65 : 8.73,
-          Math.min(5.1, seats.length <= 4 ? 8.92 * s.scale : 10.2 / Math.ceil(seats.length / 2)),
-          1,
-        )
-        m.material.opacity = i === game.active ? 1 : 0.55
+        m.position.set(x, 0.006, s.z)
+        m.scale.set(width, height, 1)
+        m.material.map = active ? (width / height > 2.3 ? wideTurnTile : turnTile) : idleTile
+        m.material.opacity = active ? 1 : 0.55
       }
     }
     for (const p of result.positions) place(p.card, p.x, p.z, p.y, p.yaw, p.scale, p.tilt)

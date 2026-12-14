@@ -55,6 +55,21 @@ export function seatAt(side, total) {
     solo,
   }
 }
+// The seat frame surrounds the battlefield and its pile columns together.
+export function seatFrame(game, seat, side) {
+  const total = game.players.length
+  const active = game.started !== false && game.active === side
+  if (total <= 2) return active ? { active, x: seat.x, width: 19.6, height: 5.68 } : null
+  // Keep the center gap fixed and extend the outside edge past the widest pile column.
+  const outer = Math.max(4.365, 9.65 * seat.scale)
+  const inner = seat.solo ? outer : 4.365
+  return {
+    active,
+    x: seat.x + seat.edge * ((outer - inner) / 2),
+    width: outer + inner,
+    height: total <= 4 ? Math.min(5.1, 8.92 * seat.scale) : 10.2 / Math.ceil(total / 2),
+  }
+}
 function columnWidth(seat, multi) {
   return !multi ? 2.05 : seat.solo ? 2.04 : 2.1
 }
