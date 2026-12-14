@@ -1034,6 +1034,9 @@ class StandaloneClient extends EventEmitter {
   async execGameCommand(gameId, cmd) {
     const resp = await this.sendGameCommand(Number(gameId), cmd)
     if (resp.response_code !== ResponseCode.RespOk) {
+      if (resp.response_code === ResponseCode.RespContextError && (cmd?.set_active_phase || cmd?.next_turn)) {
+        throw new Error('It’s not your turn.')
+      }
       throw new Error(describeResponseError(resp.response_code))
     }
     return this.snapshot()

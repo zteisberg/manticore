@@ -1,5 +1,21 @@
 import { phases } from './showcase.js'
 
+export function canControlTurn(game, playable = true) {
+  return Boolean(playable && game?.active === 0 && !game?.players?.[0]?.conceded)
+}
+
+export function turnWaitReason(game) {
+  if (game?.players?.[0]?.conceded) return 'You conceded'
+  const active = game?.players?.[game.active]?.name?.trim()
+  return active ? `${active}’s turn` : 'Not your turn'
+}
+
+export function notYourTurnToast(game) {
+  if (game?.players?.[0]?.conceded) return 'You have conceded'
+  const active = game?.players?.[game.active]?.name?.trim()
+  return active ? `It’s not your turn · ${active}’s turn` : 'It’s not your turn'
+}
+
 // Live seats can move when a player leaves. Practice rotates the pod in place
 // and increments the turn while keeping the active seat at index zero.
 export function tableTransition(prev, next) {

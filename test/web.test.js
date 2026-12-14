@@ -424,6 +424,15 @@ test('WebStandaloneClient completes scrypt WSS auth + room + game command and re
           message_type: webProto.Enums.MessageType.RESPONSE,
           response: { cmd_id: cmdId, response_code: webProto.Enums.ResponseCode.RespOk },
         })
+      } else if (
+        container.game_command?.[0]?.set_active_phase ||
+        container.game_command?.[0]?.next_turn ||
+        container.game_command?.[0]?.undo_draw
+      ) {
+        this._sendServer({
+          message_type: webProto.Enums.MessageType.RESPONSE,
+          response: { cmd_id: cmdId, response_code: webProto.Enums.ResponseCode.RespContextError },
+        })
       }
     }
     close() {
@@ -444,6 +453,9 @@ test('WebStandaloneClient completes scrypt WSS auth + room + game command and re
 
   await client.drawCards(12, 3)
   assert.equal(receivedDraw, 3)
+  await assert.rejects(() => client.setActivePhase(12, 3), /^Error: It’s not your turn\.$/)
+  await assert.rejects(() => client.nextTurn(12), /^Error: It’s not your turn\.$/)
+  await assert.rejects(() => client.undoDraw(12), /^Error: Game or room context mismatch\.$/)
   client.disconnect('', false)
 })
 

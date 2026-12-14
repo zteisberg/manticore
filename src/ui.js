@@ -76,7 +76,13 @@ import { commanderMove, createOpeningHand } from './opening-hand.js'
 import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
-import { createTurnNotice, tableTransition } from './turn-notice.js'
+import {
+  canControlTurn,
+  createTurnNotice,
+  notYourTurnToast,
+  tableTransition,
+  turnWaitReason,
+} from './turn-notice.js'
 import {
   loadHandSortSettings,
   saveHandSortSettings,
@@ -625,6 +631,11 @@ const phaseButtons = phases.map((phase, i) => {
 let lastPhaseClick = { phase: -1, at: 0 }
 function onPhaseClick(i) {
   if (!canPlay()) return
+  if (!isMyTurn()) {
+    lastPhaseClick = { phase: -1, at: 0 }
+    toast(notYourTurnToast(game))
+    return
+  }
   const now = performance.now()
   const isDouble = lastPhaseClick.phase === i && now - lastPhaseClick.at < 450
   if (isDouble && (i === 0 || i === 2)) {
@@ -637,6 +648,7 @@ function onPhaseClick(i) {
   if (game.phase !== i) runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
 }
 const canPlay = () => !inMenu && live && !!game.interactive && !!game.started && !game.spectating
+const isMyTurn = () => canControlTurn(game, canPlay())
 opening = createOpeningHand({
   el,
   api: window.trice.game,
@@ -878,18 +890,37 @@ function render(instant = false) {
     el('turn').textContent = game.turn ? 'Turn ' + String(game.turn).padStart(2, '0') : 'Cockatrice'
   }
   const playable = canPlay()
+  const myTurn = canControlTurn(game, playable)
+  const waitReason = playable && !myTurn ? turnWaitReason(game) : ''
   el('touchSelect').hidden = live && !playable
   const showPhases = (!live || game.started) && game.phase >= 0
   el('phaseButtons').hidden = !showPhases
   el('phaseActions').hidden = !playable
   el('hud').classList.toggle('playable', playable)
+  const nextPhaseBtn = el('nextPhaseBtn')
+  const nextTurnBtn = el('nextTurnBtn')
+  if (playable && !myTurn) {
+    nextPhaseBtn.setAttribute('aria-disabled', 'true')
+    nextTurnBtn.setAttribute('aria-disabled', 'true')
+    nextPhaseBtn.title = `Next phase · ${waitReason}`
+    nextTurnBtn.title = `Pass turn · ${waitReason}`
+  } else {
+    nextPhaseBtn.removeAttribute('aria-disabled')
+    nextTurnBtn.removeAttribute('aria-disabled')
+    nextPhaseBtn.title = 'Next phase (Tab / Ctrl+Space)'
+    nextTurnBtn.title = 'Pass turn (Ctrl+Enter)'
+  }
   for (const [i, b] of phaseButtons.entries()) {
     b.disabled = !playable
+    if (playable && !myTurn) b.setAttribute('aria-disabled', 'true')
+    else b.removeAttribute('aria-disabled')
     const key = b.getAttribute('aria-keyshortcuts')
-    if (playable) {
+    if (myTurn) {
       const base =
         phases[i] === phaseLabels[i] && !key && !phaseHints[i] ? `Switch to ${phases[i]}` : phases[i]
       b.title = base + (key ? ` (${key})` : '') + (phaseHints[i] || '')
+    } else if (playable) {
+      b.title = `${phases[i]} · ${waitReason}`
     } else if (phases[i] !== phaseLabels[i]) {
       b.title = phases[i]
     } else {
@@ -2265,7 +2296,11 @@ window.onkeydown = (e) => {
     const phaseKey = phaseKeys[key]
     if (phaseKey != null) {
       e.preventDefault()
-      runGameCmd(window.trice.game.setActivePhase(game.gameId, phaseKey))
+      if (!isMyTurn()) {
+        toast(notYourTurnToast(game))
+        return
+      }
+      if (game.phase !== phaseKey) runGameCmd(window.trice.game.setActivePhase(game.gameId, phaseKey))
       return
     }
     if (key === 'tab') {
@@ -2563,12 +2598,14 @@ el('leaveGameBtn').onclick = async () => {
 }
 el('nextPhaseBtn').onclick = () => {
   if (!canPlay()) return
+  if (!isMyTurn()) return toast(notYourTurnToast(game))
   const next = game.phase + 1
   if (next >= phases.length) runGameCmd(window.trice.game.nextTurn(game.gameId))
   else runGameCmd(window.trice.game.setActivePhase(game.gameId, next))
 }
 el('nextTurnBtn').onclick = () => {
   if (!canPlay()) return
+  if (!isMyTurn()) return toast(notYourTurnToast(game))
   runGameCmd(window.trice.game.nextTurn(game.gameId))
 }
 el('untapBtn').onclick = () => {
