@@ -896,3 +896,116 @@ test('cache batches UUID-less cards via /cards/collection and retries 429 on API
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('cache resolves creature, vehicle, and DFC front/back P/T via Scryfall and exposes it in getCardMeta', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), '3dtrice-pt-meta-'))
+  const cache = new Cache(root, path.join(root, 'cache'), null, {
+    artDir: path.join(root, 'art-cache'),
+    allowDownload: true,
+    apiGapMs: 0,
+    cdnGapMs: 0,
+    fetcher: async (url) => {
+      if (url === 'https://api.scryfall.com/cards/collection') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: [
+              {
+                id: '11111111-1111-1111-1111-111111111111',
+                name: 'Delver of Secrets // Insectile Aberration',
+                layout: 'transform',
+                cmc: 1,
+                card_faces: [
+                  {
+                    name: 'Delver of Secrets',
+                    type_line: 'Creature — Human Wizard',
+                    mana_cost: '{U}',
+                    colors: ['U'],
+                    power: '1',
+                    toughness: '1',
+                    oracle_text: 'At the beginning of your upkeep, look at the top card of your library.',
+                  },
+                  {
+                    name: 'Insectile Aberration',
+                    type_line: 'Creature — Human Insect',
+                    colors: ['U'],
+                    power: '3',
+                    toughness: '2',
+                    oracle_text: 'Flying',
+                  },
+                ],
+              },
+              {
+                id: '22222222-2222-2222-2222-222222222222',
+                name: "Smuggler's Copter",
+                type_line: 'Artifact — Vehicle',
+                mana_cost: '{2}',
+                colors: [],
+                cmc: 2,
+                power: '3',
+                toughness: '3',
+                oracle_text: 'Flying\nCrew 1',
+              },
+              {
+                id: '33333333-3333-3333-3333-333333333333',
+                name: 'Esika, God of the Tree // The Prismatic Bridge',
+                layout: 'modal_dfc',
+                cmc: 3,
+                card_faces: [
+                  {
+                    name: 'Esika, God of the Tree',
+                    type_line: 'Legendary Creature — God',
+                    mana_cost: '{1}{G}{G}',
+                    colors: ['G'],
+                    power: '1',
+                    toughness: '4',
+                    oracle_text: 'Vigilance',
+                  },
+                  {
+                    name: 'The Prismatic Bridge',
+                    type_line: 'Legendary Enchantment',
+                    mana_cost: '{W}{U}{B}{R}{G}',
+                    colors: ['W', 'U', 'B', 'R', 'G'],
+                    oracle_text:
+                      'At the beginning of your upkeep, reveal cards from the top of your library.',
+                  },
+                ],
+              },
+            ],
+          }),
+        }
+      }
+      return { ok: false, status: 404 }
+    },
+  })
+
+  try {
+    const deckMeta = await cache.getDeckMeta([
+      'Delver of Secrets',
+      'Insectile Aberration',
+      "Smuggler's Copter",
+      'Esika, God of the Tree',
+      'The Prismatic Bridge',
+    ])
+    assert.equal(deckMeta['Delver of Secrets'].pt, '1/1')
+    assert.equal(deckMeta['Insectile Aberration'].pt, '3/2')
+    assert.equal(deckMeta["Smuggler's Copter"].pt, '3/3')
+    assert.equal(deckMeta['Esika, God of the Tree'].pt, '1/4')
+    assert.equal(deckMeta['The Prismatic Bridge'].pt, '')
+
+    // Subsequent synchronous getCardMeta reuses fetched deckInfo even without local XML
+    const cardMeta = cache.getCardMeta([
+      'Delver of Secrets',
+      'Insectile Aberration',
+      "Smuggler's Copter",
+      'The Prismatic Bridge',
+    ])
+    assert.equal(cardMeta['Delver of Secrets'].pt, '1/1')
+    assert.equal(cardMeta['Insectile Aberration'].pt, '3/2')
+    assert.equal(cardMeta["Smuggler's Copter"].pt, '3/3')
+    assert.equal(cardMeta['The Prismatic Bridge'].pt, '')
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

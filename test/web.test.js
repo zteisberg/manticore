@@ -1134,10 +1134,34 @@ test('web art resolver resolves Scryfall all_parts tokens, DFC transforms, and b
   assert.equal(delver[0].name, 'Insectile Aberration')
   const backFace = await art.relatedCards('Insectile Aberration')
   assert.equal(backFace[0].name, 'Delver of Secrets')
+  const dfcMeta = await art.cardMeta(['Delver of Secrets', 'Insectile Aberration'])
+  assert.equal(dfcMeta['Delver of Secrets'].pt, '1/1')
+  assert.equal(dfcMeta['Insectile Aberration'].pt, '3/2')
+  assert.equal(dfcMeta['Insectile Aberration'].type, 'Creature — Human Insect')
   assert.equal(
     await art.picture('Insectile Aberration', 'a992bbe3-c389-4a4a-927b-dfc01a4cd9be'),
     'blob:mock-back',
   )
+})
+
+test('cached noncreature back faces do not inherit the front face P/T', async () => {
+  const meta = {
+    pt: '1/4',
+    transformFaces: [
+      { name: 'Esika, God of the Tree', pt: '1/4' },
+      { name: 'The Prismatic Bridge', type: 'Legendary Enchantment', pt: '' },
+    ],
+  }
+  const art = createWebArtResolver({
+    metaStore: {
+      getMany: async (keys) => new Map(keys.map((key) => [key, { meta }])),
+    },
+  })
+  const names = meta.transformFaces.map((face) => face.name)
+  const fromDisk = await art.cardMeta(names)
+  assert.equal(fromDisk[names[0]].pt, '1/4')
+  assert.equal(fromDisk[names[1]].pt, '')
+  assert.deepEqual(await art.cardMeta(names), fromDisk)
 })
 
 test('formatRelatedLabel formats token, count, attach, emblem, and transform context menu labels', () => {

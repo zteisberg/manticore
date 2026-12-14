@@ -190,6 +190,12 @@ function parseRelationAttrs(attrs = '') {
   return { attach, exclude, persistent, count, variableCount }
 }
 
+const DFC_LAYOUTS = new Set(['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'])
+
+function printedPt(face) {
+  return face?.power != null && face.toughness != null ? [face.power, face.toughness].join('/') : ''
+}
+
 class Cache {
   constructor(root, cacheRoot = path.join(root, 'cache'), indexFile = null, options = {}) {
     this.root = root
@@ -691,16 +697,17 @@ class Cache {
           const json = await resp.json()
           for (const card of json.data || []) {
             const faces = Array.isArray(card.card_faces) && card.card_faces.length ? card.card_faces : null
-            const type = card.type_line || faces?.[0]?.type_line || ''
+            const frontFace = faces?.[0] || card
+            const type = card.type_line || frontFace.type_line || ''
             const details = {
               ...commanderFields(card),
               type,
               maintype: type.split('—')[0].trim().split(' ').pop(),
-              colors: card.colors?.join('') || '',
+              colors: (Array.isArray(card.colors) ? card.colors : frontFace.colors || []).join(''),
               cmc: card.cmc || 0,
-              manacost: card.mana_cost || faces?.[0]?.mana_cost || '',
+              manacost: card.mana_cost || frontFace.mana_cost || '',
               text: card.oracle_text || faces?.map((f) => f.oracle_text).join('\n') || '',
-              pt: card.power != null ? card.power + '/' + card.toughness : '',
+              pt: printedPt(card) || printedPt(frontFace),
               allParts: (card.all_parts || []).map((p) => ({
                 name: p.name,
                 type: p.type_line,
@@ -709,6 +716,19 @@ class Cache {
             }
             for (const name of [card.name, faces?.[0]?.name])
               if (name) this.deckInfo.set(foldName(name), details)
+            if (faces?.[1]?.name && DFC_LAYOUTS.has(card.layout)) {
+              const backFace = faces[1]
+              const backType = backFace.type_line || type
+              this.deckInfo.set(foldName(backFace.name), {
+                ...details,
+                type: backType,
+                maintype: backType.split('—')[0].trim().split(' ').pop(),
+                colors: (Array.isArray(backFace.colors) ? backFace.colors : card.colors || []).join(''),
+                manacost: backFace.mana_cost || '',
+                text: backFace.oracle_text || details.text,
+                pt: printedPt(backFace),
+              })
+            }
             const img =
               card.image_uris?.normal ||
               faces?.[0]?.image_uris?.normal ||
@@ -961,7 +981,10 @@ class Cache {
     for (const raw of names) {
       const key = String(raw || '')
       if (!key || key in out) continue
-      const entry = this.lookupMeta(key)
+      const entry =
+        this.lookupMeta(key) ||
+        this.deckInfo.get(foldName(key)) ||
+        (key.includes(' // ') && this.deckInfo.get(foldName(key.split(' // ')[0])))
       if (entry) {
         out[key] = {
           maintype: entry.maintype || entry.type || '',
@@ -1234,11 +1257,7 @@ class Cache {
       const selfFront = selfFull.split(' // ')[0].trim()
 
       // Transform / DFC face
-      if (
-        Array.isArray(card.card_faces) &&
-        card.card_faces.length >= 2 &&
-        ['transform', 'modal_dfc', 'reversible_card', 'double_faced_token'].includes(card.layout)
-      ) {
+      if (Array.isArray(card.card_faces) && card.card_faces.length >= 2 && DFC_LAYOUTS.has(card.layout)) {
         const idx = normalizeName(card.card_faces[1]?.name || '') === key ? 0 : 1
         const other = card.card_faces[idx]
         if (other?.name) {

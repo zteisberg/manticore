@@ -17,6 +17,7 @@ import { sceneSetting, targeting, discard } from './setting.js'
 import { playmats, loadPlaymat } from './playmats.js'
 import { playerArrowCurve, drawPlayerArrow, hitTestPolyline, hitTestPlayerArrow } from './arrows.js'
 import { bindTableInput } from './table-input.js'
+import { tableCardBadgePt } from './card-stats.js'
 
 const W = 1.62,
   H = 2.265,
@@ -588,7 +589,7 @@ export async function tabletop(canvas, events) {
     const { badges, group } = node
     const info = card.hidden ? {} : card.counters || {}
     const amounts = Object.entries(info).filter(([, n]) => n)
-    const stats = !card.hidden && card.art == null && card.pt
+    const stats = tableCardBadgePt(card, events.cardMeta?.(card) || null)
     const marker = card.zone === 'deck' || ['grave', 'rfg'].includes(card.zone)
     const hash = JSON.stringify([amounts, stats, marker && card.count])
     if (node.hash === hash) return
@@ -1438,8 +1439,14 @@ export async function tabletop(canvas, events) {
     })
     events.camera('Seat ' + (i + 1))
   }
+  function refreshBadges() {
+    for (const node of cards.values()) {
+      if (node.card) updateBadges(node, node.card)
+    }
+  }
   return {
     set,
+    refreshBadges,
     focus,
     selected: selectedCards,
     clearSelection,

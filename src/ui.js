@@ -80,6 +80,7 @@ import { showCost, playerCounterRows } from './mana.js'
 import { panel, button, node } from './brew.js'
 import { startPractice, rotatePractice, castCommander } from './practice.js'
 import { commanderMove, createOpeningHand } from './opening-hand.js'
+import { effectiveCardPt, tableMetaTargets } from './card-stats.js'
 import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
@@ -292,8 +293,8 @@ let step = 0,
   handSortVersion = 0,
   opening = null
 const cardMetaCache = new Map()
-const handMetaPromises = new Map()
-const handMetaAttempted = new Set()
+const cardMetaPromises = new Map()
+const cardMetaAttempted = new Set()
 const pendingHandPlays = new Set()
 function resetHandManualOrder() {
   handManualOrder = []
@@ -313,7 +314,7 @@ function orderedGameView(source = game) {
     getMeta: lookupCachedMeta,
   })
 }
-async function ensureHandMeta(cards, { forceRetry = false } = {}) {
+async function ensureCardMeta(cards, { forceRetry = false } = {}) {
   const fetcher = window.trice?.cardMeta
   if (!fetcher || !Array.isArray(cards) || !cards.length) return false
   const names = []
@@ -322,7 +323,7 @@ async function ensureHandMeta(cards, { forceRetry = false } = {}) {
     if (!c || c.hidden || c.art != null || !c.name) continue
     const name = String(c.name).trim()
     if (!name || seen.has(name) || cardMetaCache.has(name)) continue
-    if (!forceRetry && handMetaAttempted.has(name) && !handMetaPromises.has(name)) continue
+    if (!forceRetry && cardMetaAttempted.has(name) && !cardMetaPromises.has(name)) continue
     seen.add(name)
     names.push(name)
   }
@@ -331,7 +332,7 @@ async function ensureHandMeta(cards, { forceRetry = false } = {}) {
   const waiting = []
   const fresh = []
   for (const name of names) {
-    if (handMetaPromises.has(name)) waiting.push(handMetaPromises.get(name))
+    if (cardMetaPromises.has(name)) waiting.push(cardMetaPromises.get(name))
     else fresh.push(name)
   }
   let added = false
@@ -362,13 +363,14 @@ async function ensureHandMeta(cards, { forceRetry = false } = {}) {
       } catch {
       } finally {
         for (const name of fresh) {
-          handMetaAttempted.add(name)
-          handMetaPromises.delete(name)
+          cardMetaAttempted.add(name)
+          cardMetaPromises.delete(name)
         }
       }
+      if (added && !inMenu) table?.refreshBadges()
       return added
     })()
-    for (const name of fresh) handMetaPromises.set(name, req)
+    for (const name of fresh) cardMetaPromises.set(name, req)
     waiting.push(req)
   }
   const results = await Promise.all(waiting)
@@ -393,7 +395,7 @@ function withHandPlayMeta(cards, fn, { faceDown = false, timeoutMs = 250 } = {})
   if (!locked.length) return null
   for (const c of locked) pendingHandPlays.add(c.uid)
   const timer = new Promise((resolve) => setTimeout(resolve, timeoutMs))
-  return Promise.race([ensureHandMeta(missing), timer]).then(() => {
+  return Promise.race([ensureCardMeta(missing), timer]).then(() => {
     for (const c of locked) pendingHandPlays.delete(c.uid)
     const liveCards = list
       .map((c) => game.cards.find((x) => x.uid === c.uid && x.zone === c.zone))
@@ -411,12 +413,12 @@ function hydrateHandMeta(cards) {
       c.art == null &&
       c.name &&
       !cardMetaCache.has(c.name) &&
-      !handMetaAttempted.has(c.name) &&
-      !handMetaPromises.has(c.name),
+      !cardMetaAttempted.has(c.name) &&
+      !cardMetaPromises.has(c.name),
   )
   if (!missing.length) return
   const version = handSortVersion
-  ensureHandMeta(missing).then((updated) => {
+  ensureCardMeta(missing).then((updated) => {
     if (updated && handSort.auto && !inMenu && canShowOwnHand() && version === handSortVersion) {
       render(false)
     }
@@ -467,7 +469,7 @@ async function sortHandNow(by = handSort.by, { silent = false } = {}) {
     return
   }
   const version = handSortVersion
-  await ensureHandMeta(hand, { forceRetry: true })
+  await ensureCardMeta(hand, { forceRetry: true })
   if (version !== handSortVersion || inMenu) return
   const currentHand = visibleOwnHand(game)
   if (currentHand.length < 2) return
@@ -490,7 +492,7 @@ function setHandAutoSort(nextAuto, { silent = false } = {}) {
       render(false)
       if (hand.length >= 2) sfx.play('tuck')
       const version = handSortVersion
-      ensureHandMeta(hand, { forceRetry: true }).then((updated) => {
+      ensureCardMeta(hand, { forceRetry: true }).then((updated) => {
         if (updated && handSort.auto && !inMenu && canShowOwnHand() && version === handSortVersion) {
           render(false)
         }
@@ -511,7 +513,7 @@ function setHandSortBy(nextBy, { silent = false } = {}) {
     render(false)
     if (hand.length >= 2) sfx.play('tuck')
     const version = handSortVersion
-    ensureHandMeta(hand, { forceRetry: true }).then((updated) => {
+    ensureCardMeta(hand, { forceRetry: true }).then((updated) => {
       if (updated && handSort.auto && !inMenu && canShowOwnHand() && version === handSortVersion) {
         render(false)
       }
@@ -540,6 +542,7 @@ function prewarmCardNames(names) {
         for (const [name, info] of Object.entries(res)) {
           if (info && !cardMetaCache.has(name)) cardMetaCache.set(name, info)
         }
+        if (!inMenu) table?.refreshBadges()
       })
       .catch(() => {})
   }
@@ -558,16 +561,8 @@ function prewarmDeckXml(xml) {
 }
 async function getCardMetaOne(name) {
   if (!name) return null
-  if (cardMetaCache.has(name)) return cardMetaCache.get(name)
-  if (!window.trice?.cardMeta) return null
-  try {
-    const res = await window.trice.cardMeta([name])
-    const info = res?.[name] || null
-    if (info) cardMetaCache.set(name, info)
-    return info
-  } catch {
-    return null
-  }
+  if (!cardMetaCache.has(name)) await ensureCardMeta([{ name }], { forceRetry: true })
+  return cardMetaCache.get(name) || null
 }
 const isChatAvailable = () => live && !!game.interactive
 const isDrawerChatVisible = () =>
@@ -650,7 +645,7 @@ async function renderDrawer(card = previewCard, opts = {}) {
   el('drawerName').textContent = active.name || 'Unknown card'
   showCost(el('drawerCost'))
   el('drawerType').textContent = active.type || active.zone || ''
-  el('drawerPt').textContent = active.pt || ''
+  el('drawerPt').textContent = effectiveCardPt(active, lookupCachedMeta(active))
   const counts = Object.values(active.counters || {}).filter(Boolean)
   const badges = [
     active.tapped ? 'Tapped' : '',
@@ -669,7 +664,7 @@ async function renderDrawer(card = previewCard, opts = {}) {
   if (meta) {
     showCost(el('drawerCost'), meta.manacost || '')
     el('drawerType').textContent = meta.type || meta.maintype || active.type || ''
-    el('drawerPt').textContent = active.pt || meta.pt || ''
+    el('drawerPt').textContent = effectiveCardPt(active, meta)
     el('drawerText').textContent = meta.text || ''
   }
 }
@@ -1334,6 +1329,7 @@ function render(instant = false) {
   const displayGame = orderedGameView(game)
   syncHandSortUi(displayGame)
   if (canShowOwnHand()) hydrateHandMeta(visibleOwnHand(game))
+  void ensureCardMeta(tableMetaTargets(game.cards))
   if (el('library').open) refreshZones()
   table.set(
     privateHand
@@ -2103,8 +2099,24 @@ function inspect(card, img) {
   loadArt(pic, img)
   pic.alt = card.name
   el('preview').replaceChildren(pic)
-  el('kind').textContent = [card.type || card.zone, card.pt].filter(Boolean).join('  ·  ')
+  let ptInput
+  function showStats(meta) {
+    const pt = effectiveCardPt(card, meta)
+    el('kind').textContent = [meta?.type || meta?.maintype || card.type || card.zone, pt]
+      .filter(Boolean)
+      .join('  ·  ')
+    // A late lookup must not overwrite edits or submit printed stats as a manual override.
+    if (ptInput) ptInput.defaultValue = pt
+    return pt
+  }
+  const cached = card.art == null ? lookupCachedMeta(card) : null
+  const initialPt = showStats(cached)
   el('title').textContent = card.name || 'Unknown card'
+  if (!cached && card.art == null && !card.hidden && card.name) {
+    getCardMetaOne(card.name).then((meta) => {
+      if (meta && inspecting === card && d.open) showStats(meta)
+    })
+  }
   const count = Object.values(card.counters || {}).filter(Boolean)
   el('note').textContent = [
     card.note,
@@ -2240,9 +2252,9 @@ function inspect(card, img) {
 
       const form = document.createElement('form')
       form.className = 'inspect-form'
-      const ptInput = document.createElement('input')
+      ptInput = document.createElement('input')
       ptInput.placeholder = 'P/T (e.g. 4/4)'
-      ptInput.value = card.pt || ''
+      ptInput.defaultValue = initialPt
       const noteInput = document.createElement('input')
       noteInput.placeholder = 'Annotation…'
       noteInput.value = card.note || ''
@@ -2252,7 +2264,7 @@ function inspect(card, img) {
       form.onsubmit = async (e) => {
         e.preventDefault()
         d.close()
-        if (ptInput.value !== (card.pt || '')) {
+        if (ptInput.value.trim() !== ptInput.defaultValue) {
           await runGameCmd(
             window.trice.game.setCardAttr(game.gameId, {
               zone: 'table',
@@ -3258,6 +3270,7 @@ async function start() {
         el('preview').querySelector('img').src = img.src
     },
     editable: () => !live || canPlay(),
+    cardMeta: lookupCachedMeta,
     selectingByTouch,
     playmatGrid,
     boardLayout: () => board,
