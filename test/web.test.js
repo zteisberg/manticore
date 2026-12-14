@@ -1387,6 +1387,64 @@ test('web Feed rotates seats cyclically in ascending player_id turn order from t
   }
 })
 
+test('web Feed preserves mana counters for every seat and handles zero-value SetCounter updates', () => {
+  const feed = new WebFeed()
+  feed.packet({
+    key: 'standalone-102',
+    client: 'standalone',
+    id: 102,
+    join: { game_info: { game_id: 102 }, player_id: 0, spectator: false },
+  })
+  const defaultCounters = () => [
+    { id: 0, name: 'life', count: 40 },
+    { id: 1, name: 'w', count: 0 },
+    { id: 2, name: 'u', count: 0 },
+    { id: 3, name: 'b', count: 0 },
+    { id: 4, name: 'r', count: 0 },
+    { id: 5, name: 'g', count: 0 },
+    { id: 6, name: 'x', count: 0 },
+    { id: 7, name: 'storm', count: 0 },
+  ]
+  feed.packet({
+    key: 'standalone-102',
+    client: 'standalone',
+    id: 102,
+    event: {
+      game_id: 102,
+      event_list: [
+        {
+          '[Event_GameStateChanged.ext]': {
+            game_started: true,
+            active_player_id: 0,
+            player_list: [
+              { properties: { player_id: 0, user_info: { name: 'Alice' } }, counter_list: defaultCounters() },
+              { properties: { player_id: 1, user_info: { name: 'Bob' } }, counter_list: defaultCounters() },
+            ],
+          },
+        },
+        { player_id: 1, '[Event_SetCounter.ext]': { counter_id: 4, value: 2 } },
+      ],
+    },
+  })
+  let view = feed.state().current
+  assert.equal(view.players[0].counters.length, 7)
+  assert.equal(view.players[1].counters.length, 7)
+  assert.equal(view.players[1].counters.find((c) => c.name === 'r')?.count, 2)
+
+  feed.packet({
+    key: 'standalone-102',
+    client: 'standalone',
+    id: 102,
+    event: {
+      game_id: 102,
+      event_list: [{ player_id: 1, '[Event_SetCounter.ext]': { counter_id: 4 } }],
+    },
+  })
+  view = feed.state().current
+  assert.equal(view.players[1].counters.find((c) => c.name === 'r')?.count, 0)
+  assert.ok(view.log.some((l) => l.who === 'Bob' && l.text === 'r is now 0 (-2)'))
+})
+
 test('buildWeb appends content hashes to style.css and scene.js in index.html', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'manticore-web-'))
   try {

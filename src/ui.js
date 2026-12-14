@@ -69,7 +69,7 @@ import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
 import { animateMenuHair } from './menu-hair.js'
 import { createMenuMusic } from './menu-music.js'
-import { showCost } from './mana.js'
+import { showCost, playerCounterRows } from './mana.js'
 import { panel, button, node } from './brew.js'
 import { startPractice, rotatePractice, castCommander } from './practice.js'
 import { commanderMove, createOpeningHand } from './opening-hand.js'
@@ -1180,46 +1180,30 @@ function render(instant = false) {
       tax.title = p.leaders.map((name, i) => name + ' +' + p.tax[i]).join('\n')
       numbers.append(tax)
     }
-    const pCounters = Array.isArray(p.counters) ? p.counters : []
-    const visibleCounters = playable && idx === 0 ? pCounters : pCounters.filter((c) => c.count)
+    const visibleCounters = playerCounterRows(p, {
+      playable,
+      seatIndex: idx,
+      commander: Boolean(game.commander),
+    })
     if (visibleCounters.length) {
       const bar = document.createElement('div')
       bar.className = 'player-counters'
-      const counterMeta = {
-        w: { badge: 'W', label: 'White mana', cls: 'mana-w' },
-        u: { badge: 'U', label: 'Blue mana', cls: 'mana-u' },
-        b: { badge: 'B', label: 'Black mana', cls: 'mana-b' },
-        r: { badge: 'R', label: 'Red mana', cls: 'mana-r' },
-        g: { badge: 'G', label: 'Green mana', cls: 'mana-g' },
-        x: { badge: 'C', label: 'Colorless mana', cls: 'mana-c' },
-        storm: game.commander
-          ? { badge: 'Commander Tax', label: 'Commander Tax', cls: 'mana-cmd-tax' }
-          : { badge: 'S', label: 'Storm count', cls: 'mana-storm' },
-      }
       for (const c of visibleCounters) {
-        const key = String(c.name || '').toLowerCase()
-        const info = counterMeta[key] || {
-          badge: String(c.name || '#')
-            .slice(0, 2)
-            .toUpperCase(),
-          label: c.name || `Counter #${c.id}`,
-          cls: '',
-        }
         const pill = document.createElement('button')
         pill.type = 'button'
         pill.className =
           'mana-pill' +
-          (info.cls ? ' ' + info.cls : '') +
-          (c.count ? ' nonzero' : '') +
-          (playable && idx === 0 ? '' : ' readonly')
-        if (!info.cls && c.color) pill.style.borderColor = c.color
+          (c.cls ? ' ' + c.cls : '') +
+          (c.nonzero ? ' nonzero' : '') +
+          (c.editable ? '' : ' readonly')
+        if (!c.cls && c.color) pill.style.borderColor = c.color
         const badge = document.createElement('em')
-        badge.textContent = info.badge
+        badge.textContent = c.badge
         pill.append(badge, String(c.count))
-        pill.disabled = !playable || idx !== 0
-        pill.setAttribute('aria-label', `${info.label} · ${c.count}`)
-        if (playable && idx === 0) {
-          pill.title = `${info.label}: ${c.count} · Left +1 · Right −1 (Shift ±5) · Middle modify`
+        pill.disabled = !c.editable
+        pill.setAttribute('aria-label', `${c.label} · ${c.count}`)
+        pill.title = c.title
+        if (c.editable) {
           pill.onclick = (e) => {
             e.stopPropagation()
             runGameCmd(window.trice.game.incCounter(game.gameId, c.id, e.shiftKey ? 5 : 1))
@@ -1239,11 +1223,9 @@ function render(instant = false) {
             if (e.button === 1) {
               e.preventDefault()
               e.stopPropagation()
-              openCounterDialog({ id: c.id, label: info.label, value: c.count })
+              openCounterDialog({ id: c.id, label: c.label, value: c.count })
             }
           }
-        } else {
-          pill.title = `${info.label}: ${c.count}`
         }
         bar.append(pill)
       }

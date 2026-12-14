@@ -165,7 +165,10 @@ export class Match {
         if (z.name === 'sb') cards.forEach((v, idx) => (v.id = idx))
         p.zones[z.name] = cards
       }
-      for (const c of many(item.counter_list)) p.counters.set(c.id, c)
+      for (const c of many(item.counter_list)) {
+        const cid = c.id ?? 0
+        p.counters.set(cid, { ...c, id: cid, count: c.count ?? 0 })
+      }
       for (const a of many(item.arrow_list)) p.arrows.set(a.id, a)
     }
   }
@@ -327,9 +330,11 @@ export class Match {
         break
       }
       case 'SetCounter': {
-        const c = p.counters.get(e.counter_id) ?? { id: e.counter_id }
+        const cid = e.counter_id ?? 0
+        const value = e.value ?? 0
+        const c = p.counters.get(cid) ?? { id: cid }
         const prev = c.count
-        c.count = e.value
+        c.count = value
         p.counters.set(c.id, c)
         const label =
           c.name === 'life' || c.id === 0
@@ -337,13 +342,16 @@ export class Match {
             : this.commander && c.name === 'storm'
               ? 'Commander Tax'
               : c.name || `counter #${c.id}`
-        const diff = typeof prev === 'number' ? e.value - prev : 0
+        const diff = typeof prev === 'number' ? value - prev : 0
         const deltaText = diff ? ` (${diff > 0 ? '+' : ''}${diff})` : ''
-        this.record({ kind: 'action', who: p.name, text: `${label} is now ${e.value}${deltaText}` })
+        this.record({ kind: 'action', who: p.name, text: `${label} is now ${value}${deltaText}` })
         break
       }
       case 'CreateCounter':
-        p.counters.set(e.counter_info.id, e.counter_info)
+        if (e.counter_info) {
+          const cid = e.counter_info.id ?? 0
+          p.counters.set(cid, { ...e.counter_info, id: cid, count: e.counter_info.count ?? 0 })
+        }
         break
       case 'DelCounter':
         p.counters.delete(e.counter_id)
