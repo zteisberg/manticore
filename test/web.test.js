@@ -1323,3 +1323,49 @@ test('web art resolver uses short transient cooldown when /cards/collection fail
   await new Promise((r) => setTimeout(r, 35))
   assert.equal(await art.picture('Vineglimmer Snarl', ''), 'blob:recovered')
 })
+
+test('web Feed rotates seats cyclically in ascending player_id turn order from the viewing player', () => {
+  const arrivalOrder = [5, 0, 3, 1]
+  const expected = {
+    0: [0, 1, 3, 5],
+    1: [1, 3, 5, 0],
+    3: [3, 5, 0, 1],
+    5: [5, 0, 1, 3],
+  }
+  for (const [me, order] of Object.entries(expected)) {
+    const feed = new WebFeed()
+    feed.packet({
+      key: 'standalone-101',
+      client: 'standalone',
+      id: 101,
+      join: { game_info: { game_id: 101 }, player_id: Number(me), spectator: false },
+    })
+    feed.packet({
+      key: 'standalone-101',
+      client: 'standalone',
+      id: 101,
+      event: {
+        game_id: 101,
+        event_list: [
+          {
+            '[Event_GameStateChanged.ext]': {
+              game_started: true,
+              active_player_id: order[1],
+              player_list: arrivalOrder.map((pid) => ({
+                properties: { player_id: pid, user_info: { name: 'P' + pid } },
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              })),
+            },
+          },
+        ],
+      },
+    })
+    const view = feed.state().current
+    assert.deepEqual(
+      view.players.map((p) => p.id),
+      order,
+      `web seat order for viewer ${me}`,
+    )
+    assert.equal(view.active, 1)
+  }
+})

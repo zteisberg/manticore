@@ -495,9 +495,9 @@ export class Match {
     return true
   }
   view() {
-    const seats = [...this.players.values()].filter((p) => !p.spectator)
+    const seats = [...this.players.values()].filter((p) => !p.spectator).sort((a, b) => a.id - b.id)
     const me = seats.findIndex((p) => p.id === this.me)
-    if (me > 0) seats.unshift(...seats.splice(me, 1))
+    if (me > 0) seats.push(...seats.splice(0, me))
     const players = [],
       cards = [],
       arrows = []
