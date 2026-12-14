@@ -11,6 +11,13 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Automatically place lands played from hand into the Lands row
+
+- Added `src/land-zone.js` (`isLandCard`, `shouldAutoPlaceLand`, `liveTableCoordsForPlay`, `practiceLandSpot`, `practiceTablePointForPlay`) to detect front-face lands (including basic/non-basic lands, `Artifact Land`, `Enchantment Land`, `Land Creature`, `Land // Land` pathways, Demo lands, and uncached basic-land names without misclassifying `Spell // Land` MDFCs or face-down plays) and compute Lands-row (`y = 2`) placement across live, Practice, and Demo modes.
+- Wired automatic Lands-row placement across every play-from-hand path in `src/ui.js` and `src/menus.js` (double-click single/multi, Dedicated Hand Screen **Play**, right-click **Play to Battlefield** / **Play Tapped**, Card Inspector **Play to table**, and dragging lands from hand onto Creatures/Permanents while preserving deliberate drops inside the Lands row, face-down plays, non-table zone drops, and rearranging lands already on the battlefield).
+- Proactively hydrated hand card metadata even when auto-sort is off (plus deck prewarm cache population and a bounded 250 ms fallback lookup before play) so non-basic lands resolve reliably on first play.
+- Verified `31a304b` merged with `ae1e1dc` on `0.5.1`: 133/133 tests (including new `test/land-zone.test.js`), desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-13 — Rename playmat grid row label from Frontline to Creatures
 
 - Renamed the top battlefield row caption on the optional playmat grid overlay (`src/table.js`) from `FRONTLINE` to `CREATURES` (alongside `PERMANENTS` and `LANDS`).

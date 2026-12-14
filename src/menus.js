@@ -1,4 +1,5 @@
 // Context menus, library viewer, prompt helper, and token picker for 3Dtrice.
+import { liveTableCoordsForPlay } from './land-zone.js'
 
 function adjustPt(current, dp, dt) {
   const m = /^([+-]?\d+)\s*\/\s*([+-]?\d+)$/.exec(String(current || '').trim())
@@ -45,6 +46,10 @@ export function createMenus({
   draw,
   tap,
   move,
+  playCard,
+  playCards,
+  getCardMeta,
+  withHandPlayMeta,
   browse,
   inspect,
   spawnLocalToken,
@@ -220,6 +225,35 @@ export function createMenus({
   function moveCardCmd(card, targetZone, extra = {}) {
     const game = getGame()
     if (!canPlay()) return
+    if (targetZone === 'table') {
+      const exec = ([current]) => {
+        const curGame = getGame()
+        if (!canPlay() || !current) return
+        const coords = liveTableCoordsForPlay(current, {
+          meta: getCardMeta?.(current) || null,
+          faceDown: Boolean(extra.faceDown),
+          x: extra.x,
+          y: extra.y,
+        })
+        return runGameCmd(
+          window.trice.game.moveCard(curGame.gameId, {
+            startPlayerId: curGame.meId,
+            startZone: current.zone,
+            cardId: current.cardId,
+            targetPlayerId: curGame.meId,
+            targetZone,
+            x: coords.x,
+            y: coords.y,
+            faceDown: extra.faceDown,
+            tapped: extra.tapped,
+          }),
+        )
+      }
+      if (withHandPlayMeta) {
+        return withHandPlayMeta(card, exec, { faceDown: Boolean(extra.faceDown) })
+      }
+      return exec([card])
+    }
     return runGameCmd(
       window.trice.game.moveCard(game.gameId, {
         startPlayerId: game.meId,
@@ -227,7 +261,7 @@ export function createMenus({
         cardId: card.cardId,
         targetPlayerId: game.meId,
         targetZone,
-        x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+        x: extra.x ?? 0,
         y: extra.y ?? 0,
         faceDown: extra.faceDown,
         tapped: extra.tapped,
@@ -1044,7 +1078,7 @@ export function createMenus({
       } else if (!card.hidden) {
         items.push({
           label: 'Play to Battlefield',
-          onClick: () => move(card, { x: 0, z: 2 }),
+          onClick: () => (playCard ? playCard(card) : move(card, { x: 0, z: 2 })),
         })
       }
       if (card.side === 0 && card.leader != null && card.zone !== 'stack')
@@ -1257,7 +1291,8 @@ export function createMenus({
         items.push({
           label: `Play all to Battlefield (${nonTable.length})`,
           onClick: () => {
-            nonTable.forEach((c, i) => move(c, { x: -3 + i * 1.4, z: 2 }))
+            if (playCards) playCards(nonTable)
+            else nonTable.forEach((c, i) => move(c, { x: -3 + i * 1.4, z: 2 }))
             table.clearSelection?.()
           },
         })
