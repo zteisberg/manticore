@@ -85,6 +85,17 @@ import {
   applyHandSort,
 } from './hand-sort.js'
 import { installTooltips } from './tooltips.js'
+import {
+  DEFAULT_CHAT_SPLIT,
+  loadDrawerState,
+  saveDrawerState,
+  toggleDrawerOpen,
+  setDrawerMode,
+  toggleDrawerChat,
+  toggleDrawerChatOnly,
+  setDrawerChatSplit,
+  drawerView,
+} from './drawer.js'
 const sfx = createSfx()
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
@@ -161,6 +172,7 @@ for (const [id, shape] of Object.entries({
   lobbyRefresh: RefreshCw,
   handSortBtn: ArrowUpDown,
   openingSortBtn: ArrowUpDown,
+  drawerChatBtn: MessageSquare,
 })) {
   el(id).prepend(createElement(shape))
 }
@@ -252,21 +264,8 @@ let step = 0,
   unreadChat = false,
   hoveredCard = null,
   previewCard = null,
-  drawerOpen = (() => {
-    try {
-      return localStorage.getItem('3dtrice:drawerOpen') === '1'
-    } catch {
-      return false
-    }
-  })(),
-  drawerMode = (() => {
-    try {
-      const m = localStorage.getItem('3dtrice:drawerMode')
-      return m === 'art' || m === 'text' ? m : 'both'
-    } catch {
-      return 'both'
-    }
-  })(),
+  drawerState = loadDrawerState(typeof localStorage !== 'undefined' ? localStorage : null),
+  drawerChatSignature = '',
   playmatGrid = (() => {
     try {
       return localStorage.getItem('manticore:playmatGrid') === '1'
@@ -521,77 +520,197 @@ async function getCardMetaOne(name) {
     return null
   }
 }
-function syncDrawerVisibility() {
-  el('cardDrawer').hidden = !drawerOpen
-  el('cardDrawerBtn').setAttribute('aria-pressed', String(drawerOpen))
-  el('cardDrawerBtn').title = drawerOpen ? 'Hide card preview drawer (I)' : 'Show card preview drawer (I)'
-  el('drawerArtWrap').hidden = drawerMode === 'text'
-  el('drawerTextWrap').hidden = drawerMode === 'art'
+const isChatAvailable = () => live && !!game.interactive
+const isDrawerChatVisible = () =>
+  !inMenu && !el('hud').hidden && drawerState.open && drawerState.chat && isChatAvailable()
+const isChatVisible = () => el('gameChatDialog').open || isDrawerChatVisible()
+function syncUnreadChatUi() {
+  if (isChatVisible()) unreadChat = false
+  const showUnread = unreadChat && isChatAvailable() && !isChatVisible()
+  el('gameChatBtn').classList.toggle('unread', showUnread)
+  el('drawerChatBtn').classList.toggle('unread', showUnread)
+}
+function syncDrawerVisibility({ forceChatScroll = false } = {}) {
+  const interactive = isChatAvailable()
+  const view = drawerView(drawerState, {
+    hasCard: Boolean(previewCard),
+    interactive,
+  })
+  el('cardDrawer').hidden = !view.open
+  el('cardDrawer').classList.toggle('has-chat', view.showChat)
+  el('cardDrawer').setAttribute(
+    'aria-label',
+    view.chatOnly ? 'Table chat' : view.showChat ? 'Card preview and table chat' : 'Hovered card preview',
+  )
+  el('drawerTitle').textContent = view.title
+  el('cardDrawerBtn').setAttribute('aria-pressed', String(view.open))
+  el('cardDrawerBtn').title = view.open
+    ? view.showChat
+      ? 'Hide card & chat drawer (I)'
+      : 'Hide card preview drawer (I)'
+    : view.showChat
+      ? 'Show card & chat drawer (I)'
+      : 'Show card preview drawer (I)'
+  const closeLabel = view.chatOnly
+    ? 'Hide table chat drawer (I)'
+    : view.showChat
+      ? 'Hide card & chat drawer (I)'
+      : 'Hide card preview (I)'
+  el('closeCardDrawer').title = closeLabel
+  el('closeCardDrawer').setAttribute('aria-label', closeLabel)
+  el('drawerCardPane').hidden = !view.showCard
+  el('drawerEmpty').hidden = !view.showEmpty
+  el('drawerContent').hidden = !view.showContent
+  el('drawerArtWrap').hidden = !view.showArt
+  el('drawerTextWrap').hidden = !view.showText
+  el('drawerSplitter').hidden = !view.showSplitter
+  el('drawerChat').hidden = !view.showChat
+  el('drawerChatForm').hidden = !view.canSendChat
+  el('drawerBody').style.setProperty('--drawer-chat-ratio', String(view.chatSplit))
   for (const btn of el('drawerModes').querySelectorAll('button[data-mode]')) {
-    btn.setAttribute('aria-pressed', String(btn.dataset.mode === drawerMode))
+    btn.setAttribute('aria-pressed', String(btn.dataset.mode === view.activeMode))
   }
+  el('drawerChatBtn').setAttribute('aria-pressed', String(view.showChat))
+  el('drawerChatBtn').title = view.showChat ? 'Hide table chat in drawer' : 'Show table chat in drawer'
+  const expandLabel = view.chatOnly ? 'Show card preview above chat' : 'Expand chat to fill drawer'
+  el('drawerChatHeading').textContent = view.chatOnly ? 'Match log' : 'Table chat'
+  el('drawerChatExpand').setAttribute('aria-pressed', String(view.chatOnly))
+  el('drawerChatExpand').title = expandLabel
+  el('drawerChatExpand').setAttribute('aria-label', expandLabel)
+  icon('drawerChatExpand', view.chatOnly ? Minimize : Maximize)
+  syncUnreadChatUi()
+  if (view.open && view.showChat) refreshDrawerChat(forceChatScroll)
 }
 function clearPreview() {
   hoveredCard = null
   previewCard = null
-  el('drawerEmpty').hidden = false
-  el('drawerContent').hidden = true
-}
-async function renderDrawer(card = previewCard) {
   syncDrawerVisibility()
-  if (!drawerOpen) return
-  if (!card || card.hidden || (card.zone === 'hand' && privateHand)) return
-  previewCard = card
-  el('drawerEmpty').hidden = true
-  el('drawerContent').hidden = false
+}
+async function renderDrawer(card = previewCard, opts = {}) {
+  if (card && !card.hidden && !(card.zone === 'hand' && privateHand)) previewCard = card
+  syncDrawerVisibility(opts)
+  if (!drawerState.open) return
+  const active = previewCard
+  if (!active || active.hidden || (active.zone === 'hand' && privateHand)) return
+  if (drawerState.chat && drawerState.chatOnly) return
   if (table) {
-    const img = table.picture(card)
+    const img = table.picture(active)
     el('drawerArt').src = img.src || img.toDataURL()
-    el('drawerArt').alt = card.name || 'Card'
+    el('drawerArt').alt = active.name || 'Card'
   }
-  el('drawerName').textContent = card.name || 'Unknown card'
+  el('drawerName').textContent = active.name || 'Unknown card'
   showCost(el('drawerCost'))
-  el('drawerType').textContent = card.type || card.zone || ''
-  el('drawerPt').textContent = card.pt || ''
-  const counts = Object.values(card.counters || {}).filter(Boolean)
+  el('drawerType').textContent = active.type || active.zone || ''
+  el('drawerPt').textContent = active.pt || ''
+  const counts = Object.values(active.counters || {}).filter(Boolean)
   const badges = [
-    card.tapped ? 'Tapped' : '',
-    card.attacking ? 'Attacking' : '',
-    card.locked ? 'Doesn’t untap' : '',
+    active.tapped ? 'Tapped' : '',
+    active.attacking ? 'Attacking' : '',
+    active.locked ? 'Doesn’t untap' : '',
     counts.length ? 'Counters: ' + counts.join(' / ') : '',
-    card.note && card.art == null ? `Note: ${card.note}` : '',
+    active.note && active.art == null ? `Note: ${active.note}` : '',
   ].filter(Boolean)
   el('drawerStatus').hidden = !badges.length
   el('drawerStatus').textContent = badges.join(' · ')
-  el('drawerText').textContent = card.art != null ? card.note || '' : ''
-  if (card.art != null) return
+  el('drawerText').textContent = active.art != null ? active.note || '' : ''
+  if (active.art != null) return
 
-  const meta = await getCardMetaOne(card.name)
-  if (previewCard !== card) return
+  const meta = await getCardMetaOne(active.name)
+  if (previewCard !== active) return
   if (meta) {
     showCost(el('drawerCost'), meta.manacost || '')
-    el('drawerType').textContent = meta.type || meta.maintype || card.type || ''
-    el('drawerPt').textContent = card.pt || meta.pt || ''
+    el('drawerType').textContent = meta.type || meta.maintype || active.type || ''
+    el('drawerPt').textContent = active.pt || meta.pt || ''
     el('drawerText').textContent = meta.text || ''
   }
 }
+function persistDrawer() {
+  saveDrawerState(drawerState, typeof localStorage !== 'undefined' ? localStorage : null)
+}
 function toggleDrawer(force) {
-  drawerOpen = force == null ? !drawerOpen : Boolean(force)
-  try {
-    localStorage.setItem('3dtrice:drawerOpen', drawerOpen ? '1' : '0')
-  } catch {}
-  renderDrawer(previewCard)
+  const wasOpen = drawerState.open
+  drawerState = toggleDrawerOpen(drawerState, force)
+  persistDrawer()
+  renderDrawer(previewCard, { forceChatScroll: !wasOpen && drawerState.open && drawerState.chat })
 }
 el('cardDrawerBtn').onclick = () => toggleDrawer()
 el('closeCardDrawer').onclick = () => toggleDrawer(false)
 el('drawerModes').onclick = (e) => {
   const btn = e.target.closest('button[data-mode]')
   if (!btn) return
-  drawerMode = btn.dataset.mode
-  try {
-    localStorage.setItem('3dtrice:drawerMode', drawerMode)
-  } catch {}
-  syncDrawerVisibility()
+  const wasChatOnly = drawerState.chatOnly
+  drawerState = setDrawerMode(drawerState, btn.dataset.mode)
+  persistDrawer()
+  if (wasChatOnly) renderDrawer(previewCard)
+  else syncDrawerVisibility()
+}
+el('drawerChatBtn').onclick = () => {
+  const wasShown = drawerState.chat
+  drawerState = toggleDrawerChat(drawerState)
+  persistDrawer()
+  if (!wasShown && drawerState.chat) {
+    syncDrawerVisibility({ forceChatScroll: true })
+  } else {
+    renderDrawer(previewCard)
+  }
+}
+el('drawerChatExpand').onclick = () => {
+  const wasOnly = drawerState.chatOnly
+  drawerState = toggleDrawerChatOnly(drawerState)
+  persistDrawer()
+  if (wasOnly) renderDrawer(previewCard)
+  else syncDrawerVisibility({ forceChatScroll: true })
+}
+{
+  const splitter = el('drawerSplitter')
+  let dragPointer = null
+  const applySplitFromClientY = (clientY) => {
+    const rect = el('drawerBody').getBoundingClientRect()
+    if (!rect.height) return
+    const ratio = (rect.bottom - clientY) / rect.height
+    drawerState = setDrawerChatSplit(drawerState, ratio)
+    el('drawerBody').style.setProperty('--drawer-chat-ratio', String(drawerState.chatSplit))
+  }
+  splitter.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return
+    dragPointer = e.pointerId
+    splitter.classList.add('dragging')
+    splitter.setPointerCapture?.(e.pointerId)
+    applySplitFromClientY(e.clientY)
+    e.preventDefault()
+  })
+  splitter.addEventListener('pointermove', (e) => {
+    if (dragPointer !== e.pointerId) return
+    applySplitFromClientY(e.clientY)
+  })
+  const finishDrag = (e) => {
+    if (dragPointer !== e.pointerId) return
+    dragPointer = null
+    splitter.classList.remove('dragging')
+    splitter.releasePointerCapture?.(e.pointerId)
+    persistDrawer()
+  }
+  splitter.addEventListener('pointerup', finishDrag)
+  splitter.addEventListener('pointercancel', finishDrag)
+  splitter.addEventListener('dblclick', () => {
+    drawerState = setDrawerChatSplit(drawerState, DEFAULT_CHAT_SPLIT)
+    persistDrawer()
+    syncDrawerVisibility()
+  })
+  splitter.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === '0') {
+      e.preventDefault()
+      const next =
+        e.key === 'ArrowUp'
+          ? drawerState.chatSplit + 0.05
+          : e.key === 'ArrowDown'
+            ? drawerState.chatSplit - 0.05
+            : DEFAULT_CHAT_SPLIT
+      drawerState = setDrawerChatSplit(drawerState, next)
+      persistDrawer()
+      syncDrawerVisibility()
+    }
+  })
 }
 const phaseLabels = [
   'Untap',
@@ -673,11 +792,17 @@ async function runGameCmd(promise, okToast = '') {
     return null
   }
 }
-function refreshGameChat() {
-  const logEl = el('gameChatLog')
+function renderChatLog(logEl, entries, { interactive = true, forceScroll = false } = {}) {
   if (!logEl) return
-  const entries = game.log || []
+  const nearBottom = forceScroll || logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 36
   logEl.replaceChildren()
+  if (!interactive) {
+    const empty = document.createElement('div')
+    empty.className = 'empty-state'
+    empty.textContent = 'Table chat and match log appear here during live server matches.'
+    logEl.append(empty)
+    return
+  }
   if (!entries.length) {
     const empty = document.createElement('div')
     empty.className = 'empty-state'
@@ -694,7 +819,24 @@ function refreshGameChat() {
     line.append(who, document.createTextNode(item.text))
     logEl.append(line)
   }
-  logEl.scrollTop = logEl.scrollHeight
+  if (nearBottom) logEl.scrollTop = logEl.scrollHeight
+}
+function refreshDrawerChat(forceScroll = false) {
+  if (!drawerState.open || !drawerState.chat) return
+  const interactive = isChatAvailable()
+  const entries = interactive ? game.log || [] : []
+  const sig = `${interactive ? 1 : 0}:${game.key || ''}:${entries.length}:${entries.at(-1)?.id || 0}`
+  if (!forceScroll && sig === drawerChatSignature) return
+  drawerChatSignature = sig
+  renderChatLog(el('drawerChatLog'), entries, { interactive, forceScroll })
+}
+function refreshGameChat(forceScroll = false) {
+  const interactive = isChatAvailable()
+  const entries = interactive ? game.log || [] : []
+  if (el('gameChatDialog').open || forceScroll) {
+    renderChatLog(el('gameChatLog'), entries, { interactive, forceScroll })
+  }
+  refreshDrawerChat(forceScroll)
 }
 const musicButton = el('menuMusic')
 const musicOption = el('optMenuMusic')
@@ -1097,7 +1239,7 @@ function render(instant = false) {
   el('tokenBtn').hidden = !playable
   el('rollBtn').hidden = !playable
   el('gameChatBtn').hidden = !interactive
-  el('gameChatBtn').classList.toggle('unread', unreadChat)
+  syncDrawerVisibility({ forceChatScroll: reset })
   el('moreActionsBtn').hidden = !playable
   el('leaveGameBtn').hidden = !interactive
   if (joinedMeta) {
@@ -2289,11 +2431,16 @@ window.onkeydown = (e) => {
       browse(0, 'grave')
       return
     }
-    if (key === 'enter' && e.shiftKey) {
-      e.preventDefault()
+  }
+  if (key === 'enter' && e.shiftKey && isChatAvailable()) {
+    e.preventDefault()
+    if (isDrawerChatVisible()) {
+      refreshDrawerChat(true)
+      el('drawerChatInput').focus()
+    } else {
       el('gameChatBtn').click()
-      return
     }
+    return
   }
 
   if (key === 'escape' && table?.selected?.().length) {
@@ -2307,6 +2454,7 @@ window.onkeydown = (e) => {
   }
   if (key === 'h') {
     el('hud').hidden = !el('hud').hidden
+    if (!el('hud').hidden) syncDrawerVisibility()
     return
   }
   const id =
@@ -2399,9 +2547,9 @@ function follow(data, reset = false) {
       lastLogId = fresh.at(-1).id
       for (const item of fresh) {
         if (item.kind === 'event') toast(`${item.who} ${item.text}`)
-        else if (item.kind === 'chat' && !el('gameChatDialog').open) unreadChat = true
+        else if (item.kind === 'chat' && !isChatVisible()) unreadChat = true
       }
-      if (el('gameChatDialog').open) refreshGameChat()
+      if (isChatVisible()) refreshGameChat()
     }
   }
   if (!reset && last.key === game.key) {
@@ -2690,21 +2838,35 @@ el('rollForm').onsubmit = (e) => {
   runGameCmd(window.trice.game.rollDie(game.gameId, sides, count))
 }
 el('tokenBtn').onclick = () => menus?.openTokenDialog()
+async function sendTableChat(inputEl) {
+  if (!game.interactive || game.gameId == null) return
+  const msg = inputEl.value.trim()
+  if (!msg) return
+  inputEl.value = ''
+  await runGameCmd(window.trice.game.say(game.gameId, msg))
+}
 el('gameChatBtn').onclick = () => {
   unreadChat = false
-  el('gameChatBtn').classList.remove('unread')
-  refreshGameChat()
+  syncUnreadChatUi()
+  refreshGameChat(true)
   el('gameChatDialog').showModal()
   el('gameChatInput').focus()
 }
 el('gameChatForm').onsubmit = async (e) => {
   e.preventDefault()
-  if (!game.interactive || game.gameId == null) return
-  const msg = el('gameChatInput').value.trim()
-  if (!msg) return
-  el('gameChatInput').value = ''
-  await runGameCmd(window.trice.game.say(game.gameId, msg))
+  await sendTableChat(el('gameChatInput'))
 }
+el('drawerChatForm').onsubmit = async (e) => {
+  e.preventDefault()
+  await sendTableChat(el('drawerChatInput'))
+  refreshDrawerChat(true)
+}
+el('drawerChatInput').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.preventDefault()
+    el('drawerChatInput').blur()
+  }
+})
 el('moreActionsBtn').onclick = () => {
   if (!canPlay()) return
   const conceded = !!game.players[0]?.conceded
@@ -2875,7 +3037,7 @@ async function start() {
         }
       }
       menus?.refreshDeckArt(card, img)
-      if (previewCard?.name === card.name && previewCard?.print === card.print && drawerOpen) {
+      if (previewCard?.name === card.name && previewCard?.print === card.print && drawerState.open) {
         el('drawerArt').src = img.src || img.toDataURL()
       }
       if (inspecting?.name === card.name && inspecting?.print === card.print)
