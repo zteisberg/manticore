@@ -1903,10 +1903,44 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
   render()
   sfx.play(i < 0 ? 'arrow' : 'arrowClear')
 }
+const pendingArrowDeletes = new Set()
+function canDeleteArrow(a) {
+  if (!a) return false
+  if (canPlay()) {
+    return a.ownerId === game.meId && a.id != null && !pendingArrowDeletes.has(`${game.gameId}:${a.id}`)
+  }
+  return !live && !inMenu
+}
+function deleteArrow(a) {
+  if (!canDeleteArrow(a)) return false
+  if (canPlay()) {
+    const key = `${game.gameId}:${a.id}`
+    pendingArrowDeletes.add(key)
+    sfx.play('arrowClear', { local: true })
+    runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id)).finally(() =>
+      pendingArrowDeletes.delete(key),
+    )
+    return true
+  }
+  if (!edit()) return false
+  let i = game.arrows.indexOf(a)
+  if (i < 0) i = game.arrows.findIndex((x) => x.from === a.from && x.to === a.to && x.color === a.color)
+  if (i < 0) return false
+  game.arrows.splice(i, 1)
+  render()
+  sfx.play('arrowClear')
+  return true
+}
 function clearArrows() {
   if (canPlay()) {
-    const mine = (game.arrows || []).filter((x) => x.ownerId === game.meId && x.id != null)
-    for (const a of mine) runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id))
+    const mine = (game.arrows || []).filter((x) => canDeleteArrow(x))
+    for (const a of mine) {
+      const key = `${game.gameId}:${a.id}`
+      pendingArrowDeletes.add(key)
+      runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id)).finally(() =>
+        pendingArrowDeletes.delete(key),
+      )
+    }
     if (mine.length) {
       sfx.play('arrowClear', { local: true, echoCount: mine.length })
       toast('Cleared arrows')
@@ -3213,6 +3247,8 @@ async function start() {
     move: (card, p, under) => move(card, p, under, { isDrop: true }),
     moveMany: (cards, p, under) => moveMany(cards, p, under, { isDrop: true }),
     arrow,
+    canDeleteArrow,
+    deleteArrow,
     inspect,
     browse,
     context: (card, x, y) => menus?.handleTableContext(card, x, y),
@@ -3250,6 +3286,33 @@ async function start() {
     },
   })
   setupPlaymats(el('playmats'), table.initialPlaymat, table.setPlaymat)
+  const playersBox = el('players')
+  let playersArrowDown = null
+  playersBox.addEventListener('pointerdown', (e) => {
+    if (e.button !== 2 || e.pointerType === 'touch') return
+    if (e.target instanceof Element && e.target.closest('.mana-pill')) return
+    const targetArrow = table?.hitPlayerArrowAt?.(e.clientX, e.clientY)
+    if (!targetArrow) return
+    playersArrowDown = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, arrow: targetArrow }
+  })
+  window.addEventListener('pointerup', (e) => {
+    if (!playersArrowDown || e.pointerId !== playersArrowDown.pointerId) return
+    const down = playersArrowDown
+    playersArrowDown = null
+    if (e.button === 2 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 10) {
+      if (deleteArrow(down.arrow)) table?.clearArrowHover?.()
+    }
+  })
+  window.addEventListener('pointercancel', () => {
+    playersArrowDown = null
+  })
+  window.addEventListener('blur', () => {
+    playersArrowDown = null
+  })
+  playersBox.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'touch' && game.arrows?.length) table?.hoverArrowAt?.(e.clientX, e.clientY)
+  })
+  playersBox.addEventListener('pointerleave', () => table?.clearArrowHover?.())
   menus = createMenus({
     el,
     toast,

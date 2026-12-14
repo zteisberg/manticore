@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Right-click arrows to delete them like Cockatrice
+
+- Added direct right-click arrow deletion across both 3D card-to-card arcs (`src/setting.js`, `src/table.js`) and 2D player-targeted overlay arrows (`src/arrows.js`, `src/table.js`, `src/ui.js`) via screen-space curve/arrowhead hit-testing (`hitTestPolyline`, `hitTestPlayerArrow`), hover glow highlighting + pointer cursor feedback, foreground hand occlusion checks, and `#players` overlay pointer tracking so right-clicking a player arrow near or over a portrait deletes it without interfering with right-drag arrow creation, camera panning, card context menus, or mana-pill right-clicks.
+- Guarded live arrow deletion in `src/ui.js` (`canDeleteArrow`, `deleteArrow`, `pendingArrowDeletes`) so players only hit-test and delete their own arrows (`ownerId === meId`, sending `Command_DeleteArrow` once per in-flight ID) while Practice/Demo delete local arrows directly and Companion/Spectator stay read-only; updated the Shortcuts dialog in `src/index.html`.
+- Verified `46d2d7c` merged with `a081f07` on `0.5.1`: 134/134 tests (including `hitTestPolyline` / `hitTestPlayerArrow` coverage in `test/board.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and an interactive Electron check covering 2D shaft/tip right-click deletion, 3D arc right-click deletion, right-drag arrow creation, and card context menu preservation. No new Windows package.
+
 ### 2026-12-13 — Automatically place lands played from hand into the Lands row
 
 - Added `src/land-zone.js` (`isLandCard`, `shouldAutoPlaceLand`, `liveTableCoordsForPlay`, `practiceLandSpot`, `practiceTablePointForPlay`) to detect front-face lands (including basic/non-basic lands, `Artifact Land`, `Enchantment Land`, `Land Creature`, `Land // Land` pathways, Demo lands, and uncached basic-land names without misclassifying `Spell // Land` MDFCs or face-down plays) and compute Lands-row (`y = 2`) placement across live, Practice, and Demo modes.

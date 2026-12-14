@@ -13,7 +13,13 @@ import {
   boardFootprint,
   summaryFocus,
 } from '../src/layout.js'
-import { playerArrowCurve, quadPoint, parseHexColor } from '../src/arrows.js'
+import {
+  playerArrowCurve,
+  quadPoint,
+  parseHexColor,
+  hitTestPolyline,
+  hitTestPlayerArrow,
+} from '../src/arrows.js'
 
 test('cropped views identify the targeted battlefield across 2–8 seats', () => {
   for (let total = 2; total <= 8; total++) {
@@ -188,6 +194,45 @@ test('playerArrowCurve lands cleanly on the portrait outer rim pointing straight
   assert.deepEqual(parseHexColor('#6affdf'), { r: 106, g: 255, b: 223 })
   assert.deepEqual(parseHexColor('#f0a'), { r: 255, g: 0, b: 170 })
   assert.equal(playerArrowCurve({ x: 120, y: 200 }, leftPortrait), null)
+})
+test('hitTestPolyline and hitTestPlayerArrow match arrow shafts and heads with accurate distance and depth', () => {
+  const seg = [
+    { x: 100, y: 200, z: 0.2 },
+    { x: 300, y: 200, z: 0.8 },
+  ]
+  const onLine = hitTestPolyline({ x: 200, y: 205 }, seg, 13)
+  assert.ok(onLine)
+  assert.ok(Math.abs(onLine.dist - 5) < 1e-6)
+  assert.ok(Math.abs(onLine.z - 0.5) < 1e-6, 'interpolates camera depth along segment')
+  assert.equal(hitTestPolyline({ x: 200, y: 225 }, seg, 13), null)
+  assert.equal(hitTestPolyline({ x: 100, y: 200 }, [{ x: 100, y: 200 }], 13), null)
+
+  const portrait = { cx: 120, cy: 200, r: 54, rightEdge: false }
+  const curve = playerArrowCurve({ x: 540, y: 420 }, portrait, { px: 1 })
+  assert.ok(curve)
+  for (const t of [0.2, 0.5, 0.85]) {
+    const pt = quadPoint(curve, t)
+    const d = hitTestPlayerArrow(pt, curve, { px: 1 })
+    assert.ok(d !== null && d < 1, `point on shaft at t=${t} hits (${d})`)
+  }
+  const mid = quadPoint(curve, 0.5)
+  const nearMid = hitTestPlayerArrow({ x: mid.x, y: mid.y + 9 }, curve, { px: 1 })
+  assert.ok(nearMid !== null && nearMid <= 10, 'near-shaft click within halo hits')
+  assert.equal(hitTestPlayerArrow({ x: mid.x, y: mid.y + 40 }, curve, { px: 1 }), null)
+
+  // Arrowhead tip and wing hit cleanly while portrait center behind tip misses.
+  const tipHit = hitTestPlayerArrow({ x: curve.tipX, y: curve.tipY }, curve, { px: 1 })
+  assert.ok(tipHit !== null && tipHit < 2, `arrowhead tip hits (${tipHit})`)
+  const backX = curve.tipX - Math.cos(curve.angle) * 18
+  const backY = curve.tipY - Math.sin(curve.angle) * 18
+  const wingX = backX - Math.sin(curve.angle) * 8
+  const wingY = backY + Math.cos(curve.angle) * 8
+  assert.ok(hitTestPlayerArrow({ x: wingX, y: wingY }, curve, { px: 1 }) !== null, 'arrowhead wing hits')
+  assert.equal(
+    hitTestPlayerArrow({ x: portrait.cx, y: portrait.cy }, curve, { px: 1 }),
+    null,
+    'portrait center past arrowhead misses',
+  )
 })
 test('boardCenterZ sits symmetrically between top and bottom players across 2–8 seats', () => {
   for (let total = 2; total <= 8; total++) {

@@ -15,7 +15,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { cardBack, face, image, label, texture, halo, surface, mesh, radiance } from './paint.js'
 import { sceneSetting, targeting, discard } from './setting.js'
 import { playmats, loadPlaymat } from './playmats.js'
-import { playerArrowCurve, drawPlayerArrow } from './arrows.js'
+import { playerArrowCurve, drawPlayerArrow, hitTestPolyline, hitTestPlayerArrow } from './arrows.js'
 import { bindTableInput } from './table-input.js'
 
 const W = 1.62,
@@ -117,8 +117,10 @@ export async function tabletop(canvas, events) {
   const arrowOverlay = document.getElementById('arrowOverlay')
   const arrowCtx = arrowOverlay?.getContext('2d') || null
   const arrowProj = new T.Vector3()
+  const arrowHitProj = new T.Vector3()
   let playerArrows = []
   let previewPlayerArrow = null
+  let hoveredArrow = null
   let arrowHoverSide = null
   let arrowHoverColor = ''
   let overlayHasContent = false
@@ -276,24 +278,12 @@ export async function tabletop(canvas, events) {
     arrowCtx.setTransform(scale, 0, 0, scale, 0, 0)
     return { width, height }
   }
-  function drawPlayerArrows() {
-    if (!arrowOverlay || !arrowCtx) return
-    const hasArrows = playerArrows.length > 0 || Boolean(previewPlayerArrow)
-    if (!hasArrows) {
-      if (overlayHasContent) {
-        arrowCtx.setTransform(1, 0, 0, 1, 0, 0)
-        arrowCtx.clearRect(0, 0, arrowOverlay.width, arrowOverlay.height)
-        overlayHasContent = false
-      }
-      return
-    }
-    const size = syncOverlaySize()
-    if (!size) return
-    arrowCtx.clearRect(0, 0, size.width, size.height)
+  function resolvePlayerArrowGeometry() {
+    if (!arrowOverlay) return null
     const overlayRect = arrowOverlay.getBoundingClientRect()
     const canvasRect = canvas.getBoundingClientRect()
-    if (!canvasRect.width || !canvasRect.height) return
-    const px = clamp(size.height / 860, 0.68, 1.32)
+    if (!overlayRect.width || !overlayRect.height || !canvasRect.width || !canvasRect.height) return null
+    const px = clamp(overlayRect.height / 860, 0.68, 1.32)
     const portraitCache = new Map()
     const getPortrait = (side) => {
       if (portraitCache.has(side)) return portraitCache.get(side)
@@ -329,24 +319,113 @@ export async function tabletop(canvas, events) {
         y: canvasRect.top - overlayRect.top + (-arrowProj.y * 0.5 + 0.5) * canvasRect.height,
       }
     }
+    return { overlayRect, px, getPortrait, projectNode }
+  }
+  const canDeleteArrow = (a) =>
+    Boolean(a && events.editable() && (events.canDeleteArrow ? events.canDeleteArrow(a) : true))
+  function hitTestPlayerArrows(clientX, clientY) {
+    if (!playerArrows.length || !events.editable()) return null
+    const geom = resolvePlayerArrowGeometry()
+    if (!geom) return null
+    const pt = { x: clientX - geom.overlayRect.left, y: clientY - geom.overlayRect.top }
+    let best = null
+    for (const a of playerArrows) {
+      if (!canDeleteArrow(a.arrow)) continue
+      const start = geom.projectNode(cards.get(a.from))
+      const portrait = geom.getPortrait(a.side)
+      if (!start || !portrait) continue
+      const curve = playerArrowCurve(start, portrait, { px: geom.px })
+      if (!curve) continue
+      const dist = hitTestPlayerArrow(pt, curve, { px: geom.px })
+      if (dist != null && (!best || dist < best.dist)) best = { arrow: a.arrow, kind: 'player', dist }
+    }
+    return best
+  }
+  function hitTest3dArrows(clientX, clientY, cardHit = null) {
+    if (!arcs.size || !events.editable()) return null
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    const pt = { x: clientX - rect.left, y: clientY - rect.top }
+    const px = clamp(rect.height / 860, 0.72, 1.32)
+    const threshold = 13 * px
+    let cardNdcZ = Infinity
+    if (cardHit?.node?.docked && cardHit.point) {
+      arrowHitProj.copy(cardHit.point).project(camera)
+      cardNdcZ = arrowHitProj.z
+    }
+    let best = null
+    for (const arc of arcs.values()) {
+      const arrow = (arc.userData.arrows || []).find(canDeleteArrow)
+      if (!arrow || !arc.userData.curve) continue
+      const pts = []
+      const steps = 20
+      for (let i = 0; i <= steps; i++) {
+        arrowHitProj.copy(arc.userData.curve.getPoint(i / steps)).project(camera)
+        if (arrowHitProj.z < -1 || arrowHitProj.z > 1) continue
+        pts.push({
+          x: (arrowHitProj.x * 0.5 + 0.5) * rect.width,
+          y: (-arrowHitProj.y * 0.5 + 0.5) * rect.height,
+          z: arrowHitProj.z,
+        })
+      }
+      if (arc.userData.tip) {
+        arrowHitProj.copy(arc.userData.tip).project(camera)
+        if (arrowHitProj.z >= -1 && arrowHitProj.z <= 1) {
+          pts.push({
+            x: (arrowHitProj.x * 0.5 + 0.5) * rect.width,
+            y: (-arrowHitProj.y * 0.5 + 0.5) * rect.height,
+            z: arrowHitProj.z,
+          })
+        }
+      }
+      const hit = hitTestPolyline(pt, pts, threshold)
+      if (!hit) continue
+      if (cardHit?.node?.docked && hit.z > cardNdcZ) continue
+      if (!best || hit.dist < best.dist - 1 || (Math.abs(hit.dist - best.dist) <= 1 && hit.z < best.z)) {
+        best = { arrow, arc, kind: '3d', dist: hit.dist, z: hit.z }
+      }
+    }
+    return best
+  }
+  function hitArrow(e, cardHit = null) {
+    return hitTestPlayerArrows(e.clientX, e.clientY) || hitTest3dArrows(e.clientX, e.clientY, cardHit)
+  }
+  function drawPlayerArrows() {
+    if (!arrowOverlay || !arrowCtx) return
+    const hasArrows = playerArrows.length > 0 || Boolean(previewPlayerArrow)
+    if (!hasArrows) {
+      if (overlayHasContent) {
+        arrowCtx.setTransform(1, 0, 0, 1, 0, 0)
+        arrowCtx.clearRect(0, 0, arrowOverlay.width, arrowOverlay.height)
+        overlayHasContent = false
+      }
+      return
+    }
+    const size = syncOverlaySize()
+    if (!size) return
+    arrowCtx.clearRect(0, 0, size.width, size.height)
+    const geom = resolvePlayerArrowGeometry()
+    if (!geom) return
     let drew = false
     for (const a of playerArrows) {
-      const start = projectNode(cards.get(a.from))
-      const portrait = getPortrait(a.side)
+      const start = geom.projectNode(cards.get(a.from))
+      const portrait = geom.getPortrait(a.side)
       if (!start || !portrait) continue
-      const curve = playerArrowCurve(start, portrait, { px })
+      const curve = playerArrowCurve(start, portrait, { px: geom.px })
       if (!curve) continue
-      drawPlayerArrow(arrowCtx, curve, a.color, now, px)
+      drawPlayerArrow(arrowCtx, curve, a.color, now, geom.px, {
+        highlighted: hoveredArrow != null && a.arrow === hoveredArrow,
+      })
       drew = true
     }
     if (previewPlayerArrow) {
       setArrowHoverPlayer(previewPlayerArrow.side, previewPlayerArrow.color)
-      const start = projectNode(previewPlayerArrow.node)
-      const portrait = getPortrait(previewPlayerArrow.side)
+      const start = geom.projectNode(previewPlayerArrow.node)
+      const portrait = geom.getPortrait(previewPlayerArrow.side)
       if (start && portrait) {
-        const curve = playerArrowCurve(start, portrait, { px })
+        const curve = playerArrowCurve(start, portrait, { px: geom.px })
         if (curve) {
-          drawPlayerArrow(arrowCtx, curve, previewPlayerArrow.color, now, px)
+          drawPlayerArrow(arrowCtx, curve, previewPlayerArrow.color, now, geom.px)
           drew = true
         }
       }
@@ -913,10 +992,12 @@ export async function tabletop(canvas, events) {
     }
     const paths = new Set()
     const nextPlayerArrows = []
+    for (const obj of arcs.values()) obj.userData.arrows = []
     for (const a of game.arrows) {
       const playerTarget = typeof a.to === 'string' && a.to.startsWith('player') ? Number(a.to.slice(6)) : NaN
       if (Number.isInteger(playerTarget) && playerTarget >= 0 && playerTarget < seats.length) {
-        if (targets.has(a.from)) nextPlayerArrows.push({ from: a.from, side: playerTarget, color: a.color })
+        if (targets.has(a.from))
+          nextPlayerArrows.push({ arrow: a, from: a.from, side: playerTarget, color: a.color })
         continue
       }
       const start = targets.get(a.from),
@@ -924,7 +1005,13 @@ export async function tabletop(canvas, events) {
       if (!start || !end || start.distanceTo(end) < 0.38) continue
       const key = JSON.stringify([start, end, a.color])
       paths.add(key)
-      if (!arcs.has(key)) arcs.set(key, targeting(scene, start, end, a.color))
+      let arc = arcs.get(key)
+      if (!arc) {
+        arc = targeting(scene, start, end, a.color)
+        arcs.set(key, arc)
+      }
+      if (!arc.userData.arrows) arc.userData.arrows = []
+      arc.userData.arrows.push(a)
     }
     playerArrows = nextPlayerArrows
     for (const [key, obj] of arcs)
@@ -932,6 +1019,7 @@ export async function tabletop(canvas, events) {
         discard(obj)
         arcs.delete(key)
       }
+    if (hoveredArrow && !game.arrows.includes(hoveredArrow)) hoveredArrow = null
     if (maps.size > 100) {
       const used = new Set([...cards.values()].map((n) => n.front.material.map))
       for (const [key, m] of maps)
@@ -954,11 +1042,15 @@ export async function tabletop(canvas, events) {
     mouse.set(((e.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((e.clientY - rect.top) / rect.height) * 2)
     ray.setFromCamera(mouse, view)
   }
-  function pointer(e, exclude = null) {
+  function pointerHit(e, exclude = null) {
     pointRay(e, camera)
     const list = []
     for (const n of cards.values()) if (n !== exclude && n.group.visible) list.push(n.front)
-    return ray.intersectObjects(list, false)[0]?.object.userData.node
+    const hit = ray.intersectObjects(list, false)[0]
+    return hit ? { node: hit.object.userData.node, point: hit.point, distance: hit.distance } : null
+  }
+  function pointer(e, exclude = null) {
+    return pointerHit(e, exclude)?.node
   }
   const interactive = (card) =>
     !card.hidden || (events.editable() && card.side === 0 && card.zone === 'table')
@@ -967,10 +1059,13 @@ export async function tabletop(canvas, events) {
     lastClickUid = null
   }
   function start(e) {
-    const node = pointer(e)
+    const cardHit = pointerHit(e)
+    const node = cardHit?.node || null
+    const arrowHit = e.button === 2 && events.editable() ? hitArrow(e, cardHit) : null
     if (e.pointerType === 'touch') clearTimeout(clickTimer)
     drag = {
       node,
+      arrow: arrowHit?.arrow || null,
       x: e.clientX,
       y: e.clientY,
       button: e.button,
@@ -985,16 +1080,19 @@ export async function tabletop(canvas, events) {
     return !!node
   }
   function move(e, moved) {
-    const hit = pointer(e)
+    const cardHit = pointerHit(e)
+    const hit = cardHit?.node || null
     if (!drag) {
       setHover(hit)
-      canvas.style.cursor = hover ? 'pointer' : 'grab'
+      hoveredArrow = events.editable() ? hitArrow(e, cardHit)?.arrow || null : null
+      canvas.style.cursor = hover || hoveredArrow ? 'pointer' : 'grab'
       return
     }
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y
     if (moved) drag.moved = true
     if (!drag.moved) return
+    hoveredArrow = null
     const isArrowDrag =
       drag.node &&
       events.editable() &&
@@ -1060,12 +1158,20 @@ export async function tabletop(canvas, events) {
   }
   function finish(e) {
     if (!drag) return
-    const { node, moved, point, button, shift, marquee } = drag
+    const { node, arrow: downArrow, moved, point, button, shift, marquee } = drag
     drag = null
     clearPreviewArc()
     hideSelectionBox()
-    const end = pointer(e)
+    const endHit = pointerHit(e)
+    const end = endHit?.node || null
     if (marquee) {
+      setHover(end)
+      hoveredArrow = events.editable() ? hitArrow(e, endHit)?.arrow || null : null
+      canvas.style.cursor = hover || hoveredArrow ? 'pointer' : 'grab'
+      return
+    }
+    if (!moved && button === 2 && downArrow && events.deleteArrow?.(downArrow)) {
+      hoveredArrow = null
       setHover(end)
       canvas.style.cursor = hover ? 'pointer' : 'grab'
       return
@@ -1073,7 +1179,8 @@ export async function tabletop(canvas, events) {
     if (!node) {
       if (!moved && button === 0) clearSelection()
       setHover(end)
-      canvas.style.cursor = hover ? 'pointer' : 'grab'
+      hoveredArrow = events.editable() ? hitArrow(e, endHit)?.arrow || null : null
+      canvas.style.cursor = hover || hoveredArrow ? 'pointer' : 'grab'
       return
     }
     if (node) {
@@ -1144,9 +1251,13 @@ export async function tabletop(canvas, events) {
       }
     }
     setHover(end)
-    canvas.style.cursor = hover ? 'pointer' : 'grab'
+    hoveredArrow = events.editable() ? hitArrow(e, endHit)?.arrow || null : null
+    canvas.style.cursor = hover || hoveredArrow ? 'pointer' : 'grab'
   }
-  canvas.onpointerleave = () => setHover(null)
+  canvas.onpointerleave = () => {
+    setHover(null)
+    hoveredArrow = null
+  }
   function cancel() {
     cancelClick()
     if (drag?.marquee) {
@@ -1155,6 +1266,7 @@ export async function tabletop(canvas, events) {
       events.select?.(selectedCards())
     }
     drag = null
+    hoveredArrow = null
     clearPreviewArc()
     hideSelectionBox()
     setHover(null)
@@ -1295,7 +1407,10 @@ export async function tabletop(canvas, events) {
       n.shadow.scale.copy(g.scale)
       n.shadow.material.opacity = 0.95 / (1 + g.position.y)
     }
-    for (const a of arcs.values()) a.userData.animate(now)
+    for (const a of arcs.values()) {
+      a.userData.setHighlight?.(hoveredArrow != null && Boolean(a.userData.arrows?.includes(hoveredArrow)))
+      a.userData.animate(now)
+    }
     if (previewArc) previewArc.userData.animate(now)
     room.update(dt)
     renderer.render(scene, camera)
@@ -1341,5 +1456,13 @@ export async function tabletop(canvas, events) {
     cycle: () => reset(mode + 1),
     reset,
     inspect: (card) => events.inspect(card, getMap(card).image),
+    hitPlayerArrowAt: (clientX, clientY) => hitTestPlayerArrows(clientX, clientY)?.arrow || null,
+    hoverArrowAt: (clientX, clientY) => {
+      hoveredArrow = events.editable() ? hitTestPlayerArrows(clientX, clientY)?.arrow || null : null
+      return Boolean(hoveredArrow)
+    },
+    clearArrowHover: () => {
+      hoveredArrow = null
+    },
   }
 }
