@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-14 — Reallow passing turn on other players’ turns
+
+- Separated turn-passing permission (`canPassTurn`, `passTurnTitle` in `src/turn-notice.js`) from active-turn phase control (`canControlTurn`) so **Pass turn** (`#nextTurnBtn` and `Ctrl+Enter`) remains enabled during other players’ turns to rectify turn-order mistakes while staying disabled after conceding (`src/ui.js`).
+- Kept individual phase buttons (`F5`–`F10`) and **Next phase** (`Tab` / `Ctrl+Space`) guarded off-turn with clear tooltips and toasts, and labeled off-turn **Pass turn** tooltips as `Pass <Player>’s turn (Ctrl+Enter)`.
+- Verified `5ca4bbb` integrated with `39541c9` on `0.5.1` with 165/165 tests (`test/turn-notice.test.js`), desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-14 — Fix collapsed lobby players list
 
 - Disabled flex shrinking (`flex: 0 0 auto`) on `.user-row` (plus `.room-btn` and `.game-row`) in `src/style.css` so `overflow: hidden` rows in the flex-column `#roomUsers` list no longer collapse to padding-only slivers when rooms have many players, and laid out Rooms and Players side-by-side in the `<= 820px` sidebar.

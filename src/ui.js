@@ -87,8 +87,10 @@ import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
 import {
   canControlTurn,
+  canPassTurn,
   createTurnNotice,
   notYourTurnToast,
+  passTurnTitle,
   tableTransition,
   turnWaitReason,
 } from './turn-notice.js'
@@ -1071,6 +1073,7 @@ function render(instant = false) {
   }
   const playable = canPlay()
   const myTurn = canControlTurn(game, playable)
+  const passable = canPassTurn(game, playable)
   const waitReason = playable && !myTurn ? turnWaitReason(game) : ''
   el('touchSelect').hidden = live && !playable
   const showPhases = (!live || game.started) && game.phase >= 0
@@ -1081,15 +1084,14 @@ function render(instant = false) {
   const nextTurnBtn = el('nextTurnBtn')
   if (playable && !myTurn) {
     nextPhaseBtn.setAttribute('aria-disabled', 'true')
-    nextTurnBtn.setAttribute('aria-disabled', 'true')
     nextPhaseBtn.title = `Next phase · ${waitReason}`
-    nextTurnBtn.title = `Pass turn · ${waitReason}`
   } else {
     nextPhaseBtn.removeAttribute('aria-disabled')
-    nextTurnBtn.removeAttribute('aria-disabled')
     nextPhaseBtn.title = 'Next phase (Tab / Ctrl+Space)'
-    nextTurnBtn.title = 'Pass turn (Ctrl+Enter)'
   }
+  if (playable && !passable) nextTurnBtn.setAttribute('aria-disabled', 'true')
+  else nextTurnBtn.removeAttribute('aria-disabled')
+  nextTurnBtn.title = passTurnTitle(game, playable)
   for (const [i, b] of phaseButtons.entries()) {
     b.disabled = !playable
     if (playable && !myTurn) b.setAttribute('aria-disabled', 'true')
@@ -2757,7 +2759,7 @@ el('nextPhaseBtn').onclick = () => {
 }
 el('nextTurnBtn').onclick = () => {
   if (!canPlay()) return
-  if (!isMyTurn()) return toast(notYourTurnToast(game))
+  if (!canPassTurn(game, true)) return toast(notYourTurnToast(game))
   runGameCmd(window.trice.game.nextTurn(game.gameId))
 }
 el('untapBtn').onclick = () => {
