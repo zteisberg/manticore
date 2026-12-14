@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-13 — Keep the inspector closed on single card clicks
+
+- Removed automatic inspection on tabletop clicks and taps. Middle-click opens the inspector directly. Right-click or hold for **Inspect card**. The zone browser and separate Hand screen still open card details on click.
+- Verified `7aef6fa` integrated with `65e4855` on `0.5.1` with 163/163 tests, desktop and web builds, and Electron `Table ready` (exit 0). Four-seat Electron Demo checked single clicks on local, opponent and hand cards, double-click tapping and both mouse inspection paths. No physical touch device or public match test.
+
 ### 2026-12-13 — Keep attachments under their host
 
 - Auras and equipment fan out beneath the host in a consistent order across viewers. Hover and selection highlight them in place. Attached cards no longer change grid width or drop coordinates.
@@ -479,6 +484,8 @@
 ---
 
 ## 1. Current State Summary
+
+[Tabletop card controls](src/table.js) leave single clicks and taps free of popups. Double-click or double-tap to play or tap a card. Use middle-click or choose **Inspect card** from the context menu for details.
 
 [Battlefield layout](src/layout.js) groups attached cards across seats before placing the host. Nested attachments stay below their parent, with exposed edges for inspection and selection.
 

@@ -250,9 +250,7 @@ export async function tabletop(canvas, events) {
     playmatEnabled = Boolean(events.playmatGrid),
     playmatMesh = null,
     playmatKey = '',
-    clickTimer,
-    lastClickUid = null,
-    lastClickTime = 0,
+    lastClick = null,
     hasScene = false,
     game,
     frameTime = performance.now(),
@@ -1190,15 +1188,10 @@ export async function tabletop(canvas, events) {
     const under = pointerHit(e, node)?.node.card
     return { target: dropTargetAt(game, point, under, events.boardLayout()), point }
   }
-  function cancelClick() {
-    clearTimeout(clickTimer)
-    lastClickUid = null
-  }
   function start(e) {
     const cardHit = pointerHit(e)
     const node = cardHit?.node || null
     const arrowHit = e.button === 2 && events.editable() ? hitArrow(e, cardHit) : null
-    if (e.pointerType === 'touch') clearTimeout(clickTimer)
     drag = {
       node,
       arrow: arrowHit?.arrow || null,
@@ -1300,6 +1293,8 @@ export async function tabletop(canvas, events) {
   }
   function finish(e) {
     if (!drag) return
+    const previousClick = lastClick
+    lastClick = null
     const { node, arrow: downArrow, prop, moved, point, button, shift, marquee } = drag
     drag = null
     clearPreviewArc()
@@ -1354,32 +1349,16 @@ export async function tabletop(canvas, events) {
             canvas.style.cursor = hover ? 'pointer' : 'grab'
             return
           }
-          const canDbl =
-            events.dblclick &&
-            events.editable() &&
-            node.card.side === 0 &&
-            (node.card.zone === 'table' || node.card.zone === 'hand' || node.card.zone === 'stack')
-          if (canDbl) {
-            const t = performance.now()
-            if (lastClickUid === node.card.uid && t - lastClickTime < 260) {
-              clearTimeout(clickTimer)
-              lastClickUid = null
-              lastClickTime = 0
+          if (button === 1) {
+            events.inspect(node.card, node.front.material.map.image)
+          } else if (button === 0 && events.dblclick && selectable(node.card)) {
+            const time = performance.now()
+            if (previousClick?.uid === node.card.uid && time - previousClick.time < 260) {
               if (isMulti && events.dblclickMany) events.dblclickMany(selectedCards())
               else events.dblclick(node.card)
             } else {
-              clearTimeout(clickTimer)
-              lastClickUid = node.card.uid
-              lastClickTime = t
-              const snapCard = node.card
-              const snapImg = node.front.material.map.image
-              clickTimer = setTimeout(() => {
-                lastClickUid = null
-                events.inspect(snapCard, snapImg)
-              }, 240)
+              lastClick = { uid: node.card.uid, time }
             }
-          } else {
-            events.inspect(node.card, node.front.material.map.image)
           }
         }
       }
@@ -1391,7 +1370,7 @@ export async function tabletop(canvas, events) {
     hoveredArrow = null
   }
   function cancel() {
-    cancelClick()
+    lastClick = null
     if (drag?.marquee) {
       selectedUids.clear()
       for (const uid of drag.baseSelection) selectedUids.add(uid)
