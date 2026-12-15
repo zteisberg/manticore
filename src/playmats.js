@@ -12,6 +12,7 @@ export const playmats = [
   { id: 'wine', name: 'Wine', color: '#592a3b' },
 ]
 const key = 'manticore:playmat'
+const gridKey = 'manticore:playmatGrid'
 
 export function loadPlaymat(storage) {
   try {
@@ -19,6 +20,23 @@ export function loadPlaymat(storage) {
     return playmats.find((mat) => mat.id === id) ?? playmats[0]
   } catch {
     return playmats[0]
+  }
+}
+
+export function loadPlaymatGrid(storage) {
+  try {
+    return (storage ?? localStorage).getItem(gridKey) !== '0'
+  } catch {
+    return true
+  }
+}
+
+export function savePlaymatGrid(enabled, storage) {
+  try {
+    ;(storage ?? localStorage).setItem(gridKey, enabled ? '1' : '0')
+    return true
+  } catch {
+    return false
   }
 }
 

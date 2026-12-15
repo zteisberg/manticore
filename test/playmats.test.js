@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import * as T from 'three'
-import { playmats, loadPlaymat } from '../src/playmats.js'
+import { playmats, loadPlaymat, loadPlaymatGrid, savePlaymatGrid } from '../src/playmats.js'
 import { sceneSetting } from '../src/setting.js'
 import { playmatGeometry } from '../src/playmat-geometry.js'
 
@@ -24,6 +24,32 @@ test('playmat settings whitelist bundled art and fall back to Astrolabe without 
     }).id,
     'classic',
   )
+})
+
+test('playmat grid defaults to on, honors saved opt-out, and handles blocked storage', () => {
+  const store = new Map()
+  const storage = {
+    getItem: (k) => (store.has(k) ? store.get(k) : null),
+    setItem: (k, v) => store.set(k, String(v)),
+  }
+  assert.equal(loadPlaymatGrid(storage), true)
+  assert.equal(savePlaymatGrid(false, storage), true)
+  assert.equal(store.get('manticore:playmatGrid'), '0')
+  assert.equal(loadPlaymatGrid(storage), false)
+  assert.equal(savePlaymatGrid(true, storage), true)
+  assert.equal(store.get('manticore:playmatGrid'), '1')
+  assert.equal(loadPlaymatGrid(storage), true)
+
+  const blocked = {
+    getItem() {
+      throw new Error('Storage blocked')
+    },
+    setItem() {
+      throw new Error('Storage blocked')
+    },
+  }
+  assert.equal(loadPlaymatGrid(blocked), true)
+  assert.equal(savePlaymatGrid(false, blocked), false)
 })
 
 // Exercise the real Three scene graph without a GPU. Only the browser's
