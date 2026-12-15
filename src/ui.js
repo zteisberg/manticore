@@ -1384,6 +1384,10 @@ function moveCards(cards, target, point = null) {
     (c) => c.side === cards[0].side && (targetZone === 'table' || c.zone !== targetZone),
   )
   if (!list.length) return
+  if (list.length === 1 && list[0].zone === 'deck' && targetZone === 'hand' && !crossPlayer) {
+    draw(side)
+    return
+  }
   const transferNote = (count) =>
     `Moved ${count === 1 ? 'card' : count + ' cards'} to ${player.name}’s battlefield`
   if (canPlay()) {
@@ -1391,13 +1395,15 @@ function moveCards(cards, target, point = null) {
     const send = async (ready) => {
       if (!canPlay() || game.gameId !== gameId || game.players[side]?.id !== player.id) return
       const current = ready.filter((c) =>
-        game.cards.some(
-          (item) =>
-            item.uid === c.uid &&
-            item.zone === c.zone &&
-            item.ownerId === game.meId &&
-            item.cardId === c.cardId,
-        ),
+        c.zone === 'deck'
+          ? c.side === 0 && (game.players[0]?.deck || 0) > 0
+          : game.cards.some(
+              (item) =>
+                item.uid === c.uid &&
+                item.zone === c.zone &&
+                item.ownerId === game.meId &&
+                item.cardId === c.cardId,
+            ),
       )
       const moves = liveCardMoves(game, current, target, point, board, lookupCachedMeta)
       if (!moves.length) return
@@ -1424,7 +1430,26 @@ function moveCards(cards, target, point = null) {
   }
   if (!edit()) return
   if (targetZone !== 'table') {
+    let moved = 0
     for (const c of list) {
+      if (c.zone === 'deck') {
+        const drawn = takeTopDeckCard(c.side)
+        if (!drawn) continue
+        Object.assign(drawn, {
+          side,
+          zone: targetZone,
+          tapped: false,
+          hidden: targetZone === 'hand' && side !== 0,
+        })
+        if (targetZone === 'grave' || targetZone === 'rfg') {
+          game.cards.unshift(drawn)
+          player[targetZone] = (player[targetZone] || 0) + 1
+        } else {
+          game.cards.push(drawn)
+        }
+        moved++
+        continue
+      }
       const card = game.cards.find((x) => x.uid === c.uid) || c
       if (!card || card.hidden) continue
       if (card.zone === 'grave' || card.zone === 'rfg') {
@@ -1443,10 +1468,12 @@ function moveCards(cards, target, point = null) {
         if (targetZone === 'grave') player.grave = (player.grave || 0) + 1
         if (targetZone === 'rfg') player.rfg = (player.rfg || 0) + 1
       }
+      moved++
     }
+    if (!moved) return
     table?.clearSelection?.()
     render()
-    sfx.play(zoneCue(targetZone), { count: list.length })
+    sfx.play(zoneCue(targetZone), { count: moved })
     return
   }
   withHandPlayMeta(list, (ready) => {
@@ -1454,14 +1481,21 @@ function moveCards(cards, target, point = null) {
     const p = point || fieldCenter(side)
     const scale = seatAt(side, game.players.length).scale
     const dropInLandRow = Boolean(point && worldToGrid(game, side, p, board).gy === LAND_ROW)
-    const entries = ready
-      .map((c) => game.cards.find((x) => x.uid === c.uid) || c)
-      .filter((card) => card && !card.hidden)
-      .map((card) => {
-        const meta = lookupCachedMeta(card)
-        const autoLand = !dropInLandRow && shouldAutoPlaceLand(card, 'table', { meta })
-        return { card, autoLand }
-      })
+    const entries = []
+    for (const c of ready) {
+      if (c.zone === 'deck') {
+        const drawn = takeTopDeckCard(c.side)
+        if (!drawn) continue
+        game.cards.push(drawn)
+        entries.push({ card: drawn, autoLand: false })
+        continue
+      }
+      const card = game.cards.find((x) => x.uid === c.uid) || c
+      if (!card || card.hidden) continue
+      const meta = lookupCachedMeta(card)
+      const autoLand = !dropInLandRow && shouldAutoPlaceLand(card, 'table', { meta })
+      entries.push({ card, autoLand })
+    }
     if (!entries.length) return
     const fanCount = entries.filter((e) => !e.autoLand).length
     const frame = battlefieldFrame(seatAt(side, game.players.length), side, game.players.length, board)
@@ -1614,6 +1648,34 @@ function dblclick(card) {
     playCards([card], card.side)
   }
 }
+function takeTopDeckCard(side) {
+  const p = game.players[side]
+  if (!p?.deck) return null
+  if (deck && p.stock) {
+    const drawn = p.stock.pop()
+    if (!drawn) {
+      p.deck = 0
+      return null
+    }
+    p.deck = p.stock.length
+    return { ...drawn, uid: 'practice' + uid++, side, zone: 'deck', hidden: false }
+  }
+  p.deck--
+  const art = (uid * 7 + 2) % library.length
+  const [name, type, pt, tint, note] = library[art]
+  return {
+    uid: 'draw' + uid++,
+    side,
+    art,
+    name,
+    type,
+    pt,
+    tint,
+    note,
+    zone: 'deck',
+    hidden: false,
+  }
+}
 function draw(side) {
   if (canPlay()) {
     if (side !== 0) return
@@ -1623,33 +1685,13 @@ function draw(side) {
   }
   if (!edit()) return
   const p = game.players[side]
-  if (!p.deck) return
+  if (!p?.deck) return
   if (game.cards.filter((c) => c.zone === 'hand' && c.side === side).length >= 16)
     return toast('Play a card to make room')
-  if (deck && p.stock) {
-    const drawn = p.stock.pop()
-    if (!drawn) return
-    p.deck = p.stock.length
-    game.cards.push({ ...drawn, uid: 'practice' + uid++, side, hidden: side !== 0, zone: 'hand' })
-    render()
-    sfx.play('draw')
-    return
-  }
-  p.deck--
-  const art = (uid * 7 + 2) % library.length
-  const [name, type, pt, tint, note] = library[art]
-  game.cards.push({
-    uid: 'draw' + uid++,
-    side,
-    art,
-    name,
-    type,
-    pt,
-    tint,
-    note,
-    zone: 'hand',
-    hidden: !!side,
-  })
+  const drawn = takeTopDeckCard(side)
+  if (!drawn) return
+  Object.assign(drawn, { zone: 'hand', hidden: side !== 0 })
+  game.cards.push(drawn)
   render()
   sfx.play('draw')
 }

@@ -32,6 +32,7 @@ import { playmats, loadPlaymat } from './playmats.js'
 import { playerArrowCurve, drawPlayerArrow, hitTestPolyline, hitTestPlayerArrow } from './arrows.js'
 import { bindTableInput } from './table-input.js'
 import { tableCardBadgePt } from './card-stats.js'
+import { canDragTableCard } from './card-moves.js'
 
 const W = 1.62,
   H = 2.265,
@@ -241,11 +242,47 @@ export async function tabletop(canvas, events) {
     events.select?.(selectedCards())
   }
   const back = texture(cardBack())
+  const deckDrag = (() => {
+    const group = new T.Group()
+    group.visible = false
+    scene.add(group)
+    const shell = mesh(
+      group,
+      body,
+      new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
+    )
+    shell.castShadow = true
+    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: back }), 0, 0.03)
+    front.rotation.x = -pi / 2
+    const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffdda0 }))
+    aura.rotation.x = -pi / 2
+    aura.scale.set(1.047, 1.034, 1)
+    const shadow = mesh(
+      scene,
+      new T.PlaneGeometry(2.8, 3.55),
+      new T.MeshBasicMaterial({
+        map: shadowMap,
+        color: 0x000000,
+        transparent: true,
+        opacity: 0.91,
+        depthWrite: false,
+      }),
+    )
+    shadow.rotation.x = -pi / 2
+    shadow.visible = false
+    return { group, shadow, active: false }
+  })()
+  function clearDeckDrag() {
+    deckDrag.group.visible = false
+    deckDrag.shadow.visible = false
+    deckDrag.active = false
+  }
   const cameraState = { pitch: 0.48, yaw: 0, zoom: 1, x: 0, z: 0 },
     goal = { ...cameraState }
   let mode = 0,
     hover,
     drag,
+    lastDeckDrop = null,
     previewArc = null,
     playmatEnabled = events.playmatGrid !== false,
     playmatMesh = null,
@@ -1026,8 +1063,18 @@ export async function tabletop(canvas, events) {
         n.jump = 0
       } else if (fresh || change) {
         if (fresh) {
-          const pile = cards.get('deck' + card.side)?.dest
-          n.group.position.set(pile?.x ?? x, 1.21, pile?.z ?? z)
+          if (
+            lastDeckDrop &&
+            card.zone !== 'deck' &&
+            card.side === lastDeckDrop.side &&
+            performance.now() - lastDeckDrop.time < 1500
+          ) {
+            n.group.position.copy(lastDeckDrop.pos)
+            lastDeckDrop = null
+          } else {
+            const pile = cards.get('deck' + card.side)?.dest
+            n.group.position.set(pile?.x ?? x, 1.21, pile?.z ?? z)
+          }
           n.group.scale.setScalar(0.87)
           n.group.rotation.order = 'YXZ'
         }
@@ -1086,6 +1133,7 @@ export async function tabletop(canvas, events) {
     for (const [key, n] of cards) {
       if (!active.has(key)) {
         if (hover === n) setHover(null)
+        if (drag?.node === n) cancel()
         selectedUids.delete(key)
         n.group.removeFromParent()
         n.shadow.removeFromParent()
@@ -1180,8 +1228,7 @@ export async function tabletop(canvas, events) {
   }
   const interactive = (card) =>
     !card.hidden || (events.editable() && card.side === 0 && card.zone === 'table')
-  const canDragCard = (card) =>
-    interactive(card) && (!events.live() || (card.side === 0 && card.zone !== 'deck'))
+  const canDragCard = (card) => canDragTableCard(card, { editable: events.editable(), live: events.live() })
   function cardDrop(e, node, point) {
     const side = playerSideAt(e.clientX, e.clientY)
     if (side != null && seats[side]) return { target: { side, zone: 'table' }, point: null }
@@ -1296,7 +1343,9 @@ export async function tabletop(canvas, events) {
     const previousClick = lastClick
     lastClick = null
     const { node, arrow: downArrow, prop, moved, point, button, shift, marquee } = drag
+    const deckDropPos = deckDrag.active ? deckDrag.group.position.clone() : null
     drag = null
+    clearDeckDrag()
     clearPreviewArc()
     setDropFeedback(null)
     hideSelectionBox()
@@ -1330,6 +1379,18 @@ export async function tabletop(canvas, events) {
         }
       } else if (point) {
         const drop = cardDrop(e, node, ray.ray.intersectPlane(tablePlane, new T.Vector3()) || point)
+        if (
+          node.card.zone === 'deck' &&
+          drop.target &&
+          drop.target.zone !== 'deck' &&
+          (drop.target.side === node.card.side || drop.target.zone === 'table')
+        ) {
+          lastDeckDrop = {
+            side: drop.target.side,
+            pos: deckDropPos || (drop.point || point).clone().setY(1.22),
+            time: performance.now(),
+          }
+        }
         const group = isMulti ? selectedCards() : [node.card]
         if (isMulti) clearSelection()
         events.drop(group, drop.target, drop.point)
@@ -1378,6 +1439,7 @@ export async function tabletop(canvas, events) {
     }
     drag = null
     hoveredArrow = null
+    clearDeckDrag()
     clearPreviewArc()
     setDropFeedback(null)
     hideSelectionBox()
@@ -1448,15 +1510,44 @@ export async function tabletop(canvas, events) {
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     positionCamera(camera, cameraState)
     camera.updateMatrixWorld()
+    const draggingDeck = drag?.node?.card.zone === 'deck' && drag.point ? drag.node : null
+    if (draggingDeck) {
+      const { group: dg, shadow: ds } = deckDrag
+      if (!deckDrag.active) {
+        dg.position.copy(draggingDeck.dest)
+        dg.rotation.order = 'YXZ'
+        dg.rotation.set(draggingDeck.tilt, draggingDeck.yaw, 0)
+        dg.scale.setScalar(draggingDeck.scale)
+        deckDrag.active = true
+      }
+      dg.visible = true
+      ds.visible = true
+      dg.position.lerp(drag.point, k)
+      dg.position.y += 1.22 * k
+      dg.rotation.y = ease(dg.rotation.y, 0, k)
+      dg.rotation.x = ease(dg.rotation.x, 0.09, k)
+      dg.scale.setScalar(ease(dg.scale.x, draggingDeck.scale, k))
+      ds.position.set(dg.position.x + 0.05, 0.012, dg.position.z + 0.07)
+      ds.rotation.z = dg.rotation.y
+      ds.scale.copy(dg.scale)
+      ds.material.opacity = 0.95 / (1 + dg.position.y)
+    } else if (deckDrag.active) {
+      clearDeckDrag()
+    }
     const groupDragDelta =
       drag?.point && drag.node && selectedUids.size > 1 && selectedUids.has(drag.node.card.uid)
         ? drag.point.clone().sub(drag.node.dest)
         : null
     for (const n of cards.values()) {
       const { group: g, card, dest } = n
+      if (draggingDeck === n && card.count <= 1) {
+        g.visible = false
+        n.shadow.visible = false
+        continue
+      }
       const isSelected = selectedUids.has(card.uid)
       const held =
-        drag?.node === n && drag.point
+        drag?.node === n && drag.point && card.zone !== 'deck'
           ? drag.point
           : groupDragDelta && isSelected
             ? dest.clone().add(groupDragDelta)
