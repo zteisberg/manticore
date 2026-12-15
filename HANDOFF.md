@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-14 — Codify Commander Brackets ruleset (December 14, 2026 update)
+
+- Codified the December 14, 2026 Commander Brackets Beta Update (Brackets 1–5 definitions, policy clarifications, 2027 check-in dates, unban/changelog notes, and the complete 59-card Game Changers list by category and color) in `docs/commander-brackets.md`.
+- Added a zero-dependency machine-readable module (`src/commander-brackets.js`) exporting `BRACKETS`, `GAME_CHANGERS`, `PERMANENT_FAST_MANA`, `lookupGameChanger()` (supporting split/DFC faces), `findGameChangers()`, and `evaluateBracket()`, with unit tests in `test/commander-brackets.test.js`.
+- Verified `efed068` integrated with `5e1ec6a` on `0.5.1` with 168/168 tests, desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-14 — Reallow passing turn on other players’ turns
 
 - Separated turn-passing permission (`canPassTurn`, `passTurnTitle` in `src/turn-notice.js`) from active-turn phase control (`canControlTurn`) so **Pass turn** (`#nextTurnBtn` and `Ctrl+Enter`) remains enabled during other players’ turns to rectify turn-order mistakes while staying disabled after conceding (`src/ui.js`).
