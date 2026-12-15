@@ -70,6 +70,8 @@ When zooming or panning cuts off part of the board, all players move into a comp
 
 Left-click your life total to gain 1 life or right-click it to lose 1. Hold **Shift** to change life by 5, or middle-click to open the life editor. In Practice, you can adjust every seat.
 
+In the web version, browsers reserve **Ctrl+T** for opening a new tab while windowed. Press **Alt+T** in any browser window to create a token, or enter fullscreen (**F**) in a Chromium browser to capture **Ctrl+T** with Keyboard Lock.
+
 | Action                                  | Input                                             |
 | --------------------------------------- | ------------------------------------------------- |
 | Focus a seat or leave focus             | Click its portrait or use its number              |

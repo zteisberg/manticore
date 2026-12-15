@@ -5,6 +5,7 @@ import { Feed } from './feed.js'
 import { WebStandaloneClient } from './client.js'
 import { createWebArtResolver } from './art.js'
 import { WEB_PUBLIC_SERVERS, generateBaseClientId, parsePasswordVerifier, randomBytes } from './auth.js'
+import { createTokenKeyboardLock } from '../shortcuts.js'
 
 const STORAGE_KEY = '3dtrice:webServers:v1'
 
@@ -275,6 +276,10 @@ export function createWebBridge(options = {}) {
   })
   const feed = new Feed()
   const art = createWebArtResolver(options.artOptions)
+  const tokenKeyLock = createTokenKeyboardLock({
+    getDocument: () => options.document ?? (typeof document !== 'undefined' ? document : null),
+    getNavigator: () => options.navigator ?? (typeof navigator !== 'undefined' ? navigator : null),
+  })
 
   const feedListeners = new Set()
   const refreshListeners = new Set()
@@ -321,24 +326,31 @@ export function createWebBridge(options = {}) {
   return {
     isWeb: true,
     async fullscreen() {
-      if (typeof document === 'undefined') return 'fit'
-      const root = document.documentElement
+      const doc = options.document ?? (typeof document !== 'undefined' ? document : null)
+      if (!doc) return 'fit'
+      const root = doc.documentElement
       if (root.classList.contains('fit')) return 'window'
-      const active = document.fullscreenElement || document.webkitFullscreenElement
+      const active = doc.fullscreenElement || doc.webkitFullscreenElement
       try {
         if (active) {
-          await (document.exitFullscreen || document.webkitExitFullscreen).call(document)
+          await (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc)
+          tokenKeyLock.unlock()
           return 'window'
         }
         const request = root.requestFullscreen || root.webkitRequestFullscreen
-        if (!request || (document.fullscreenEnabled ?? document.webkitFullscreenEnabled) === false)
-          return 'fit'
+        if (!request || (doc.fullscreenEnabled ?? doc.webkitFullscreenEnabled) === false) return 'fit'
         await request.call(root)
+        await tokenKeyLock.sync()
         return 'fullscreen'
       } catch {
         return active ? 'error' : 'fit'
       }
     },
+    syncKeyboardLock: () => tokenKeyLock.sync(),
+    keyboardLockState: () => ({
+      supported: tokenKeyLock.supported(),
+      active: tokenKeyLock.isLocked(),
+    }),
     status: () => Promise.resolve(snapshot()),
     launch: () => Promise.resolve(snapshot()),
     choose(key) {

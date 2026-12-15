@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-14 — Capture Ctrl+T in web fullscreen and add Alt+T token shortcut
+
+- Added `src/shortcuts.js` (`createTokenKeyboardLock`, `resolveTokenLockCode`, `isCtrlTokenShortcut`, `isAltTokenShortcut`, `tokenButtonShortcut`) and wired `src/web/bridge.js` to acquire the W3C Keyboard Lock API for the layout-mapped `T` key (`KeyT`) upon entering JS fullscreen and release it on fullscreen exit (`fullscreen()` / `fullscreenchange`), allowing `Ctrl+T` to open Create Token instead of a new tab in Chromium fullscreen without locking `Esc` or other browser keys.
+- Moved `Ctrl+T` handling to the capture-phase `keydown` listener in `src/ui.js` (matching `Ctrl+R` and leaving `Ctrl+Shift+T` untouched), added `Alt+T` as a non-reserved token shortcut that works in windowed tabs across all browsers (including macOS `Option+T`), synced `#tokenBtn`'s badge/tooltip with active Keyboard Lock state, and updated the Shortcuts dialog (`src/index.html`) and `README.md`.
+- Verified `fdaa109` integrated with `201e5cc` on `0.5.1` with 175/175 tests (`test/shortcuts.test.js`, `test/web.test.js`), desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-14 — Default playmat grid to on
 
 - Enabled the playmat grid overlay by default (`loadPlaymatGrid` / `savePlaymatGrid` in `src/playmats.js`, wired into `src/ui.js`, `src/table.js`, and `src/index.html`) whenever `manticore:playmatGrid` is unset or storage is unavailable, while preserving saved `'0'` opt-outs.
