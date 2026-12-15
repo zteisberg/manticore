@@ -1,8 +1,9 @@
 import { defaultBoard } from './board-layout.js'
 
 export const handRenderLimit = 28
+const handFanLimit = 15
 export function needsHandScreen(width, height, count) {
-  return width <= 720 || height <= 500 || count > handRenderLimit
+  return width <= 720 || height <= 500 || count > handFanLimit
 }
 
 // Local table coordinates are independent of the camera. Player zero is the
