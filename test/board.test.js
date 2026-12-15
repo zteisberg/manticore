@@ -14,6 +14,9 @@ import {
   seatFrame,
   boardCenterZ,
   battlefieldFrame,
+  battlefieldExpandTarget,
+  fieldGridWidth,
+  MAX_GRID_COL,
   boardFootprint,
   summaryFocus,
 } from '../src/layout.js'
@@ -591,4 +594,146 @@ test('live transfers use the receiving grid and player ID, including player zero
     assert.equal(liveCardMoves(game, [permanent], { side: 0, zone })[0].targetPlayerId, 8)
   }
   assert.equal(dropTargetAt(game, { x: 0, z: 0 }), null)
+})
+
+test('right-edge battlefield drag expands horizontally instead of stacking across 2–8 seats and layouts', () => {
+  for (let total = 2; total <= 8; total++) {
+    const game = {
+      commander: true,
+      players: Array.from({ length: total }, (_, id) => ({ id, deck: 99, grave: 0, rfg: 0 })),
+      cards: Array.from({ length: total }, (_, side) => [
+        { uid: `c0-${side}`, side, zone: 'table', gx: 0, gy: 0 },
+        { uid: `c4-${side}`, side, zone: 'table', gx: 12, gy: 0 },
+      ]).flat(),
+    }
+    const { positions } = layout(game)
+    for (let side = 0; side < total; side++) {
+      const seat = seatAt(side, total)
+      const frame = battlefieldFrame(seat, side, total)
+      const row0Z = seat.z - seat.sign * 1.85 * seat.scale
+      const row1Z = seat.z
+      const rightCard = positions.find((p) => p.card.uid === `c4-${side}`)
+
+      // Hovering over the rightmost creature's center stacks on col 4 (no expand).
+      assert.equal(battlefieldExpandTarget(game, side, { x: rightCard.x, z: row0Z }), null)
+      assert.deepEqual(worldToGrid(game, side, { x: rightCard.x, z: row0Z }), { gx: 12, gy: 0 })
+
+      // Hovering on the right edge (and outer margin clear of adjacent piles) of row 0 expands to col 5.
+      for (const offset of side === 0 ? [-0.08, 0, 0.15, 0.25] : [-0.08, 0, 0.15]) {
+        const edgePt = { x: frame.x + frame.halfW + offset * seat.scale, z: row0Z }
+        const expand = battlefieldExpandTarget(game, side, edgePt)
+        assert.ok(expand, `expand target active at offset ${offset} for seat ${side} in ${total}p`)
+        assert.equal(expand.col, 5)
+        assert.equal(expand.gx, 15)
+        assert.equal(expand.gy, 0)
+        assert.deepEqual(dropTargetAt(game, edgePt), { side, zone: 'table' })
+        assert.deepEqual(worldToGrid(game, side, edgePt), { gx: 15, gy: 0 })
+      }
+
+      // Row 1 has no card in col 4 yet, so dropping near the right edge fills col 4 without expanding.
+      const row1Edge = { x: frame.x + frame.halfW - 0.05 * seat.scale, z: row1Z }
+      assert.equal(battlefieldExpandTarget(game, side, row1Edge), null)
+      assert.deepEqual(worldToGrid(game, side, row1Edge), { gx: 12, gy: 1 })
+
+      // Adjacent piles still take precedence over the right-edge margin.
+      for (const spot of seatPileSpots(game, side)) {
+        assert.deepEqual(dropTargetAt(game, spot), { side, zone: spot.zone })
+      }
+    }
+  }
+
+  // Custom board layouts (left = 0..3) keep seat 0 right-edge expansion aligned with shifted frame.
+  const game4 = {
+    commander: true,
+    players: Array.from({ length: 4 }, (_, id) => ({ id, deck: 99, grave: 0, rfg: 0 })),
+    cards: [{ uid: 'r', side: 0, zone: 'table', gx: 12, gy: 0 }],
+  }
+  const seat0 = seatAt(0, 4)
+  const row0Z = seat0.z - seat0.sign * 1.85 * seat0.scale
+  for (const left of [0, 1, 2, 3]) {
+    const board = { ...defaultBoard, left }
+    const frame = battlefieldFrame(seat0, 0, 4, board)
+    const pt = { x: frame.x + frame.halfW + 0.12 * seat0.scale, z: row0Z }
+    assert.deepEqual(dropTargetAt(game4, pt, null, board), { side: 0, zone: 'table' })
+    assert.deepEqual(worldToGrid(game4, 0, pt, board), { gx: 15, gy: 0 })
+  }
+})
+
+test('horizontal expansion chains cleanly up to MAX_GRID_COL, handles self-drag/unstack, and respects auto-lands', () => {
+  const game = {
+    meId: 10,
+    players: [
+      { id: 10, deck: 60 },
+      { id: 20, deck: 60 },
+    ],
+    cards: [
+      { uid: 'c0', ownerId: 10, cardId: 1, side: 0, zone: 'table', gx: 0, gy: 0 },
+      { uid: 'c4', ownerId: 10, cardId: 5, side: 0, zone: 'table', gx: 12, gy: 0 },
+    ],
+  }
+  const seat = seatAt(0, 2)
+  const frame = battlefieldFrame(seat, 0, 2)
+  const row0Z = seat.z - seat.sign * 1.85 * seat.scale
+  const row2Z = seat.z + seat.sign * 1.85 * seat.scale
+  const edge0 = { x: frame.x + frame.halfW, z: row0Z }
+
+  // Dragging the sole card in col 4 does not expand past col 4.
+  assert.equal(battlefieldExpandTarget(game, 0, edge0, defaultBoard, new Set(['c4'])), null)
+  assert.deepEqual(worldToGrid(game, 0, edge0, defaultBoard, new Set(['c4'])), { gx: 12, gy: 0 })
+
+  // Stacking a second card in col 4 lets you drag one of them to the edge to unstack into col 5.
+  const stacked = { uid: 'c4b', ownerId: 10, cardId: 6, side: 0, zone: 'table', gx: 13, gy: 0 }
+  game.cards.push(stacked)
+  assert.equal(battlefieldExpandTarget(game, 0, edge0, defaultBoard, new Set(['c4b']))?.col, 5)
+  const unstackCmd = liveCardMoves(game, [stacked], { side: 0, zone: 'table' }, edge0, defaultBoard)
+  assert.equal(unstackCmd[0].x, 15)
+  assert.equal(unstackCmd[0].y, 0)
+
+  // Chaining expansions from width 5 -> 6 -> 7 -> 8 updates grid width and maps each edge drop to width.
+  for (let nextCol = 5; nextCol <= 8; nextCol++) {
+    assert.equal(fieldGridWidth(game, 0), nextCol)
+    const pt = { x: frame.x + frame.halfW, z: row0Z }
+    assert.deepEqual(worldToGrid(game, 0, pt), { gx: nextCol * 3, gy: 0 })
+    game.cards.push({
+      uid: `c${nextCol}`,
+      ownerId: 10,
+      cardId: 10 + nextCol,
+      side: 0,
+      zone: 'table',
+      gx: nextCol * 3,
+      gy: 0,
+    })
+  }
+  assert.equal(fieldGridWidth(game, 0), 9)
+
+  // Hand lands dropped on Creatures right edge still auto-place in Lands row; on Lands right edge they expand.
+  game.cards.push({ uid: 'l8', ownerId: 10, cardId: 40, side: 0, zone: 'table', gx: 24, gy: 2 })
+  const handLand = { uid: 'hl', ownerId: 10, cardId: 41, side: 0, zone: 'hand', name: 'Forest' }
+  const onCreaturesEdge = liveCardMoves(game, [handLand], { side: 0, zone: 'table' }, edge0, defaultBoard)
+  assert.deepEqual(
+    { x: onCreaturesEdge[0].x, y: onCreaturesEdge[0].y },
+    { x: -1, y: 2 },
+    'hand land on Creatures edge auto-places into Lands row',
+  )
+  const edge2 = { x: frame.x + frame.halfW, z: row2Z }
+  const onLandsEdge = liveCardMoves(game, [handLand], { side: 0, zone: 'table' }, edge2, defaultBoard)
+  assert.deepEqual(
+    { x: onLandsEdge[0].x, y: onLandsEdge[0].y },
+    { x: 27, y: 2 },
+    'hand land on Lands right edge expands Lands row horizontally',
+  )
+
+  // At MAX_GRID_COL (col 24 occupied, width 25), no further expansion occurs.
+  game.cards.push({
+    uid: 'cmax',
+    ownerId: 10,
+    cardId: 99,
+    side: 0,
+    zone: 'table',
+    gx: MAX_GRID_COL * 3,
+    gy: 0,
+  })
+  assert.equal(fieldGridWidth(game, 0), MAX_GRID_COL + 1)
+  assert.equal(battlefieldExpandTarget(game, 0, edge0), null)
+  assert.deepEqual(worldToGrid(game, 0, edge0), { gx: MAX_GRID_COL * 3, gy: 0 })
 })

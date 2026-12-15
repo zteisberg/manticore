@@ -9,10 +9,13 @@ import {
   handDropZ,
   boardCenterZ,
   battlefieldFrame,
+  battlefieldExpandTarget,
+  fieldGridWidth,
   boardFootprint,
   summaryFocus,
   dropTargetAt,
 } from './layout.js'
+import { LAND_ROW, shouldAutoPlaceLand } from './land-zone.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {
   cardBack,
@@ -188,6 +191,126 @@ export async function tabletop(canvas, events) {
     m.visible = false
     return m
   })()
+  const expandEdgeGlow = (() => {
+    const w = 256
+    const h = 512
+    const ex = w * 0.72
+    const ctx = surface(w, h)
+    // Soft luminous wash fading inward across the edge and slightly outward.
+    const wash = ctx.createLinearGradient(0, 0, w, 0)
+    wash.addColorStop(0, 'rgba(255, 255, 255, 0)')
+    wash.addColorStop(0.4, 'rgba(255, 255, 255, 0.18)')
+    wash.addColorStop(0.72, 'rgba(255, 255, 255, 0.68)')
+    wash.addColorStop(0.88, 'rgba(255, 255, 255, 0.28)')
+    wash.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = wash
+    ctx.fillRect(0, 18, w, h - 36)
+    // Feather top and bottom ends so the edge glow blends smoothly into the frame corners.
+    ctx.save()
+    ctx.globalCompositeOperation = 'destination-in'
+    const mask = ctx.createLinearGradient(0, 0, 0, h)
+    mask.addColorStop(0, 'rgba(255, 255, 255, 0)')
+    mask.addColorStop(0.08, 'rgba(255, 255, 255, 1)')
+    mask.addColorStop(0.92, 'rgba(255, 255, 255, 1)')
+    mask.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = mask
+    ctx.fillRect(0, 0, w, h)
+    ctx.restore()
+    // Dark keyline behind the luminous border keeps it readable on bright playmats.
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const drawEdge = () => {
+      ctx.beginPath()
+      ctx.moveTo(ex - 26, 30)
+      ctx.quadraticCurveTo(ex, 30, ex, 56)
+      ctx.lineTo(ex, h - 56)
+      ctx.quadraticCurveTo(ex, h - 30, ex - 26, h - 30)
+    }
+    ctx.strokeStyle = 'rgba(9, 17, 23, 0.52)'
+    ctx.lineWidth = 14
+    drawEdge()
+    ctx.stroke()
+    ctx.save()
+    ctx.shadowColor = 'white'
+    ctx.shadowBlur = 24
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)'
+    ctx.lineWidth = 7
+    drawEdge()
+    ctx.stroke()
+    ctx.shadowBlur = 10
+    ctx.strokeStyle = 'white'
+    ctx.lineWidth = 4
+    drawEdge()
+    ctx.stroke()
+    ctx.restore()
+    const m = mesh(
+      scene,
+      new T.PlaneGeometry(1, 1),
+      new T.MeshBasicMaterial({
+        map: texture(ctx),
+        color: 0xffe08e,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      }),
+      0,
+      0.028,
+      0,
+    )
+    m.rotation.x = -pi / 2
+    m.visible = false
+    return m
+  })()
+  const expandRowCue = (() => {
+    const s = 256
+    const c = s / 2
+    const ctx = surface(s, s)
+    const bloom = ctx.createRadialGradient(c, c, 6, c, c, 114)
+    bloom.addColorStop(0, 'rgba(255, 255, 255, 0.72)')
+    bloom.addColorStop(0.42, 'rgba(255, 255, 255, 0.28)')
+    bloom.addColorStop(1, 'rgba(255, 255, 255, 0)')
+    ctx.fillStyle = bloom
+    ctx.fillRect(0, 0, s, s)
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    const drawChevrons = () => {
+      ctx.beginPath()
+      for (const ox of [-14, 16]) {
+        ctx.moveTo(c + ox - 16, c - 26)
+        ctx.lineTo(c + ox + 12, c)
+        ctx.lineTo(c + ox - 16, c + 26)
+      }
+    }
+    ctx.strokeStyle = 'rgba(9, 17, 23, 0.65)'
+    ctx.lineWidth = 15
+    drawChevrons()
+    ctx.stroke()
+    ctx.save()
+    ctx.shadowColor = 'white'
+    ctx.shadowBlur = 14
+    ctx.strokeStyle = 'white'
+    ctx.lineWidth = 7
+    drawChevrons()
+    ctx.stroke()
+    ctx.restore()
+    const m = mesh(
+      scene,
+      new T.PlaneGeometry(1, 1),
+      new T.MeshBasicMaterial({
+        map: texture(ctx),
+        color: 0xffe08e,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      }),
+      0,
+      0.031,
+      0,
+    )
+    m.rotation.x = -pi / 2
+    m.visible = false
+    return m
+  })()
   const selectable = (card) =>
     Boolean(
       events.editable() &&
@@ -290,7 +413,9 @@ export async function tabletop(canvas, events) {
     previewPlayerArrow = null
     setArrowHoverPlayer(null)
   }
-  function setDropFeedback(target, clientX = 0, clientY = 0, count = 1, sourceSide = 0) {
+  function setDropFeedback(target, clientX = 0, clientY = 0, dragged = [], point = null) {
+    const count = dragged.length || 1
+    const sourceSide = dragged[0]?.side ?? 0
     const show = target?.zone === 'table' && target.side !== sourceSide
     const nextSide = show ? target.side : null
     if (dropHoverSide !== nextSide) {
@@ -304,6 +429,40 @@ export async function tabletop(canvas, events) {
       }
       dropHoverSide = nextSide
     }
+    const board = events.boardLayout()
+    const excludeUids = dragged.length
+      ? new Set(dragged.map((c) => c.uid).filter((uid) => uid != null))
+      : null
+    const rawExpand =
+      events.live() && target?.zone === 'table' && point && dragged.length
+        ? battlefieldExpandTarget(game, target.side, point, board, excludeUids)
+        : null
+    const expand =
+      rawExpand &&
+      dragged.some(
+        (card) =>
+          rawExpand.gy === LAND_ROW || !shouldAutoPlaceLand(card, 'table', { meta: events.cardMeta?.(card) }),
+      )
+        ? rawExpand
+        : null
+    if (expand) {
+      const edgeTint = show ? accents[target.side % accents.length] : '#ffe08e'
+      const glowW = 1.4 * expand.scale
+      const glowH = expand.frame.halfH * 2 + 0.24 * expand.scale
+      expandEdgeGlow.material.color.set(edgeTint)
+      expandEdgeGlow.position.set(expand.edgeX - 0.22 * glowW, 0.028, expand.frame.z)
+      expandEdgeGlow.scale.set(glowW, glowH, 1)
+      expandEdgeGlow.visible = true
+      expandRowCue.material.color.set(edgeTint)
+      expandRowCue.userData.baseX = expand.edgeX + 0.26 * expand.scale
+      expandRowCue.userData.scale = expand.scale
+      expandRowCue.position.set(expandRowCue.userData.baseX, 0.031, expand.rowZ)
+      expandRowCue.scale.set(0.95 * expand.scale, 1.2 * expand.scale, 1)
+      expandRowCue.visible = true
+    } else {
+      expandEdgeGlow.visible = false
+      expandRowCue.visible = false
+    }
     if (!show) {
       dropHighlight.visible = false
       if (dropBadgeEl) dropBadgeEl.hidden = true
@@ -312,7 +471,6 @@ export async function tabletop(canvas, events) {
     const tint = accents[target.side % accents.length]
     const total = Math.max(2, game.players.length)
     const seat = seatAt(target.side, total)
-    const board = events.boardLayout()
     dropHighlight.material.color.set(tint)
     const frame = battlefieldFrame(seat, target.side, total, board)
     dropHighlight.position.set(frame.x, 0.022, frame.z)
@@ -772,7 +930,8 @@ export async function tabletop(canvas, events) {
     const total = gameState.players.length
     const isCmd = Boolean(gameState.commander)
     const board = events.boardLayout()
-    const key = JSON.stringify([total, isCmd, board])
+    const widths = Array.from({ length: total }, (_, side) => fieldGridWidth(gameState, side))
+    const key = JSON.stringify([total, isCmd, board, widths])
     if (playmatMesh && playmatKey === key) {
       playmatMesh.visible = true
       return
@@ -852,7 +1011,7 @@ export async function tabletop(canvas, events) {
         // Column tick marks & center diamond ornament
         ctx.strokeStyle = front ? gold(0.56) : gold(0.4)
         ctx.lineWidth = Math.max(2, 2.5 * s)
-        const cols = 5
+        const cols = widths[side]
         for (let c = 1; c < cols; c++) {
           const tx = bx + (bw * c) / cols
           const tick = Math.max(5, 9 * s)
@@ -1182,11 +1341,19 @@ export async function tabletop(canvas, events) {
     !card.hidden || (events.editable() && card.side === 0 && card.zone === 'table')
   const canDragCard = (card) =>
     interactive(card) && (!events.live() || (card.side === 0 && card.zone !== 'deck'))
+  function draggedGroup(node) {
+    return selectedUids.has(node.card.uid) ? selectedCards() : [node.card]
+  }
   function cardDrop(e, node, point) {
     const side = playerSideAt(e.clientX, e.clientY)
     if (side != null && seats[side]) return { target: { side, zone: 'table' }, point: null }
     const under = pointerHit(e, node)?.node.card
-    return { target: dropTargetAt(game, point, under, events.boardLayout()), point }
+    const excludeUids = new Set(
+      draggedGroup(node)
+        .map((c) => c.uid)
+        .filter((uid) => uid != null),
+    )
+    return { target: dropTargetAt(game, point, under, events.boardLayout(), excludeUids), point }
   }
   function start(e) {
     const cardHit = pointerHit(e)
@@ -1270,8 +1437,7 @@ export async function tabletop(canvas, events) {
       if (p) {
         drag.point = p
         const { target } = cardDrop(e, drag.node, p)
-        const count = selectedUids.has(drag.node.card.uid) ? selectedUids.size : 1
-        setDropFeedback(target, e.clientX, e.clientY, count, drag.node.card.side)
+        setDropFeedback(target, e.clientX, e.clientY, draggedGroup(drag.node), p)
       }
     } else if (!drag.shift) {
       setDropFeedback(null)
@@ -1520,6 +1686,14 @@ export async function tabletop(canvas, events) {
       n.shadow.rotation.z = g.rotation.y
       n.shadow.scale.copy(g.scale)
       n.shadow.material.opacity = 0.95 / (1 + g.position.y)
+    }
+    if (expandEdgeGlow.visible) {
+      expandEdgeGlow.material.opacity = 0.8 + 0.16 * Math.sin(now * 5.8)
+    }
+    if (expandRowCue.visible) {
+      expandRowCue.material.opacity = 0.88 + 0.12 * Math.sin(now * 5.8 + 0.6)
+      expandRowCue.position.x =
+        expandRowCue.userData.baseX + Math.sin(now * 5.8) * 0.045 * (expandRowCue.userData.scale || 1)
     }
     for (const a of arcs.values()) {
       a.userData.setHighlight?.(hoveredArrow != null && Boolean(a.userData.arrows?.includes(hoveredArrow)))
