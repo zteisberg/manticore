@@ -679,6 +679,54 @@ test('web fullscreen handles WebKit, denied requests and an unavailable API', as
   assert.equal(await bridge.fullscreen(), 'window')
 })
 
+test('web fullscreen locks KeyT for Ctrl+T token capture and unlocks on exit', async () => {
+  const root = { classList: new Set() }
+  root.classList.contains = root.classList.has
+  const doc = {
+    documentElement: root,
+    fullscreenEnabled: true,
+    fullscreenElement: null,
+    exitFullscreen() {
+      doc.fullscreenElement = null
+    },
+  }
+  root.requestFullscreen = async () => {
+    doc.fullscreenElement = root
+  }
+  const locked = []
+  let unlocks = 0
+  const nav = {
+    keyboard: {
+      getLayoutMap: async () => new Map([['KeyT', 't']]),
+      lock: async (codes) => {
+        locked.push(codes)
+      },
+      unlock: () => {
+        unlocks += 1
+      },
+    },
+  }
+  const bridge = createWebBridge({ document: doc, navigator: nav })
+  assert.deepEqual(bridge.keyboardLockState(), { supported: true, active: false })
+
+  assert.equal(await bridge.fullscreen(), 'fullscreen')
+  assert.deepEqual(locked, [['KeyT']])
+  assert.deepEqual(bridge.keyboardLockState(), { supported: true, active: true })
+
+  // Explicit exit via fullscreen() unlocks
+  assert.equal(await bridge.fullscreen(), 'window')
+  assert.equal(unlocks, 1)
+  assert.deepEqual(bridge.keyboardLockState(), { supported: true, active: false })
+
+  // Re-enter fullscreen, then simulate browser Esc exit followed by syncKeyboardLock()
+  assert.equal(await bridge.fullscreen(), 'fullscreen')
+  assert.deepEqual(bridge.keyboardLockState(), { supported: true, active: true })
+  doc.fullscreenElement = null
+  assert.equal(await bridge.syncKeyboardLock(), false)
+  assert.equal(unlocks, 2)
+  assert.deepEqual(bridge.keyboardLockState(), { supported: true, active: false })
+})
+
 test('createWebBridge marks isWeb=true, enables verifier-only secret storage, and never persists plaintext passwords', async () => {
   const mem = new Map()
   const storage = {

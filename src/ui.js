@@ -82,6 +82,7 @@ import { panel, button, node } from './brew.js'
 import { startPractice, rotatePractice, castCommander } from './practice.js'
 import { commanderMove, createOpeningHand } from './opening-hand.js'
 import { effectiveCardPt, tableMetaTargets } from './card-stats.js'
+import { isAltTokenShortcut, isCtrlTokenShortcut, tokenButtonShortcut } from './shortcuts.js'
 import { parseCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createSfx, zoneCue } from './sfx.js'
@@ -2193,6 +2194,18 @@ el('help').onclick = () => {
   pause()
   el('guide').showModal()
 }
+function syncTokenShortcutUi() {
+  const lockState = window.trice?.keyboardLockState?.() || { supported: false, active: false }
+  const { kbd, title } = tokenButtonShortcut({
+    isWeb: !!window.trice?.isWeb,
+    keyboardLockActive: !!lockState.active,
+    keyboardLockSupported: !!lockState.supported,
+  })
+  const btn = el('tokenBtn')
+  btn.title = title
+  const badge = btn.querySelector('kbd')
+  if (badge) badge.textContent = kbd
+}
 if (window.trice.isWeb) {
   const root = document.documentElement
   root.classList.add('web')
@@ -2207,9 +2220,14 @@ if (window.trice.isWeb) {
     icon('menuFull', active ? Minimize : Maximize)
     el('menuFull').append(label)
     el('menuFull').title = label + ' (F)'
+    syncTokenShortcutUi()
   }
-  document.addEventListener('fullscreenchange', syncFullscreen)
-  document.addEventListener('webkitfullscreenchange', syncFullscreen)
+  const onFullscreenChange = () => {
+    syncFullscreen()
+    void window.trice.syncKeyboardLock?.().then(syncTokenShortcutUi)
+  }
+  document.addEventListener('fullscreenchange', onFullscreenChange)
+  document.addEventListener('webkitfullscreenchange', onFullscreenChange)
   syncFullscreen()
   el('full').onclick = async () => {
     const mode = await window.trice.fullscreen()
@@ -2218,7 +2236,10 @@ if (window.trice.isWeb) {
     syncFullscreen()
     if (mode === 'fit') toast('Fullscreen unavailable · F exits fit mode')
   }
-} else el('full').onclick = () => window.trice.fullscreen()
+} else {
+  el('full').onclick = () => window.trice.fullscreen()
+  syncTokenShortcutUi()
+}
 const hasActiveWebMatch = () => {
   if (!window.trice?.isWeb) return false
   const s = lobby?.state?.()
@@ -2233,6 +2254,13 @@ window.addEventListener('beforeunload', (e) => {
 window.addEventListener(
   'keydown',
   (e) => {
+    if (isCtrlTokenShortcut(e)) {
+      if (!canPlay() || inMenu) return
+      e.preventDefault()
+      if (e.repeat || editingText(e) || document.querySelector('dialog[open]')) return
+      el('tokenBtn').click()
+      return
+    }
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
     if (e.key?.toLowerCase() !== 'r') return
     if (inMenu || !activeSession || editingText(e) || document.querySelector('dialog[open]')) return
@@ -2259,6 +2287,11 @@ window.onkeydown = (e) => {
   const ownTargets = selectedOwn.length ? selectedOwn : ownHover ? [ownHover] : []
 
   if (e.altKey && !e.ctrlKey) {
+    if (isAltTokenShortcut(e) && canPlay()) {
+      e.preventDefault()
+      if (!e.repeat) el('tokenBtn').click()
+      return
+    }
     if (key === 'y' && canPlay()) {
       e.preventDefault()
       menus?.moveTopOfDeck('grave')
@@ -2341,9 +2374,6 @@ window.onkeydown = (e) => {
       el('moreActionsBtn').click()
       el('actMullNum').focus()
       el('actMullNum').select()
-    } else if (key === 't') {
-      e.preventDefault()
-      el('tokenBtn').click()
     } else if (key === 'i') {
       e.preventDefault()
       el('rollBtn').click()
@@ -2440,7 +2470,10 @@ window.onkeydown = (e) => {
       e.preventDefault()
       resumeGame()
     } else if (key === '?') el('help').click()
-    else if (key === 'f' || key === 'f11') el('full').click()
+    else if (key === 'f' || key === 'f11') {
+      e.preventDefault()
+      el('full').click()
+    }
     return
   }
 
