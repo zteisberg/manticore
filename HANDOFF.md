@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-14 — Drag top card of the deck to the field
+
+- Enabled dragging the top card of a library pile directly onto the battlefield (or onto an opponent’s battlefield/portrait, hand, graveyard, exile, or command zone) across live, Practice, and Demo modes (`canDragTableCard` and deck handling in `src/card-moves.js`, `src/table.js`, `src/ui.js`, and `src/index.html`) while keeping click-to-draw, right-click/long-press deck menus, opponent-deck protection in live games, and drop-back-on-deck cancellation intact.
+- Added a dedicated single-card `deckDrag` mesh in `src/table.js` so dragging off the deck lifts a single face-down card with a gold rim and shadow while the rest of the library stack remains grounded (hiding the stack only when dragging the last card), and lands the newly revealed card smoothly from the release position.
+- Verified `a3f68bf` integrated with `3509764` on `0.5.1` with 179/179 tests (`test/board.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and interactive 4-player Electron checks covering Demo click-to-draw, deck-to-field, deck-to-deck cancel, deck-to-graveyard, and simulated live `Command_MoveCard` (`startZone: 'deck'`, `cardId: 0`) / `drawCards` commands. No live public server test or new Windows package.
+
 ### 2026-12-14 — Expand battlefield horizontally on right-edge drag
 
 - Added right-edge horizontal grid expansion (`battlefieldExpandTarget`, `fieldGridWidth`, `MAX_GRID_COL` in `src/layout.js`, wired into `dropTargetAt`, `worldToGrid`, and `src/card-moves.js`) so dragging a card onto the right edge (and slight outer margin clear of adjacent piles) of a row whose rightmost column is occupied expands the battlefield to a new column (`col = width`, up to 25 columns) instead of forcing a stack on column `width - 1`, while keeping center drops stacking, avoiding self-drag runaway when dragging the sole card in the rightmost column, allowing unstacking out of a stacked rightmost column, and respecting auto-placed hand lands.

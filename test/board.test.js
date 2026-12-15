@@ -1,4 +1,4 @@
-import { liveCardMoves } from '../src/card-moves.js'
+import { canDragTableCard, liveCardMoves } from '../src/card-moves.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pod } from '../src/pods.js'
@@ -736,4 +736,89 @@ test('horizontal expansion chains cleanly up to MAX_GRID_COL, handles self-drag/
   assert.equal(fieldGridWidth(game, 0), MAX_GRID_COL + 1)
   assert.equal(battlefieldExpandTarget(game, 0, edge0), null)
   assert.deepEqual(worldToGrid(game, 0, edge0), { gx: MAX_GRID_COL * 3, gy: 0 })
+})
+
+test('canDragTableCard enables dragging top of deck while preserving mode and hidden-card rules', () => {
+  const ownDeck = { uid: 'deck0', zone: 'deck', side: 0, count: 60, hidden: true }
+  const emptyDeck = { uid: 'deck0', zone: 'deck', side: 0, count: 0, hidden: true }
+  const oppDeck = { uid: 'deck1', zone: 'deck', side: 1, count: 60, hidden: true }
+  const ownFaceDown = { uid: 't0', zone: 'table', side: 0, hidden: true }
+  const oppFaceDown = { uid: 't1', zone: 'table', side: 1, hidden: true }
+  const oppHiddenHand = { uid: 'h1', zone: 'hand', side: 1, hidden: true }
+  const oppTable = { uid: 't2', zone: 'table', side: 1, hidden: false }
+
+  // Live playable match: own non-empty deck is draggable; opponent deck and empty deck are not.
+  assert.equal(canDragTableCard(ownDeck, { editable: true, live: true }), true)
+  assert.equal(canDragTableCard(emptyDeck, { editable: true, live: true }), false)
+  assert.equal(canDragTableCard(oppDeck, { editable: true, live: true }), false)
+  assert.equal(canDragTableCard(ownFaceDown, { editable: true, live: true }), true)
+  assert.equal(canDragTableCard(oppTable, { editable: true, live: true }), false)
+
+  // Practice / Demo: any non-empty deck is draggable; hidden opponent hand/face-down cards stay locked.
+  assert.equal(canDragTableCard(ownDeck, { editable: true, live: false }), true)
+  assert.equal(canDragTableCard(oppDeck, { editable: true, live: false }), true)
+  assert.equal(canDragTableCard(emptyDeck, { editable: true, live: false }), false)
+  assert.equal(canDragTableCard(oppTable, { editable: true, live: false }), true)
+  assert.equal(canDragTableCard(oppFaceDown, { editable: true, live: false }), false)
+  assert.equal(canDragTableCard(oppHiddenHand, { editable: true, live: false }), false)
+
+  // Read-only (spectator / companion): nothing is draggable.
+  assert.equal(canDragTableCard(ownDeck, { editable: false, live: true }), false)
+  assert.equal(canDragTableCard(ownDeck, { editable: false, live: false }), false)
+})
+
+test('liveCardMoves builds deck-to-battlefield and deck-to-zone moves for the top library card', () => {
+  const game = {
+    meId: 8,
+    players: [
+      { id: 8, deck: 52 },
+      { id: 21, deck: 50 },
+      { id: 0, deck: 48 },
+      { id: 5, deck: 45 },
+    ],
+    cards: [],
+  }
+  const ownDeck = { uid: 'deck0', zone: 'deck', side: 0, count: 52, hidden: true }
+  const oppDeck = { uid: 'deck1', zone: 'deck', side: 1, count: 50, hidden: true }
+
+  // Drop onto own battlefield at a specific grid position (Permanents row, center column).
+  const ownSeat = seatAt(0, 4)
+  const ownPoint = { x: ownSeat.x, z: ownSeat.z }
+  const ownTarget = dropTargetAt(game, ownPoint)
+  assert.deepEqual(ownTarget, { side: 0, zone: 'table' })
+  assert.deepEqual(liveCardMoves(game, [ownDeck], ownTarget, ownPoint), [
+    { startPlayerId: 8, startZone: 'deck', cardId: 0, targetPlayerId: 8, targetZone: 'table', x: 6, y: 1 },
+  ])
+
+  // Drop onto own battlefield Lands row honors the dropped row and column.
+  const landPoint = { x: ownSeat.x, z: ownSeat.z + ownSeat.sign * ownSeat.scale * 1.85 }
+  assert.deepEqual(liveCardMoves(game, [ownDeck], { side: 0, zone: 'table' }, landPoint), [
+    { startPlayerId: 8, startZone: 'deck', cardId: 0, targetPlayerId: 8, targetZone: 'table', x: 6, y: 2 },
+  ])
+
+  // Drop onto opponent battlefield (including player ID 0) and opponent portrait (point = null).
+  const oppSeat = seatAt(2, 4)
+  const oppPoint = { x: oppSeat.x, z: oppSeat.z - oppSeat.sign * oppSeat.scale * 1.85 }
+  assert.deepEqual(liveCardMoves(game, [ownDeck], { side: 2, zone: 'table' }, oppPoint), [
+    { startPlayerId: 8, startZone: 'deck', cardId: 0, targetPlayerId: 0, targetZone: 'table', x: 6, y: 0 },
+  ])
+  assert.deepEqual(liveCardMoves(game, [ownDeck], { side: 2, zone: 'table' }, null), [
+    { startPlayerId: 8, startZone: 'deck', cardId: 0, targetPlayerId: 0, targetZone: 'table', x: -1, y: 0 },
+  ])
+
+  // Drop onto own graveyard, exile, command zone, or hand.
+  for (const zone of ['grave', 'rfg', 'stack', 'hand']) {
+    assert.deepEqual(liveCardMoves(game, [ownDeck], { side: 0, zone }), [
+      { startPlayerId: 8, startZone: 'deck', cardId: 0, targetPlayerId: 8, targetZone: zone, x: 0, y: 0 },
+    ])
+  }
+
+  // Dropping back onto deck, onto opponent non-table zones, dragging opponent deck, or empty deck produce no move.
+  assert.deepEqual(liveCardMoves(game, [ownDeck], { side: 0, zone: 'deck' }), [])
+  for (const zone of ['hand', 'grave', 'rfg', 'stack', 'deck']) {
+    assert.deepEqual(liveCardMoves(game, [ownDeck], { side: 2, zone }), [])
+  }
+  assert.deepEqual(liveCardMoves(game, [oppDeck], { side: 0, zone: 'table' }, ownPoint), [])
+  const emptyGame = { ...game, players: [{ id: 8, deck: 0 }, ...game.players.slice(1)] }
+  assert.deepEqual(liveCardMoves(emptyGame, [ownDeck], { side: 0, zone: 'table' }, ownPoint), [])
 })
