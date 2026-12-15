@@ -247,7 +247,7 @@ export async function tabletop(canvas, events) {
     hover,
     drag,
     previewArc = null,
-    playmatEnabled = Boolean(events.playmatGrid),
+    playmatEnabled = events.playmatGrid !== false,
     playmatMesh = null,
     playmatKey = '',
     lastClick = null,

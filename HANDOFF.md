@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-14 — Default playmat grid to on
+
+- Enabled the playmat grid overlay by default (`loadPlaymatGrid` / `savePlaymatGrid` in `src/playmats.js`, wired into `src/ui.js`, `src/table.js`, and `src/index.html`) whenever `manticore:playmatGrid` is unset or storage is unavailable, while preserving saved `'0'` opt-outs.
+- Added unit tests in `test/playmats.test.js` covering default-on behavior, saved opt-out/opt-in persistence, and blocked storage fallback.
+- Verified `0c6cc62` integrated with `3cd13af` on `0.5.1` with 169/169 tests, desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-14 — Lower desktop hand screen threshold to 15 cards
 
 - Lowered the desktop `needsHandScreen()` cutoff in `src/layout.js` from 28 to 15 cards (`handFanLimit = 15`), switching to the dedicated Hand submenu at 16+ cards while keeping the 28-card `handRenderLimit` for opponent hands and preserving the small-viewport trigger (`<= 720px` wide or `<= 500px` high).

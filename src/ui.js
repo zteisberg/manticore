@@ -72,7 +72,7 @@ import {
 import { liveCardMoves } from './card-moves.js'
 import { loadBoard, saveBoard } from './board-layout.js'
 import { setupBoardEditor } from './board-editor.js'
-import { setupPlaymats } from './playmats.js'
+import { setupPlaymats, loadPlaymatGrid, savePlaymatGrid } from './playmats.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
 import { animateMenuHair } from './menu-hair.js'
@@ -283,13 +283,7 @@ let step = 0,
   previewCard = null,
   drawerState = loadDrawerState(typeof localStorage !== 'undefined' ? localStorage : null),
   drawerChatSignature = '',
-  playmatGrid = (() => {
-    try {
-      return localStorage.getItem('manticore:playmatGrid') === '1'
-    } catch {
-      return false
-    }
-  })(),
+  playmatGrid = loadPlaymatGrid(),
   board = loadBoard(),
   handSort = loadHandSortSettings(),
   handManualOrder = [],
@@ -3004,9 +2998,7 @@ el('optHandAutoSort').onchange = () => setHandAutoSort(el('optHandAutoSort').che
 el('optHandSortBy').onchange = () => setHandSortBy(el('optHandSortBy').value)
 el('optPlaymatGrid').onchange = () => {
   playmatGrid = el('optPlaymatGrid').checked
-  try {
-    localStorage.setItem('manticore:playmatGrid', playmatGrid ? '1' : '0')
-  } catch {}
+  savePlaymatGrid(playmatGrid)
   table?.setPlaymatGrid(playmatGrid)
 }
 el('optSoundEnabled').onchange = () => {
