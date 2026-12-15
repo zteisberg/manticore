@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-14 — Expand battlefield horizontally on right-edge drag
+
+- Added right-edge horizontal grid expansion (`battlefieldExpandTarget`, `fieldGridWidth`, `MAX_GRID_COL` in `src/layout.js`, wired into `dropTargetAt`, `worldToGrid`, and `src/card-moves.js`) so dragging a card onto the right edge (and slight outer margin clear of adjacent piles) of a row whose rightmost column is occupied expands the battlefield to a new column (`col = width`, up to 25 columns) instead of forcing a stack on column `width - 1`, while keeping center drops stacking, avoiding self-drag runaway when dragging the sole card in the rightmost column, allowing unstacking out of a stacked rightmost column, and respecting auto-placed hand lands.
+- Added an animated right-edge glow border (`expandEdgeGlow`) and row-aligned outward chevron cue (`expandRowCue`) in `src/table.js` while drag-hovering an expandable right edge in live games, and updated the optional playmat grid column tick marks to follow each seat's live column width.
+- Verified `f94d2dd` integrated with `f381cf0` on `0.5.1` with 177/177 tests (`test/board.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and simulated 2-player and 4-player live Electron captures checking stack hover, expand edge glow, outgoing `x = 15, y = 0` commands, and 6-column expansion. No new Windows package.
+
 ### 2026-12-14 — Capture Ctrl+T in web fullscreen and add Alt+T token shortcut
 
 - Added `src/shortcuts.js` (`createTokenKeyboardLock`, `resolveTokenLockCode`, `isCtrlTokenShortcut`, `isAltTokenShortcut`, `tokenButtonShortcut`) and wired `src/web/bridge.js` to acquire the W3C Keyboard Lock API for the layout-mapped `T` key (`KeyT`) upon entering JS fullscreen and release it on fullscreen exit (`fullscreen()` / `fullscreenchange`), allowing `Ctrl+T` to open Create Token instead of a new tab in Chromium fullscreen without locking `Esc` or other browser keys.

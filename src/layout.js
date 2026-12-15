@@ -174,11 +174,60 @@ function battlefield(cards) {
   return { hosts: field.filter((c) => !attached.has(c.uid)), stacks }
 }
 
+export const MAX_GRID_COL = 24
+const RIGHT_EDGE_EXPAND_PAD = 0.38
+
 function fieldGrid(hosts, side, multi) {
   const field = hosts.filter((c) => c.side === side)
   const width = Math.max(5, ...field.map((c) => Math.floor((c.gx || 0) / 3) + 1))
   const step = Math.min(2.3, (multi ? 10.55 : 11.15) / width)
   return { field, width, step }
+}
+
+export function fieldGridWidth(game, side) {
+  const total = Math.max(2, game.players.length)
+  return fieldGrid(battlefield(game.cards).hosts, side, total > 2).width
+}
+
+function battlefieldRow(seat, z) {
+  return Math.max(0, Math.min(2, Math.round((z - seat.z) / (seat.sign * seat.scale * 1.85) + 1)))
+}
+
+export function battlefieldExpandTarget(game, side, p, board, excludeUids = null) {
+  if (!p || !game?.players?.length || side < 0 || side >= game.players.length) return null
+  const total = Math.max(2, game.players.length)
+  const multi = total > 2
+  const seat = seatAt(side, total)
+  const frame = battlefieldFrame(seat, side, total, board)
+  if (Math.abs(p.z - frame.z) > frame.halfH) return null
+  const { field, width, step } = fieldGrid(battlefield(game.cards).hosts, side, multi)
+  if (width > MAX_GRID_COL) return null
+  const lastCol = width - 1
+  const gy = battlefieldRow(seat, p.z)
+  const lastColOccupied = field.some(
+    (c) =>
+      c.gx != null &&
+      Math.floor(Math.max(0, c.gx) / 3) === lastCol &&
+      Math.max(0, Math.min(2, c.gy ?? 0)) === gy &&
+      (!excludeUids || !excludeUids.has(c.uid)),
+  )
+  if (!lastColOccupied) return null
+  const lastColX = frame.x + lastCol * 0.5 * step * seat.scale
+  const rightX = frame.x + frame.halfW
+  const minX = (lastColX + rightX) * 0.5
+  const maxX = rightX + RIGHT_EDGE_EXPAND_PAD * seat.scale
+  if (p.x < minX || p.x > maxX) return null
+  return {
+    side,
+    col: width,
+    gx: width * 3,
+    gy,
+    width,
+    frame,
+    edgeX: rightX,
+    rowZ: seat.z + seat.sign * (gy - 1) * 1.85 * seat.scale,
+    scale: seat.scale,
+  }
 }
 
 export function layout(game, board) {
@@ -369,7 +418,7 @@ export function handDropZ(game) {
 export function isHandDrop(game, p) {
   return p.z >= handDropZ(game)
 }
-export function dropTargetAt(game, p, under = null, board) {
+export function dropTargetAt(game, p, under = null, board, excludeUids = null) {
   const total = Math.max(1, game.players.length)
   if (
     under &&
@@ -413,22 +462,31 @@ export function dropTargetAt(game, p, under = null, board) {
   }
   // Only change control inside a battlefield. Empty space between seats is ambiguous.
   for (let side = 0; side < total; side++) {
-    const frame = battlefieldFrame(seatAt(side, layoutTotal), side, layoutTotal, board)
-    if (Math.abs(p.x - frame.x) <= frame.halfW && Math.abs(p.z - frame.z) <= frame.halfH)
+    const seat = seatAt(side, layoutTotal)
+    const frame = battlefieldFrame(seat, side, layoutTotal, board)
+    if (
+      p.x >= frame.x - frame.halfW &&
+      p.x <= frame.x + frame.halfW + RIGHT_EDGE_EXPAND_PAD * seat.scale &&
+      Math.abs(p.z - frame.z) <= frame.halfH &&
+      (p.x <= frame.x + frame.halfW || battlefieldExpandTarget(game, side, p, board, excludeUids))
+    )
       return { side, zone: 'table' }
   }
   return null
 }
-export function dropZoneAt(game, p, under = null, board) {
-  return dropTargetAt(game, p, under, board)?.zone ?? 'table'
+export function dropZoneAt(game, p, under = null, board, excludeUids = null) {
+  return dropTargetAt(game, p, under, board, excludeUids)?.zone ?? 'table'
 }
-export function worldToGrid(game, side, p, board) {
-  const total = game.players.length
+export function worldToGrid(game, side, p, board, excludeUids = null) {
+  const total = Math.max(2, game.players.length)
   const multi = total > 2
-  const { sign, x, z: cz, scale: s } = seatAt(side, total)
+  const seat = seatAt(side, total)
+  const { x, scale: s } = seat
   const cx = x + fieldOffset(side, total, board)
+  const gy = battlefieldRow(seat, p.z)
+  const expand = battlefieldExpandTarget(game, side, p, board, excludeUids)
+  if (expand) return { gx: expand.gx, gy: expand.gy }
   const { width, step } = fieldGrid(battlefield(game.cards).hosts, side, multi)
-  const gy = Math.max(0, Math.min(2, Math.round((p.z - cz) / (sign * s * 1.85) + 1)))
-  const col = Math.max(0, Math.min(24, Math.round((p.x - cx) / (s * step) + (width - 1) * 0.5)))
+  const col = Math.max(0, Math.min(MAX_GRID_COL, Math.round((p.x - cx) / (s * step) + (width - 1) * 0.5)))
   return { gx: col * 3, gy }
 }
