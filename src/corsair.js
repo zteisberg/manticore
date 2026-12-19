@@ -64,57 +64,6 @@ function scrolls(parent, maps) {
   }
 }
 
-// The dashed red course is laid on the flat ocean between the islands.
-function route(part) {
-  const points = [
-    [-9.97, -5.5],
-    [-9.37, -6.78],
-    [-7.82, -7.27],
-    [-4.35, -7.7],
-    [-1.4, -7.48],
-    [1.8, -6.82],
-    [4.3, -7.66],
-    [6.55, -6.91],
-    [8.98, -7.17],
-    [10.2, -6.29],
-    [9.92, -4.5],
-    [9.87, -2.98],
-    [10.27, -0.69],
-    [10.02, 1.72],
-    [10.32, 3.15],
-    [9.93, 5.55],
-    [9.07, 6.54],
-    [8, 7.6],
-    [5.47, 7.89],
-    [3.23, 7.15],
-    [1.04, 7.72],
-    [-1.5, 7.45],
-    [-4.12, 7.8],
-    [-6.17, 7.23],
-    [-8.13, 7.53],
-    [-10.56, 5.41],
-    [-11.8, 3.73],
-    [-10.01, 2.18],
-    [-9.97, 0.39],
-    [-10.1, -1.64],
-    [-9.91, -3.8],
-  ]
-  const path = new T.CatmullRomCurve3(
-    points.map(([x, z]) => new T.Vector3(x, 0.013, z)),
-    true,
-  )
-  const n = Math.ceil(path.getLength() / 0.33)
-  for (let i = 0; i < n; i++) {
-    const p = path.getPointAt(i / n),
-      dir = path.getTangentAt(i / n)
-    const yaw = Math.atan2(dir.x, dir.z)
-    part(box, 'linen', p.x, 0.014, p.z, 0.066, 0.009, 0.216, 0, yaw, 0, 0x6d150f)
-    part(box, 'linen', p.x, 0.022, p.z, 0.051, 0.012, 0.203, 0, yaw, 0, 0xff5634)
-  }
-  for (const yaw of [-0.81, 0.81])
-    part(box, 'linen', 10.28, 0.03, 0.65, 0.12, 0.024, 0.74, 0, yaw, 0, 0xff3820)
-}
-
 function harbor(part, x, z, side) {
   // The harbors face the near player. Stagger their streets on either side
   // of a domed customs house and an arcaded waterfront.
@@ -375,7 +324,8 @@ export function archipelago(part, parent, random, effects, maps, rocks, volcano)
   const { foam, waterfall, spray, finish } = chartWater(parent, time)
   const spots = []
   scrolls(parent, maps)
-  route(part)
+  for (const yaw of [-0.81, 0.81])
+    part(box, 'linen', 10.18, 0.03, 0.65, 0.09, 0.024, 0.56, 0, yaw, 0, 0xff3820)
   function palm(x, y, z, s) {
     const yaw = random() * tau
     part(stalk, 'bark', x, y + s * 0.45, z, 0.059 * s, s, 0.059 * s, 0, yaw)
@@ -455,11 +405,11 @@ export function archipelago(part, parent, random, effects, maps, rocks, volcano)
     g.computeVertexNormals()
     part(g, 'sand', x, -0.072, z, w, h + 0.072, d, 0, 0, 0, 0xffe4aa)
     foam(x, z, w * 1.09, d * 1.09, seed)
-    spots.push([x, z, w * 1.27, d * 1.27, 0.53])
+    spots.push([x, z, w * 1.22, d * 1.22, 0.32])
     for (let j = 0; j < Math.ceil(8 * (w + d)); j++) {
       const a = j * 2.4
       const r = coastline(a, seed)
-      const size = (0.056 + 0.194 * random()) * Math.min(1, w + d)
+      const size = (0.037 + 0.147 * random()) * Math.min(1, w + d)
       part(
         rocks[j % 6],
         j % 5 ? 'granite' : 'moss',
@@ -579,6 +529,8 @@ export function archipelago(part, parent, random, effects, maps, rocks, volcano)
     [-12.38, -7.98, 0.52, 0.39, 0.59],
     [-9.82, -7.79, 0.87, 0.46, 0.72],
     [-8.49, -8.12, 0.32, 0.25, 0.32],
+    [-5.54, -7.87, 0.81, 0.32, 0.63],
+    [-9.31, -6.94, 0.51, 0.29, 0.51],
     [-2.47, -8.34, 0.46, 0.31, 0.42],
     [-0.61, -7.86, 1.12, 0.55, 0.91],
     [1.06, -8.24, 0.39, 0.26, 0.53],
@@ -599,10 +551,10 @@ export function archipelago(part, parent, random, effects, maps, rocks, volcano)
     [-9.07, 7.85, 0.43, 0.28, 0.46],
     [-11.18, 8.11, 0.44, 0.27, 0.45],
   ]) {
-    island(x, z, w, d, 0.16)
-    part(rocks[2], 'moss', x, 0.17, z, 0.69 * w, 0.15, 0.71 * d)
-    palm(x - 0.17 * w, 0.21, z, s)
-    if (w > 0.59) palm(x + 0.44 * w, 0.17, z + 0.07, s * 0.7)
+    island(x, z, w * 0.83, d * 0.86, 0.113)
+    part(rocks[2], 'moss', x - w * 0.15, 0.106, z, 0.47 * w, 0.108, 0.53 * d)
+    palm(x - 0.17 * w, 0.14, z, s)
+    if (w > 0.59) palm(x + 0.38 * w, 0.106, z + 0.04, s * 0.7)
   }
   for (const [x, z, s] of [
     [9.53, 7.62, 1.12],

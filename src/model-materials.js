@@ -193,7 +193,7 @@ export function dressProps(root) {
 
 // Batch fixed pieces by material, retaining authored normals, UVs and
 // ambient shading. The source shapes are never uploaded individually.
-export function landscape(maps) {
+export function landscape(maps, chart = false) {
   const batches = new Map()
   const rotation = new T.Quaternion(),
     euler = new T.Euler(),
@@ -267,6 +267,33 @@ export function landscape(maps) {
         geo.setAttribute(name, new T.Float32BufferAttribute(array, size))
       geo.setIndex(b.indices)
       const material = finishMaterial(maps, layer, { vertexColors: true })
+      if (chart && layer === 'granite') {
+        const light = material.onBeforeCompile
+        material.customProgramCacheKey = () => 'chart-ink'
+        material.bumpScale = 0.22
+        material.onBeforeCompile = (shader) => {
+          light(shader)
+          shader.fragmentShader = shader.fragmentShader
+            .replace(
+              '#include <map_fragment>',
+              `#include <map_fragment>
+              // Warm gouache washes over the textured sand, stone and stucco.
+              vec2 tile = floor(vMapUv*4.0);
+              if(tile == vec2(1,1)) diffuseColor.rgb = vec3(0.95,0.71,0.37) + 0.36*diffuseColor.rgb;
+              if(tile == vec2(1,2)) diffuseColor.rgb += vec3(0.37,0.26,0.11);
+              if(tile == vec2(0,3)) diffuseColor.rgb = vec3(0.11,0.091,0.083) + diffuseColor.rgb*0.97;
+              if(tile == vec2(2,2)) diffuseColor.rgb += vec3(0.14,0.079,0.045);
+            `,
+            )
+            .replace(
+              '#include <opaque_fragment>',
+              `
+              float contour = smoothstep(0.06,0.29,abs(dot(geometryNormal,geometryViewDir)));
+              outgoingLight = mix(vec3(0.036,0.014,0.016),outgoingLight + diffuseColor.rgb*0.18,0.12+contour*0.88);
+              #include <opaque_fragment>`,
+            )
+        }
+      }
       delete material.userData.cell
       if (layer === 'lava') {
         material.emissive.setHex(0xffd3a8)

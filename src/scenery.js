@@ -17,20 +17,29 @@ const lighting = {
     diffuseColor.rgb += vec3(0.0, 0.1, 0.065) * edge * pow(veil * 0.5 + 0.5, 5.0);
   `,
   tides: `
-    // Continue the open sea out past the printed islands. Preserve the original
-    // scale of the rose and rhumb lines through the middle of the chart.
+    // Fit the original engraved coasts to the widened paper. Keep the rose
+    // circular, spreading only the open water on either side of it.
     vec2 p = (uv - 0.5) * vec2(27.6,17.8);
     vec2 a = abs(p);
-    float border = max(smoothstep(4.8,6.35,a.x), smoothstep(4.1,6.34,a.y));
+    float extent = min(a.x,3.0)/27.6 + clamp(a.x-3.0,0.0,6.65)*0.022 + max(0.0,a.x-9.65)*0.062;
+    vec2 chartUv = vec2(0.5+sign(p.x)*extent,0.5+p.y/17.78);
+    // Register the west lighthouse and arch with the feet of the models.
+    chartUv.y += 0.041*smoothstep(9.25,11.4,-p.x)*(1.0-smoothstep(3.4,6.2,a.y));
+    vec3 painted = texture2D(map,chartUv).rgb;
+    // Clear the painted tentacles under the moving kraken and retain the
+    // original flowers, reef foam and coral between the modeled islands.
+    float bay = smoothstep(0.697,0.74,chartUv.x)*smoothstep(0.675,0.718,chartUv.y);
+    bay *= 1.0-smoothstep(0.937,0.964,chartUv.y);
     vec2 patchUv = abs(fract(p*vec2(0.041,0.052)+0.5)*2.0-1.0);
     vec3 ink = texture2D(map, vec2(0.592,0.226) + patchUv * vec2(0.115,0.246)).rgb;
-    vec3 sea = mix(diffuseColor.rgb, ink, border);
+    vec3 sea = mix(painted, ink, bay);
     float coast = max(smoothstep(8.7,11.9,a.x),smoothstep(6.1,8.55,a.y));
     vec2 q = p + 0.22*sin(p.yx*2.4+t*0.46) + 0.06*cos(p*6.8-t);
     float swell = sin(q.y*6.7 + 2.8*sin(q.x*2.1+t) + 1.7*t);
     float wave = cos(q.x*4.3 - t + 2.0*cos(q.y*2.6));
     float sun = pow(max(0.0,0.5+0.25*(swell+wave)), 11.0);
-    sea += vec3(0.12,0.32,0.28)*sun*(0.035+coast) + vec3(0.002,0.084,0.065)*coast;
+    float water = smoothstep(0.0,0.065,sea.b-sea.r);
+    sea += water*(vec3(0.12,0.32,0.28)*sun*(0.035+coast) + vec3(0.002,0.054,0.046)*coast);
     // Water-stained vellum, paired rules and alternating scale marks.
     float grain = clamp((ink.b-0.061)*6.0,-0.36,0.32);
     float d = min(13.59-a.x,8.79-a.y);
