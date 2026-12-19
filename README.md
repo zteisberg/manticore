@@ -44,7 +44,7 @@ Each illustrated playmat has an animated sky. Watch the stars twinkle over Astro
 
 Press **C** to cycle to Cinematic and zoom out to see more of the horizon. The sky and scenery pause when your system requests reduced motion. For a simpler table, choose Slate, Navy, Pine or Wine felt. The playmat grid and board layout work with every option.
 
-Click or tap the scenery around the edges. Tap the windmill again to build speed or coax a spray of lava from a crater. On Corsair’s Chart, rock the ship, spin its compass or tap the kraken’s head or arms to make its tentacles swing. Try the butterflies, candles, coins, floating gems and ice crystals too. These effects stay local to your view and leave your selected cards alone.
+Click or tap the scenery around the edges. Tap the windmill again to build speed. On Caldera, tap either volcano three times to make it erupt, or tap a smaller lava pit once for a splash. On Corsair’s Chart, rock the ship, spin its compass or tap the kraken’s head or arms to make its tentacles swing. Try the butterflies, candles, coins, floating gems and ice crystals too. These effects stay local to your view and leave your selected cards alone.
 
 On Frostfall, tap the glowing snowflake on the right three times to build a snowman. Tap the snowman again to scatter the snow. On the left, tap the hanging icicle four times to shake it loose. It starts growing back two seconds after it shatters.
 

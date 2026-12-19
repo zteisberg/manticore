@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
 import { finishMaterial, landscape } from './model-materials.js'
-import { lavaBurst, pulse } from './playmat-effects.js'
+import { pulse } from './playmat-effects.js'
 import { frostfallProps } from './frostfall.js'
 import { kraken } from './kraken.js'
 
@@ -652,67 +652,7 @@ function orchard(root, { tick, onTap }, maps) {
   tick.push(drift(root, 0xffe78b, 0.17, 0.08))
 }
 
-function caldera(root, effects, maps) {
-  const { tick } = effects
-  const basalt = finishMaterial(maps, 'basalt', { roughness: 0.66 })
-  const magma = finishMaterial(maps, 'lava', {
-      emissive: 0xffbd69,
-      emissiveMap: maps.surfaces,
-      emissiveIntensity: 1.9,
-    }),
-    sparks = luminous(0xffea88)
-  for (const side of [-1, 1]) {
-    const vent = group(root, side * 11.16, 0, side * 2.46)
-    vent.scale.setScalar(side === 1 ? 0.83 : 0.96)
-    // Uneven overlapping basalt columns form the rim around each lava pool.
-    for (let i = 0; i < 13; i++) {
-      const a = (tau * i) / 13
-      const h = 0.61 + 0.24 * sin(i * 17) - 0.16 * cos(a)
-      const r = 0.23 + 0.085 * sin(i * 9)
-      const rock = turned(
-        vent,
-        basalt,
-        [
-          [0.52, -0.05],
-          [0.44, h * 0.36],
-          [r * 1.16, h * 0.86],
-          [r, h],
-          [0, h * 1.04],
-        ],
-        6 + (i % 3),
-      )
-      rock.position.x = 0.95 * sin(a)
-      rock.position.z = 0.95 * cos(a)
-      rock.rotation.set(-0.22 * cos(a) + 0.14 * sin(i * 5), a, 0.24 * sin(a))
-    }
-    const pool = cylinder(vent, magma, 0.86, 0.75, 0.23, 0.39, 32)
-    const heat = light(vent, 0xff5010, 9, 0.96)
-    const lava = radiance(vent, 0xffcd46, 2.1, 0, 0.59, 0, 1)
-    const flare = radiance(vent, 0xff4800, 3.9, 0, 1, 0)
-    const age = lavaBurst(vent, effects, 0, 0.5, 0, 1)
-    tick.push((t) => {
-      const heatWave = sin(2 * t + side) + 0.4 * cos(5.2 * t)
-      const burst = pulse(age(), 0.7)
-      pool.position.y = 0.38 + 0.068 * heatWave + 0.15 * burst
-      lava.scale.setScalar(2.3 + 0.4 * heatWave + burst)
-      heat.intensity = 8 + 2.6 * heatWave + 13 * burst
-      flare.material.opacity = 0.73 + 0.16 * heatWave + 0.26 * burst
-    })
-    for (let i = 0; i < 11; i++) {
-      const drop = mesh(vent, new T.IcosahedronGeometry(0.054 + i * 0.004), i % 2 ? magma : sparks)
-      const a = (tau * i) / 11
-      tick.push((t) => {
-        const u = (t * (0.63 + 0.17 * sin(i)) + i * 0.27) % 1
-        const arc = 4 * u * (1 - u)
-        drop.position.set(
-          0.66 * u * sin(a),
-          pool.position.y + 0.08 + (0.89 + 0.52 * sin(4 * i)) * arc,
-          0.66 * u * cos(a),
-        )
-        drop.scale.set(arc, arc * (1 + Math.abs(2 * u - 1)), arc)
-      })
-    }
-  }
+function caldera(root, { tick }) {
   tick.push(drift(root, 0xff8624, 0.25, 0.32, 175))
 }
 

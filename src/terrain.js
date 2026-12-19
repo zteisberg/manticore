@@ -8,7 +8,7 @@ import { millPlants } from './mill-plants.js'
 import { archipelago } from './corsair.js'
 import { frostShore } from './frost-shore.js'
 import { snowPatch, overhang } from './frostfall.js'
-import { lavaBurst } from './playmat-effects.js'
+import { caldera } from './caldera.js'
 
 const tau = Math.PI * 2
 const { sin, cos } = Math
@@ -613,43 +613,6 @@ function crater(seed) {
 }
 const volcano = crater(3)
 
-function caldera(part, parent, random, effects) {
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 14; i++) {
-      const x = side * (10.48 + 0.61 * (i % 4) + 0.11 * sin(i))
-      const z = side * (-4.82 + 0.55 * Math.floor(i / 4))
-      const h = 0.37 + 1.78 * random()
-      part(column, 'basalt', x, h / 2, z, 0.38, h, 0.38, 0, i, 0.08 * sin(i))
-      part(rocks[i % 6], 'lava', x, 0.17, z, 0.49, 0.31, 0.52)
-    }
-    const x = side * 11.29,
-      z = side * 6.57
-    part(volcano, 'basalt', x, 0, z, 1.36, 1.62, 1.36)
-    part(pillar, 'lava', x, 1.49, z - 0.16, 0.46, 0.12, 0.46)
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4
-      part(
-        rocks[i % 6],
-        'basalt',
-        x + 1.06 * cos(a),
-        0.16,
-        z + 1.06 * sin(a),
-        0.37,
-        random() * 0.5 + 0.1,
-        0.37,
-      )
-    }
-    radiance(parent, 0xff530a, 3.2, x, 1.78, z, 1)
-    radiance(parent, 0xffdf44, 1.4, x, 1.65, z, 1)
-    lavaBurst(parent, effects, x, 1.49, z - 0.16, 0.89)
-  }
-}
-const column = sculpt(new T.CylinderGeometry(0.86, 1, 1, 7, 4), (x, y, z) => [
-  x,
-  y + 0.048 * sin(5 * x + z) + 0.09 * z,
-  z,
-])
-
 // Chisel a windward bevel and an uneven crown into each broken floe.
 // A fitted snow cap follows the same footprint with a softer, overhanging lip.
 function floeShapes(seed) {
@@ -960,15 +923,15 @@ const regions = {
   hollow: [ruins, 'granite', 'moss'],
   meadow: [orchard],
   tides: [islands],
-  caldera: [caldera, 'basalt', 'lava'],
   frost: [glacier],
 }
 
 export function terrain(parent, id, maps, effects) {
-  const [build, low, high] = regions[id]
-  const { part, finish } = landscape(maps, id === 'tides')
   let seed = 911
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  if (id === 'caldera') return caldera(parent, maps, effects, random)
+  const [build, low, high] = regions[id]
+  const { part, finish } = landscape(maps, id === 'tides')
   if (low) {
     for (const side of [-1, 1]) {
       for (let i = 0; i < 100; i++) {
