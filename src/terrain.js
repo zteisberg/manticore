@@ -966,7 +966,7 @@ const regions = {
 
 export function terrain(parent, id, maps, effects) {
   const [build, low, high] = regions[id]
-  const { part, finish } = landscape(maps)
+  const { part, finish } = landscape(maps, id === 'tides')
   let seed = 911
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   if (low) {
