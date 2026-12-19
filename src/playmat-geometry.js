@@ -7,9 +7,9 @@ const halfWidth = 13.8,
   halfHeight = 8.9
 const tau = 2 * Math.PI
 
-function outline(radius) {
-  const w = halfWidth - radius,
-    h = halfHeight - radius
+function outline(radius, extra = 0) {
+  const w = halfWidth + extra - radius,
+    h = halfHeight + extra - radius
   const path = []
   for (let i = 0; i < 4; i++) {
     const x = i === 0 || i === 3 ? w : -w
@@ -86,19 +86,21 @@ function mountainFootprint(x, ny) {
 // The Frostfall shoreline follows the same outline as the edge of the lake.
 export function playmatContour({ id, color }) {
   const tailored = Boolean(color) || id === 'classic'
-  const radius = tailored ? 1.26 : 2.12
-  const path = outline(radius)
   const chart = id === 'tides'
+  const radius = tailored ? 1.26 : chart ? 1.55 : 2.12
+  const path = outline(radius, chart ? 1 : 0)
   // Periodic detail meets cleanly at the seam and stays put on reload.
   const contour = path.map(([cx, cy, nx, ny], i) => {
     const a = (i * tau) / path.length
     const ripple = (k) => Math.sin(k * a)
     const swell = 0.55 * ripple(9) + 0.26 * ripple(17) + 0.19 * ripple(31)
     const chip = 0.5 * ripple(44) + 0.3 * ripple(83) + 0.2 * ripple(113)
-    const inset = tailored ? 0.02 : (chart ? 0.18 : 0.42) * (1 + swell + chip * 0.38)
+    const inset = tailored ? 0.02 : chart ? 0.15 * (1 + swell + chip) : 0.42 * (1 + swell + chip * 0.38)
     const hand = ny > 0 && cx < 0 && cx > -10
     // Water must stay at lake level even under the lowest banks.
-    const rise = (chart || hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
+    const rise = chart
+      ? ny * ny * Math.max(0, 0.21 + 0.18 * swell + 0.09 * chip)
+      : (hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
     const lift = id === 'frost' ? 0 : tailored ? 0.025 : rise
     // Leave a little width between rows even in the deepest notch.
     const extension = id === 'frost' ? mountainFootprint(cx, ny) : 0
@@ -112,7 +114,7 @@ export function playmatGeometry(theme) {
   const { id, color } = theme
   const { contour, radius, rocky } = playmatContour(theme)
   const [base, accent] = (edges[id] ?? [color, color]).map((c) => new T.Color(c))
-  const depth = color ? 0.29 : rocky ? 1.04 : 0.62
+  const depth = color ? 0.29 : rocky ? 1.04 : id === 'tides' ? 0.095 : 0.62
   const face = strip(),
     wall = strip()
   const white = new T.Color()
@@ -165,9 +167,9 @@ export function playmatGeometry(theme) {
   ]) {
     for (const { cx, cy, nx, ny, r, lift, chip, swell } of contour) {
       const rough = rocky ? chip * 0.15 * Math.sin(Math.PI * level) : 0
-      const d = r + out + rough
+      const d = r + (id === 'tides' ? -0.04 + (out + 0.04) * 0.15 : out + rough)
       const top = meadow ? meadowHeight(cx + nx * (r - 0.04), -cy - ny * (r - 0.04)) : lift * 0.76
-      const z = top * (1 - level) - depth * level
+      const z = top * (id === 'tides' ? 1 : 1 - level) - depth * level
       const tint = base.clone().lerp(accent, trim * (rocky ? 0.65 + 0.35 * swell : 1))
       wall.vertex(cx + nx * d, cy + ny * d, z, tint.multiplyScalar(light * (rocky ? 1 + chip * 0.45 : 1)))
     }

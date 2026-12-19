@@ -5,6 +5,7 @@ import { mesh, radiance } from './paint.js'
 import { landscape } from './model-materials.js'
 import { bridgeZ, channel, meadowHeight, millStream } from './mill-stream.js'
 import { millPlants } from './mill-plants.js'
+import { archipelago } from './corsair.js'
 import { frostShore } from './frost-shore.js'
 import { snowPatch, overhang } from './frostfall.js'
 import { lavaBurst } from './playmat-effects.js'
@@ -96,84 +97,10 @@ function ruins(part, parent) {
   }
 }
 
-function palm(part, x, y, z, s) {
-  part(tower, 'bark', x, y + s * 0.45, z, 0.066 * s, s, 0.066 * s, 0, 0, 0.14)
-  for (let j = 0; j < 10; j++) {
-    const a = (tau * j) / 10
-    part(
-      spray,
-      'palm',
-      x - 0.07 * s,
-      y + s * 0.93,
-      z,
-      s * 0.38,
-      s * 0.55,
-      s * 0.55,
-      j % 2 ? 1.47 : 0.89,
-      a,
-      0.12 * sin(j),
-    )
-  }
-}
-
-function islands(part, parent, random, effects) {
-  for (const [x, z, s] of [
-    [-11.46, -5.7, 1.14],
-    [-11.5, 0, 0.88],
-    [11.32, 3.37, 1.02],
-    [8.4, 7.16, 0.72],
-    [-11.91, 6.07, 0.57],
-    [5.4, -7.62, 0.63],
-  ]) {
-    part(rocks[1], 'sand', x, 0.06, z, 1.43 * s, 0.22 * s, s)
-    part(rocks[3], 'moss', x, 0.18, z, 1.18 * s, 0.33 * s, s * 0.86)
-    for (let j = 0; j < 24; j++) {
-      const a = (j * tau) / 24,
-        r = 0.17 + 0.15 * random()
-      part(
-        rocks[j % 6],
-        j % 4 ? 'granite' : 'moss',
-        x + 1.07 * s * sin(a),
-        0.1,
-        z + 0.66 * s * cos(a),
-        r * s,
-        r * s * (0.4 + random()),
-        r * s,
-        0,
-        a,
-      )
-    }
-    palm(part, x + 0.71 * s, 0.32 * s, z + 0.28 * s, 0.78 * s)
-    palm(part, x - 0.68 * s, 0.32 * s, z - 0.12 * s, 1.06 * s)
-    if (z < -5 && x < 0) {
-      part(volcano, 'basalt', x, 0.18, z, 0.95, 1.42, 0.93)
-      part(pillar, 'lava', x, 1.46, z, 0.26, 0.04, 0.26)
-      radiance(parent, 0xff6a21, 2.4, x, 1.66, z)
-      lavaBurst(parent, effects, x, 1.46, z, 0.69)
-    } else if (s > 0.8) {
-      part(tower, 'plaster', x, 0.87, z, 0.28, 1.18, 0.28)
-      part(pillar, 'masonry', x, 0.44, z, 0.32, 0.36, 0.32)
-      part(pillar, 'brass', x, 1.44, z, 0.28, 0.11, 0.28)
-      part(pillar, 'linen', x, 1.62, z, 0.17, 0.29, 0.17)
-      for (let i = 0; i < 8; i++)
-        part(
-          pillar,
-          'brass',
-          x + 0.18 * cos((i * tau) / 8),
-          1.61,
-          z + 0.18 * sin((i * tau) / 8),
-          0.018,
-          0.3,
-          0.018,
-        )
-      part(spire, 'tile', x, 1.9, z, 0.33, 0.36, 0.33)
-      radiance(parent, 0xffbf42, 1.2, x, 1.62, z + 0.18)
-      for (const sign of [-1, 1]) {
-        part(block, 'plaster', x + sign * 0.42, 0.57, z + 0.34, 0.31, 0.36, 0.31)
-        part(spire, 'tile', x + sign * 0.42, 0.87, z + 0.34, 0.3, 0.28, 0.3)
-      }
-    }
-  }
+function islands(part, parent, random, effects, maps) {
+  const { spots, time } = archipelago(part, parent, random, effects, maps, rocks, volcano)
+  contactShadows(parent, spots, () => 0)
+  sunbeams(parent, time)
 }
 
 function streamBanks(part, random) {
@@ -437,9 +364,9 @@ function verge(part, random) {
   }
 }
 
-// Ground 3D perimeter props into the meadow with a single batched contact AO
+// Ground 3D perimeter props into the terrain with a single batched contact AO
 // decal mesh. All footprints sit strictly outside the battlefield and columns.
-function contactShadows(parent, spots) {
+function contactShadows(parent, spots, height = meadowHeight) {
   const positions = [],
     uvs = [],
     strengths = [],
@@ -454,7 +381,7 @@ function contactShadows(parent, spots) {
     ]) {
       const px = cx + du * rx,
         pz = cz + dv * rz
-      positions.push(px, meadowHeight(px, pz) + 0.02, pz)
+      positions.push(px, height(px, pz) + 0.02, pz)
       uvs.push(du, dv)
       strengths.push(alpha)
     }

@@ -175,6 +175,48 @@ test('only animated scenery responds, including after the corner moves or the th
   assert.equal(pickAt(room, mat, -10.9, -1.4), undefined)
 })
 
+test('Corsair’s Chart animates the breakers and responds to taps on the kraken head and arms', async (t) => {
+  const { room, mat, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'tides'))
+  const arms = mat.getObjectByName('Kraken tentacles')
+  const falls = mat.getObjectByName('Island waterfalls')
+  const reef = mat.getObjectByName('Reef breakers')
+  const clock = falls.material.uniforms.time
+  assert.equal(clock, reef.material.uniforms.time)
+  assert.equal(mat.getObjectsByProperty('name', 'Rolled parchment').length, 2)
+  assert.ok(pickAt(room, mat, -11.91, -5.95))
+  assert.ok(pickAt(room, mat, 10.81, -2.13))
+  const positions = arms.geometry.attributes.position.array
+  const idle = positions.slice()
+  for (const [x, z] of [
+    [12.09, -5.68],
+    [10.07, -4.94],
+  ]) {
+    const tap = pickAt(room, mat, x, z)
+    assert.equal(typeof tap, 'function')
+    tap()
+    // Hold the idle clock fixed to isolate the tap response.
+    room.update(0, 1.1)
+    assert.ok(positions.some((v, i) => Math.abs(v - idle[i]) > 0.35))
+    room.update(0, 1.5)
+    assert.deepEqual(positions, idle)
+  }
+  room.update(0.37)
+  assert.equal(clock.value, 0.37)
+  const paused = positions.slice()
+  motion.matches = true
+  room.update(1)
+  assert.deepEqual(positions, paused)
+  assert.equal(clock.value, 0.37)
+  assert.equal(pickAt(room, mat, 12.09, -5.68), undefined)
+  motion.matches = false
+  let released = 0
+  for (const obj of [arms, falls, reef]) obj.geometry.addEventListener('dispose', () => released++)
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(released, 3)
+  assert.equal(pickAt(room, mat, 12.09, -5.68), undefined)
+})
+
 test('Summer Mill plants all four edges and freezes wind and current with reduced motion', async (t) => {
   const { room, mat, motion } = setup(t)
   await room.select(playmats.find((m) => m.id === 'meadow'))
@@ -560,6 +602,10 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
       room.align(-0.55, clear)
       for (let step = 0; step < 4; step++) {
         room.update(1.25)
+        if (theme.id === 'tides') {
+          pickAt(room, mat, 12.09, -5.68)()
+          room.update(0.98)
+        }
         if (theme.id === 'frost' && !clear) {
           pickAt(room, mat, 11.06, -1.88)()
           pickAt(room, mat, -10.69, 1.54)()
