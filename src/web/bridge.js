@@ -542,6 +542,9 @@ export function createWebBridge(options = {}) {
       nextTurn: (gameId) => guard(() => standalone.nextTurn(gameId)),
       concede: (gameId, unconcede) => guard(() => standalone.concede(gameId, unconcede)),
       dumpZone: (gameId, opts) => guard(() => standalone.dumpZone(gameId, opts)),
+      changeZoneProperties: (gameId, opts) => guard(() => standalone.changeZoneProperties(gameId, opts)),
+      revealCards: (gameId, opts) => guard(() => standalone.revealCards(gameId, opts)),
+      revealRandomCards: (gameId, opts) => guard(() => standalone.revealRandomCards(gameId, opts)),
       say: (gameId, message) => guard(() => standalone.sayGame(gameId, message)),
     },
   }

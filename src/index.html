@@ -317,7 +317,12 @@
           <button id="shuffleBtn" title="Shuffle library (Ctrl+S)" hidden>Shuffle <kbd>Ctrl S</kbd></button>
           <button id="tokenBtn" title="Create token (Ctrl+T)" hidden>Token <kbd>Ctrl T</kbd></button>
           <button id="rollBtn" title="Roll dice (Ctrl+I)" hidden>Roll dice <kbd>Ctrl I</kbd></button>
-          <button id="moreActionsBtn" title="Mulligan, draw multiple, undo draw, concede" hidden>More</button
+          <button
+            id="moreActionsBtn"
+            title="Mulligan, draw multiple, undo draw, top-card visibility, reveal hand, concede"
+            hidden
+          >
+            More</button
           ><button id="leaveGameBtn" title="Leave this server game and return to the menu" hidden>
             Leave</button
           ><button id="practiceEdit" title="Open the active practice deck in the deck editor" hidden>
@@ -876,6 +881,10 @@
         <dd>Ctrl+S / Ctrl+M / Ctrl+T or Alt+T / Ctrl+I</dd>
         <dt>Library / Commanders / Top N / Graveyard / Chat</dt>
         <dd>F3 / Ctrl+F3 / Ctrl+W / F4 / Shift+Enter</dd>
+        <dt>Always reveal / look at top card</dt>
+        <dd>Right-click library (or Ctrl+N on desktop) / More commands</dd>
+        <dt>Peek at face-down card / reveal cards</dt>
+        <dd>Right-click face-down card, hand card, or library</dd>
         <dt>Phases (Untap…Cleanup) / Next / Pass</dt>
         <dd>F5–F10 / Tab or Ctrl+Space / Ctrl+Enter</dd>
         <dt>Life +1 / −1 (Shift for ±5)</dt>
@@ -1341,6 +1350,14 @@
       <div id="deckViewCards" class="card-grid"></div>
     </dialog>
 
+    <dialog id="revealDialog" class="panel deck-view-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <small id="revealMeta">Revealed cards</small>
+      <h2 id="revealTitle">Revealed cards</h2>
+      <p id="revealHint" hidden></p>
+      <div id="revealCards" class="card-grid"></div>
+    </dialog>
+
     <dialog id="promptDialog" class="panel compact-panel">
       <button class="close" title="Close (Esc)"></button>
       <small id="promptMeta">Action</small>
@@ -1564,6 +1581,40 @@
           title="Put the last drawn card back on top of your library (Ctrl+Shift+D)"
         >
           Undo last draw
+        </button>
+        <button
+          type="button"
+          class="action"
+          id="actAlwaysRevealTop"
+          aria-pressed="false"
+          title="Keep the top card of your library revealed to all players"
+        >
+          Always reveal top card
+        </button>
+        <button
+          type="button"
+          class="action"
+          id="actAlwaysLookTop"
+          aria-pressed="false"
+          title="Privately view the top card of your library at all times"
+        >
+          Always look at top card
+        </button>
+        <button
+          type="button"
+          class="action"
+          id="actRevealHand"
+          title="Reveal your entire hand to all players"
+        >
+          Reveal hand to all
+        </button>
+        <button
+          type="button"
+          class="action"
+          id="actRevealRandomHand"
+          title="Reveal one random card from your hand to all players"
+        >
+          Reveal random hand card
         </button>
         <button
           type="button"

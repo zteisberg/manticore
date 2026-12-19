@@ -861,3 +861,208 @@ test('cross-player MoveCard transfers card across boards, preserves print/state 
   assert.equal(cur.players[1].deck, 100)
   assert.equal(cur.log.at(-1).text, 'put Sol Ring onto top of Nissa’s library')
 })
+
+test('Feed tracks always reveal/look at top card, face-down peeking, and revealed zones', () => {
+  const feed = new Feed()
+  const key = 'standalone-99'
+  const send = (...events) =>
+    feed.packet({
+      key,
+      client: 'standalone',
+      id: 99,
+      event: { game_id: 99, event_list: events },
+    })
+
+  feed.packet({
+    key,
+    client: 'standalone',
+    id: 99,
+    join: { game_info: { game_id: 99 }, player_id: 7, spectator: false },
+  })
+  send({
+    player_id: -1,
+    '[Event_GameStateChanged.ext]': {
+      game_started: true,
+      active_player_id: 7,
+      active_phase: 3,
+      player_list: [
+        {
+          properties: { player_id: 7, user_info: { name: 'Ari' } },
+          zone_list: [
+            {
+              name: 'deck',
+              card_count: 50,
+              always_reveal_top_card: false,
+              always_look_at_top_card: true,
+              card_list: [{ id: 0, name: 'Sensei’s Divining Top', provider_id: 'pid-top' }],
+            },
+            {
+              name: 'table',
+              card_list: [{ id: 12, name: '', face_down: true, x: 0, y: 0 }],
+            },
+          ],
+          counter_list: [{ id: 0, name: 'life', count: 40 }],
+        },
+        {
+          properties: { player_id: 9, user_info: { name: 'Nissa' } },
+          zone_list: [
+            { name: 'deck', card_count: 48 },
+            {
+              name: 'table',
+              card_list: [{ id: 22, name: '', face_down: true, x: 0, y: 0 }],
+            },
+          ],
+          counter_list: [{ id: 0, name: 'life', count: 40 }],
+        },
+      ],
+    },
+  })
+
+  // Snapshot restores alwaysLookAtTopCard and top card
+  let cur = feed.state().current
+  assert.equal(cur.players[0].alwaysLookAtTopCard, true)
+  assert.equal(cur.players[0].alwaysRevealTopCard, false)
+  assert.deepEqual(cur.players[0].deckTop, { name: 'Sensei’s Divining Top', print: 'pid-top', pt: '' })
+
+  // Opponent enables Always reveal top card and reveals their top card in-place
+  send(
+    {
+      player_id: 9,
+      '[Event_ChangeZoneProperties.ext]': { zone_name: 'deck', always_reveal_top_card: true },
+    },
+    {
+      player_id: 9,
+      '[Event_RevealCards.ext]': {
+        zone_name: 'deck',
+        card_id: [0],
+        cards: [{ id: 0, name: 'Courser of Kruphix', provider_id: 'pid-courser' }],
+      },
+    },
+  )
+  cur = feed.state().current
+  assert.equal(cur.players[1].alwaysRevealTopCard, true)
+  assert.deepEqual(cur.players[1].deckTop, { name: 'Courser of Kruphix', print: 'pid-courser', pt: '' })
+  assert.equal(cur.reveals.length, 0) // Single top card of deck updates in-place without modal
+
+  // Opponent turns off Always reveal top card -> clears deckTop
+  send({
+    player_id: 9,
+    '[Event_ChangeZoneProperties.ext]': { zone_name: 'deck', always_reveal_top_card: false },
+  })
+  cur = feed.state().current
+  assert.equal(cur.players[1].alwaysRevealTopCard, false)
+  assert.equal(cur.players[1].deckTop, null)
+
+  // Shuffle clears Ari's deckTop, then Servatrice sends private Event_RevealCards for new top card
+  send({ player_id: 7, '[Event_Shuffle.ext]': { zone_name: 'deck' } })
+  assert.equal(feed.state().current.players[0].deckTop, null)
+  send({
+    player_id: 7,
+    '[Event_RevealCards.ext]': {
+      zone_name: 'deck',
+      card_id: [0],
+      number_of_cards: 1,
+      cards: [{ id: 0, name: 'Brainstorm', provider_id: 'pid-bs' }],
+    },
+  })
+  cur = feed.state().current
+  assert.deepEqual(cur.players[0].deckTop, { name: 'Brainstorm', print: 'pid-bs', pt: '' })
+  assert.match(cur.log.at(-1).text, /looked at top card of library: Brainstorm/)
+
+  // Own face-down permanent starts hidden with no name; peeking reveals it privately while staying faceDown/hidden
+  let morph = cur.cards.find((c) => c.ownerId === 7 && c.cardId === 12)
+  assert.equal(morph.hidden, true)
+  assert.equal(morph.faceDown, true)
+  assert.equal(morph.name, undefined)
+
+  send({
+    player_id: 7,
+    '[Event_RevealCards.ext]': {
+      zone_name: 'table',
+      card_id: [12],
+      other_player_id: 7,
+      number_of_cards: 1,
+      cards: [{ id: 12, name: 'Vesuvan Shapeshifter', provider_id: 'pid-vs', face_down: true }],
+    },
+  })
+  cur = feed.state().current
+  morph = cur.cards.find((c) => c.ownerId === 7 && c.cardId === 12)
+  assert.equal(morph.hidden, true)
+  assert.equal(morph.faceDown, true)
+  assert.equal(morph.peeked, true)
+  assert.equal(morph.name, 'Vesuvan Shapeshifter')
+  assert.equal(morph.print, 'pid-vs')
+  assert.match(cur.log.at(-1).text, /peeked at face-down card \(Vesuvan Shapeshifter\)/)
+
+  // Opponent peeking sends empty cards to us -> opponent's card stays completely hidden
+  send({
+    player_id: 9,
+    '[Event_RevealCards.ext]': {
+      zone_name: 'table',
+      card_id: [22],
+      other_player_id: 9,
+      number_of_cards: 1,
+    },
+  })
+  cur = feed.state().current
+  const oppMorph = cur.cards.find((c) => c.ownerId === 9 && c.cardId === 22)
+  assert.equal(oppMorph.hidden, true)
+  assert.equal(oppMorph.peeked, undefined)
+  assert.equal(oppMorph.name, undefined)
+  assert.equal(cur.log.at(-1).who, 'Nissa')
+  assert.equal(cur.log.at(-1).text, 'peeked at a face-down card')
+
+  // Flipping face up clears peeked and exposes card; flipping face down hides it again
+  send({
+    player_id: 7,
+    '[Event_FlipCard.ext]': {
+      zone_name: 'table',
+      card_id: 12,
+      card_name: 'Vesuvan Shapeshifter',
+      face_down: false,
+    },
+  })
+  morph = feed.state().current.cards.find((c) => c.ownerId === 7 && c.cardId === 12)
+  assert.equal(morph.hidden, false)
+  assert.equal(morph.faceDown, false)
+  assert.equal(morph.peeked, undefined)
+
+  send({
+    player_id: 7,
+    '[Event_FlipCard.ext]': { zone_name: 'table', card_id: 12, face_down: true },
+  })
+  morph = feed.state().current.cards.find((c) => c.ownerId === 7 && c.cardId === 12)
+  assert.equal(morph.hidden, true)
+  assert.equal(morph.faceDown, true)
+  assert.equal(morph.peeked, undefined)
+  assert.equal(morph.name, undefined)
+
+  // Opponent reveals hand to Ari -> populates reveals queue for modal viewer
+  send({
+    player_id: 9,
+    '[Event_RevealCards.ext]': {
+      zone_name: 'hand',
+      other_player_id: 7,
+      number_of_cards: 2,
+      cards: [
+        { id: 1, name: 'Counterspell', provider_id: 'pid-cs' },
+        { id: 2, name: 'Island', provider_id: 'pid-is' },
+      ],
+    },
+  })
+  cur = feed.state().current
+  assert.equal(cur.reveals.length, 1)
+  assert.equal(cur.reveals[0].ownerName, 'Nissa')
+  assert.equal(cur.reveals[0].zone, 'hand')
+  assert.deepEqual(
+    cur.reveals[0].cards.map((c) => c.name),
+    ['Counterspell', 'Island'],
+  )
+
+  // Event_DumpZone logs cleanly
+  send({
+    player_id: 9,
+    '[Event_DumpZone.ext]': { zone_owner_id: 9, zone_name: 'deck', number_cards: 3, is_reversed: false },
+  })
+  assert.equal(feed.state().current.log.at(-1).text, 'is looking at the top 3 cards of their library')
+})

@@ -61,6 +61,9 @@ contextBridge.exposeInMainWorld('trice', {
     nextTurn: (gameId) => ipcRenderer.invoke('game:nextTurn', gameId),
     concede: (gameId, unconcede) => ipcRenderer.invoke('game:concede', gameId, unconcede),
     dumpZone: (gameId, opts) => ipcRenderer.invoke('game:dumpZone', gameId, opts),
+    changeZoneProperties: (gameId, opts) => ipcRenderer.invoke('game:changeZoneProperties', gameId, opts),
+    revealCards: (gameId, opts) => ipcRenderer.invoke('game:revealCards', gameId, opts),
+    revealRandomCards: (gameId, opts) => ipcRenderer.invoke('game:revealRandomCards', gameId, opts),
     say: (gameId, message) => ipcRenderer.invoke('server:sayGame', gameId, message),
   },
 })

@@ -2,6 +2,17 @@ import { copies, shuffle } from './commander.js'
 import { seatAt } from './layout.js'
 import { pod } from './pods.js'
 
+export function syncPracticeDeckTops(game) {
+  if (!game?.players) return
+  for (const [side, p] of game.players.entries()) {
+    if (!p?.stock) continue
+    p.deck = p.stock.length
+    const show = Boolean(p.alwaysRevealTopCard || (side === 0 && p.alwaysLookAtTopCard))
+    const top = show && p.stock.length ? p.stock[p.stock.length - 1] : null
+    p.deckTop = top?.name ? { name: top.name, print: top.print || '', pt: top.pt || '' } : null
+  }
+}
+
 export function startPractice(decks, uid, seats = 2) {
   const game = pod(0, decks.length === 1 ? seats : decks.length)
   for (const p of game.players) p.life = 40
@@ -19,6 +30,9 @@ export function startPractice(decks, uid, seats = 2) {
       name: d.name || 'Seat ' + (side + 1),
       life: 40,
       deck: stock.length,
+      alwaysRevealTopCard: false,
+      alwaysLookAtTopCard: false,
+      deckTop: null,
       stock,
       grave: 0,
       rfg: 0,
@@ -40,6 +54,7 @@ export function mulliganPractice(game, number, uid) {
   player.deck = cards.length
   game.cards = game.cards.filter((c) => c.side !== 0 || c.zone !== 'hand')
   for (const c of drawn) game.cards.push({ ...c, uid: uid(), side: 0, zone: 'hand', hidden: false })
+  syncPracticeDeckTops(game)
 }
 
 export function bottomPractice(game, cards) {
@@ -48,6 +63,7 @@ export function bottomPractice(game, cards) {
   // Practice draws from the end. The last card selected goes deepest.
   for (const c of cards) player.stock.unshift(c)
   player.deck = player.stock.length
+  syncPracticeDeckTops(game)
 }
 
 export function rotatePractice(game) {
@@ -66,6 +82,7 @@ export function rotatePractice(game) {
   }
   game.arrows = []
   game.turn++
+  syncPracticeDeckTops(game)
 }
 export function castCommander(game, c) {
   if (c.zone !== 'stack' || c.leader == null) return

@@ -2,6 +2,7 @@ import { canDragTableCard, liveCardMoves } from '../src/card-moves.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pod } from '../src/pods.js'
+import { startPractice, rotatePractice, syncPracticeDeckTops } from '../src/practice.js'
 import { defaultBoard } from '../src/board-layout.js'
 import {
   layout,
@@ -897,4 +898,60 @@ test('stacked and overlapping battlefield cards never share colliding heights ac
     ],
   }
   assertNoBattlefieldZFighting(layout(practice).positions, 'practice tapped overlap')
+})
+
+test('layout renders revealed library top cards face-up and Practice top-card visibility respects seat rotation', () => {
+  const game = {
+    players: [
+      {
+        id: 1,
+        deck: 40,
+        alwaysRevealTopCard: false,
+        alwaysLookAtTopCard: true,
+        deckTop: { name: 'Sol Ring', print: 'pid-sol', pt: '' },
+      },
+      {
+        id: 2,
+        deck: 40,
+        alwaysRevealTopCard: false,
+        alwaysLookAtTopCard: false,
+        deckTop: null,
+      },
+    ],
+    cards: [],
+  }
+  const { positions } = layout(game)
+  const deck0 = positions.find((p) => p.card.uid === 'deck0')?.card
+  const deck1 = positions.find((p) => p.card.uid === 'deck1')?.card
+  assert.equal(deck0.hidden, false)
+  assert.equal(deck0.name, 'Sol Ring')
+  assert.equal(deck0.alwaysLookAtTopCard, true)
+  assert.equal(deck1.hidden, true)
+  assert.equal(deck1.name, undefined)
+
+  // Practice mode: private look hides on seat rotation; always reveal stays visible across seats.
+  let seq = 0
+  const deckA = {
+    name: 'Seat A',
+    main: Array.from({ length: 12 }, (_, i) => ({ name: `Card A${i}`, count: 1 })),
+    side: [{ name: 'Cmd A', count: 1 }],
+  }
+  const deckB = {
+    name: 'Seat B',
+    main: Array.from({ length: 12 }, (_, i) => ({ name: `Card B${i}`, count: 1 })),
+    side: [{ name: 'Cmd B', count: 1 }],
+  }
+  const pg = startPractice([deckA, deckB], () => 'u' + seq++, 2)
+  pg.players[0].alwaysLookAtTopCard = true
+  pg.players[1].alwaysRevealTopCard = true
+  syncPracticeDeckTops(pg)
+  assert.equal(pg.players[0].deckTop.name, pg.players[0].stock.at(-1).name)
+  assert.equal(pg.players[1].deckTop.name, pg.players[1].stock.at(-1).name)
+
+  rotatePractice(pg)
+  // Seat A moved to side 1 -> private look hides its deckTop; Seat B moved to side 0 -> alwaysReveal keeps its deckTop.
+  assert.equal(pg.players[0].name, 'Seat B')
+  assert.equal(pg.players[0].deckTop.name, pg.players[0].stock.at(-1).name)
+  assert.equal(pg.players[1].name, 'Seat A')
+  assert.equal(pg.players[1].deckTop, null)
 })

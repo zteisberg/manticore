@@ -11,6 +11,13 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Cockatrice top-card visibility, face-down peek, and card reveal options
+
+- Added Cockatrice v14 `Command_ChangeZoneProperties` (`1031`), `Command_RevealCards` (`1026`), `Command_RevealRandomCards` (`1036`), `Event_RevealCards` (`2006`), `Event_DumpZone` (`2018`), and `Event_ChangeZoneProperties` (`2020`) across both desktop (`app/proto.cjs`, `app/client.cjs`, `app/bridge.cjs`, `app/preload.cjs`, `app/feed.cjs`) and browser (`src/web/proto.js`, `src/web/client.js`, `src/web/bridge.js`, `src/web/feed.js`) runtimes.
+- Added **Always reveal top card** (`Ctrl+N` on desktop) and **Always look at top card** toggles to the library context menu and **More commands** dialog (rendering revealed/private top cards face-up on the 3D library pile with `REVEALED`/`PRIVATE` pills, previewing them in the card drawer, and inspecting them on middle-click or menu action), plus library **Reveal…** (top cards, library, lend library) and bottom-of-library move submenus.
+- Added **Peek at card face** on face-down permanents (context menu, multi-select, Card Inspector, and Practice), keeping the 3D card face-down with a `PEEKED` badge while revealing its face in the Card Inspector, Card Preview drawer, and Zone Browser, plus **Reveal to…** / **Reveal hand…** hand actions and a **Revealed cards** dialog (`#revealDialog`) for incoming opponent/writable reveals.
+- Verified `ba750c4` merged onto `fe9a856` on `0.5.1`: 191/191 tests (`test/client.test.cjs`, `test/feed.test.cjs`, `test/web.test.js`, `test/board.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and an interactive simulated-Servatrice Electron check inspecting screenshots of More Commands, `REVEALED`/`PRIVATE` library top cards, `PEEKED` face-down inspector, and the Revealed Cards dialog. No live public server test or new Windows package.
+
 ### 2026-12-19 — Animated skies for all six illustrated playmats
 
 - Added original panoramic skies with theme-specific light and weather. Camera rotation reveals the horizon. Felt keeps its plain background and reduced motion freezes the sky.

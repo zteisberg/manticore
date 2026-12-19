@@ -404,7 +404,7 @@ export async function tabletop(canvas, events) {
     )
     shadow.rotation.x = -pi / 2
     shadow.visible = false
-    return { group, shadow, active: false }
+    return { group, front, shadow, active: false }
   })()
   function clearDeckDrag() {
     deckDrag.group.visible = false
@@ -846,8 +846,8 @@ export async function tabletop(canvas, events) {
       if (maps.has(id)) requestPicture(id, entry.card, entry.map)
     }
   })
-  function getMap(card) {
-    if (card.hidden) return back
+  function getMap(card, revealPeeked = false) {
+    if (card.hidden && !(revealPeeked && card.peeked && card.name)) return back
     const id = JSON.stringify([card.art, card.name, card.print, card.pt, card.type, card.tint])
     if (!maps.has(id)) {
       const map = texture(face(card, art, portraits))
@@ -912,7 +912,16 @@ export async function tabletop(canvas, events) {
     const stats = tableCardBadgePt(card, events.cardMeta?.(card) || null)
     const note = cardAnnotation(card)
     const marker = card.zone === 'deck' || ['grave', 'rfg'].includes(card.zone)
-    const hash = JSON.stringify([amounts, stats, note, marker && card.count])
+    const deckMode =
+      card.zone === 'deck'
+        ? card.alwaysRevealTopCard
+          ? 'REVEALED'
+          : card.alwaysLookAtTopCard
+            ? 'PRIVATE'
+            : ''
+        : ''
+    const peeked = card.zone === 'table' && card.faceDown && card.peeked ? 'PEEKED' : ''
+    const hash = JSON.stringify([amounts, stats, note, marker && card.count, deckMode, peeked])
     if (node.hash === hash) return
     node.hash = hash
     for (const b of badges) {
@@ -939,6 +948,8 @@ export async function tabletop(canvas, events) {
       placeBadge(badge.map, 0, 0.34, badge.width, badge.height)
     }
     if (marker) add(String(card.count), '#d9ba80', 0, 1.08, 0.42, true)
+    if (deckMode) add(deckMode, deckMode === 'REVEALED' ? '#f3c96b' : '#7ce8d8', 0, -1.04, 0.3)
+    if (peeked) add(peeked, '#7ce8d8', 0, -1.04, 0.28)
     if (stats) add(stats, '#e7d39f', 0.51, 1.03, 0.36)
     amounts.slice(0, 4).forEach(([key, n], index) =>
       add(
@@ -1585,8 +1596,10 @@ export async function tabletop(canvas, events) {
           if (selectedUids.has(node.card.uid)) selectedUids.delete(node.card.uid)
           else selectedUids.add(node.card.uid)
           events.select?.(selectedCards())
-        } else if (node.card.zone === 'deck') events.draw(node.card.side)
-        else if (['grave', 'rfg'].includes(node.card.zone) && events.live())
+        } else if (node.card.zone === 'deck') {
+          if (button === 1 && !node.card.hidden) events.inspect(node.card, getMap(node.card, true).image)
+          else if (button === 0) events.draw(node.card.side)
+        } else if (['grave', 'rfg'].includes(node.card.zone) && events.live())
           events.browse(node.card.side, node.card.zone)
         else if (interactive(node.card)) {
           if (events.pickTarget?.(node.card)) {
@@ -1595,7 +1608,7 @@ export async function tabletop(canvas, events) {
             return
           }
           if (button === 1) {
-            events.inspect(node.card, node.front.material.map.image)
+            events.inspect(node.card, getMap(node.card, true).image)
           } else if (button === 0 && events.dblclick && selectable(node.card)) {
             const time = performance.now()
             if (previousClick?.uid === node.card.uid && time - previousClick.time < 260) {
@@ -1697,8 +1710,13 @@ export async function tabletop(canvas, events) {
     camera.updateMatrixWorld()
     const draggingDeck = drag?.node?.card.zone === 'deck' && drag.point ? drag.node : null
     if (draggingDeck) {
-      const { group: dg, shadow: ds } = deckDrag
+      const { group: dg, front: df, shadow: ds } = deckDrag
       if (!deckDrag.active) {
+        const nextMap = draggingDeck.front.material.map || back
+        if (df.material.map !== nextMap) {
+          df.material.map = nextMap
+          df.material.needsUpdate = true
+        }
         dg.position.copy(draggingDeck.dest)
         dg.rotation.order = 'YXZ'
         dg.rotation.set(draggingDeck.tilt, draggingDeck.yaw, 0)
@@ -1737,7 +1755,8 @@ export async function tabletop(canvas, events) {
           : groupDragDelta && isSelected
             ? dest.clone().add(groupDragDelta)
             : null
-      const raised = hover === n && !drag?.moved && !card.hidden
+      const raised =
+        hover === n && !drag?.moved && card.zone !== 'deck' && (!card.hidden || Boolean(card.peeked))
       const hand = card.zone === 'hand' && card.side === 0
       n.shadow.visible = !hand || !!held
       g.visible = !compactHand || !hand || !!held
@@ -1856,10 +1875,10 @@ export async function tabletop(canvas, events) {
         updatePlaymatGrid(game)
       }
     },
-    picture: (card) => getMap(card).image,
+    picture: (card) => getMap(card, true).image,
     cycle: () => reset(mode + 1),
     reset,
-    inspect: (card) => events.inspect(card, getMap(card).image),
+    inspect: (card) => events.inspect(card, getMap(card, true).image),
     hitPlayerArrowAt: (clientX, clientY) => hitTestPlayerArrows(clientX, clientY)?.arrow || null,
     hoverArrowAt: (clientX, clientY) => {
       hoveredArrow = events.editable() ? hitTestPlayerArrows(clientX, clientY)?.arrow || null : null

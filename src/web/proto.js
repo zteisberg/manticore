@@ -466,6 +466,23 @@ def('Command_DumpZone', [
   [3, 'number_cards', 'sint32'],
   [4, 'is_reversed', 'bool'],
 ])
+def('Command_RevealCards', [
+  [1, 'zone_name', 'string'],
+  [2, 'card_id', 'sint32', true],
+  [3, 'player_id', 'sint32'],
+  [4, 'grant_write_access', 'bool'],
+  [5, 'top_cards', 'sint32'],
+])
+def('Command_RevealRandomCards', [
+  [1, 'zone_name', 'string'],
+  [2, 'number_of_cards', 'sint32'],
+  [3, 'player_id', 'sint32'],
+])
+def('Command_ChangeZoneProperties', [
+  [1, 'zone_name', 'string'],
+  [10, 'always_reveal_top_card', 'bool'],
+  [11, 'always_look_at_top_card', 'bool'],
+])
 def('CardToMove', [
   [1, 'card_id', 'sint32'],
   [2, 'face_down', 'bool'],
@@ -511,9 +528,12 @@ def('GameCommand', [
   [1022, 'next_turn', 'Command_NextTurn'],
   [1023, 'set_active_phase', 'Command_SetActivePhase'],
   [1024, 'dump_zone', 'Command_DumpZone'],
+  [1026, 'reveal_cards', 'Command_RevealCards'],
   [1027, 'move_card', 'Command_MoveCard'],
   [1029, 'deck_select', 'Command_DeckSelect'],
+  [1031, 'change_zone_properties', 'Command_ChangeZoneProperties'],
   [1032, 'unconcede', 'Command_Unconcede'],
+  [1036, 'reveal_random_cards', 'Command_RevealRandomCards'],
 ])
 
 def('CommandContainer', [
@@ -638,6 +658,14 @@ def('Event_DrawCards', [
   [1, 'number', 'sint32'],
   [2, 'cards', 'ServerInfo_Card', true],
 ])
+def('Event_RevealCards', [
+  [1, 'zone_name', 'string'],
+  [2, 'card_id', 'sint32', true],
+  [3, 'other_player_id', 'sint32'],
+  [4, 'cards', 'ServerInfo_Card', true],
+  [5, 'grant_write_access', 'bool'],
+  [6, 'number_of_cards', 'uint32'],
+])
 def('Event_Shuffle', [
   [1, 'zone_name', 'string'],
   [2, 'start', 'sint32'],
@@ -707,6 +735,17 @@ def('Event_SetCardCounter', [
 ])
 def('Event_SetActivePlayer', [[1, 'active_player_id', 'sint32']])
 def('Event_SetActivePhase', [[1, 'phase', 'sint32']])
+def('Event_DumpZone', [
+  [1, 'zone_owner_id', 'sint32'],
+  [2, 'zone_name', 'string'],
+  [3, 'number_cards', 'sint32'],
+  [4, 'is_reversed', 'bool'],
+])
+def('Event_ChangeZoneProperties', [
+  [1, 'zone_name', 'string'],
+  [10, 'always_reveal_top_card', 'bool'],
+  [11, 'always_look_at_top_card', 'bool'],
+])
 
 def('GameEvent', [
   [1, 'player_id', 'sint32'],
@@ -723,6 +762,7 @@ def('GameEvent', [
   [2003, '[Event_SetCounter.ext]', 'Event_SetCounter'],
   [2004, '[Event_DelCounter.ext]', 'Event_DelCounter'],
   [2005, '[Event_DrawCards.ext]', 'Event_DrawCards'],
+  [2006, '[Event_RevealCards.ext]', 'Event_RevealCards'],
   [2007, '[Event_Shuffle.ext]', 'Event_Shuffle'],
   [2008, '[Event_RollDie.ext]', 'Event_RollDie'],
   [2009, '[Event_MoveCard.ext]', 'Event_MoveCard'],
@@ -734,6 +774,8 @@ def('GameEvent', [
   [2015, '[Event_SetCardCounter.ext]', 'Event_SetCardCounter'],
   [2016, '[Event_SetActivePlayer.ext]', 'Event_SetActivePlayer'],
   [2017, '[Event_SetActivePhase.ext]', 'Event_SetActivePhase'],
+  [2018, '[Event_DumpZone.ext]', 'Event_DumpZone'],
+  [2020, '[Event_ChangeZoneProperties.ext]', 'Event_ChangeZoneProperties'],
 ])
 
 def('GameEventContainer', [

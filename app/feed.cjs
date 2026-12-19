@@ -132,6 +132,7 @@ class Match {
     this.openingId = null
     this.players = new Map()
     this.log = []
+    this.reveals = []
   }
   zoneLabel(z, ownerName = '') {
     if (ownerName) {
@@ -168,6 +169,9 @@ class Match {
         id,
         name: 'Player ' + (id + 1),
         deck: 0,
+        alwaysRevealTopCard: false,
+        alwaysLookAtTopCard: false,
+        deckTop: null,
         arrows: new Map(),
         counters: new Map(),
         zones: Object.fromEntries(zones.map((name) => [name, []])),
@@ -196,6 +200,7 @@ class Match {
       tapped: info.tapped,
       attacking: info.attacking,
       down: info.face_down,
+      peeked: false,
       pt: info.pt,
       note: info.annotation,
       locked: info.doesnt_untap,
@@ -219,10 +224,14 @@ class Match {
       this.phase = -1
       for (const p of this.players.values()) {
         p.deck = 0
+        p.alwaysRevealTopCard = false
+        p.alwaysLookAtTopCard = false
+        p.deckTop = null
         p.counters.clear()
         p.arrows.clear()
         for (const z of zones) p.zones[z] = []
       }
+      this.reveals = []
     }
     this.active = e.active_player_id ?? this.active
     this.phase = e.active_phase ?? this.phase
@@ -238,6 +247,13 @@ class Match {
       for (const z of many(item.zone_list)) {
         if (z.name === 'deck') {
           p.deck = sum(z.card_count)
+          p.alwaysRevealTopCard = Boolean(z.always_reveal_top_card)
+          p.alwaysLookAtTopCard = Boolean(z.always_look_at_top_card)
+          const top = many(z.card_list)[0]
+          p.deckTop =
+            p.deck > 0 && top?.name
+              ? { name: top.name, print: top.provider_id || '', pt: top.pt || '' }
+              : null
           continue
         }
         if (!zones.includes(z.name)) continue
@@ -262,8 +278,10 @@ class Match {
     const from = start.zones[src],
       to = dest.zones[tgt]
     let c
-    if (src === 'deck') start.deck = Math.max(0, start.deck - 1)
-    else if (Array.isArray(from)) {
+    if (src === 'deck') {
+      start.deck = Math.max(0, start.deck - 1)
+      if (e.position === 0 || e.position == null || e.card_id === 0 || start.deck === 0) start.deckTop = null
+    } else if (Array.isArray(from)) {
       let i =
         src === 'sb' && e.position >= 0 && e.position < from.length
           ? e.position
@@ -279,6 +297,7 @@ class Match {
     const crossPlayer = start.id !== dest.id
     if (tgt === 'deck') {
       dest.deck++
+      if (e.x === 0 || dest.deck === 1) dest.deckTop = null
       const label = c?.name && src !== 'hand' && src !== 'sb' && !c.down ? c.name : 'a card'
       const pos = e.x === 0 ? 'top of ' : e.x === -1 ? 'bottom of ' : ''
       this.record({
@@ -316,6 +335,7 @@ class Match {
       }
     }
     c.down = !!e.face_down
+    if (src !== tgt || !c.down) c.peeked = false
     c.gx = e.x ?? 0
     c.gy = e.y ?? 0
     if ((tgt === 'hand' || tgt === 'sb') && dest.id !== this.me) {
@@ -418,8 +438,152 @@ class Match {
         const drawn = many(e.cards),
           n = sum(e.number ?? drawn.length)
         p.deck = Math.max(0, p.deck - n)
+        if (n) p.deckTop = null
         for (let i = 0; i < n; i++) p.zones.hand.push(this.card(id === this.me ? drawn[i] : {}))
         if (n) this.record({ kind: 'action', who: p.name, text: `drew ${n} card${n === 1 ? '' : 's'}` })
+        break
+      }
+      case 'RevealCards': {
+        const zoneName = e.zone_name || 'table'
+        const cardIds = many(e.card_id)
+        const revealed = many(e.cards)
+        const other =
+          e.other_player_id != null && e.other_player_id >= 0 ? this.players.get(e.other_player_id) : null
+        const count = e.number_of_cards ?? (revealed.length || cardIds.length)
+        const isPeek =
+          revealed.some((rc) => rc.face_down) ||
+          (revealed.length === 0 && zoneName === 'table' && e.other_player_id === id)
+        if (isPeek) {
+          if (revealed.length) {
+            for (const rc of revealed) {
+              const target = p.zones[zoneName]?.find?.((c) => c.id === rc.id)
+              if (target) {
+                if (rc.name) target.name = rc.name
+                if (rc.provider_id) target.print = rc.provider_id
+                target.peeked = true
+              }
+              this.record({
+                kind: 'action',
+                who: p.name,
+                text: rc.name ? `peeked at face-down card (${rc.name})` : 'peeked at a face-down card',
+              })
+            }
+          } else {
+            this.record({ kind: 'action', who: p.name, text: 'peeked at a face-down card' })
+          }
+          break
+        }
+        const isDeckTop =
+          zoneName === 'deck' &&
+          cardIds.length === 1 &&
+          cardIds[0] === 0 &&
+          revealed.length <= 1 &&
+          (e.number_of_cards == null || e.number_of_cards <= 1)
+        const toWho = other ? ` to ${other.name}` : ''
+        if (isDeckTop) {
+          const top = revealed[0]
+          const privateLook = !other && !p.alwaysRevealTopCard && p.alwaysLookAtTopCard
+          if (top?.name) {
+            if (p.deck > 0) p.deckTop = { name: top.name, print: top.provider_id || '', pt: top.pt || '' }
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: privateLook
+                ? `looked at top card of library: ${top.name}`
+                : `revealed top card of library${toWho}: ${top.name}`,
+            })
+          } else {
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: privateLook ? 'looked at top card of library' : `revealed top card of library${toWho}`,
+            })
+          }
+          break
+        }
+        const isRandom = cardIds.length === 1 && cardIds[0] === -2
+        const names = revealed.map((rc) => rc.name).filter(Boolean)
+        let text
+        if (e.grant_write_access && zoneName === 'deck') {
+          text = `lent their library${toWho}`
+        } else if (isRandom) {
+          const n = names.length || count || 1
+          text = names.length
+            ? `revealed random card${n === 1 ? '' : 's'} from ${this.zoneLabel(zoneName)}${toWho}: ${names.join(', ')}`
+            : `revealed ${n} random card${n === 1 ? '' : 's'} from ${this.zoneLabel(zoneName)}${toWho}`
+        } else if (zoneName === 'deck' && count > 0 && count < p.deck) {
+          text = names.length
+            ? `revealed top ${count} card${count === 1 ? '' : 's'} of library${toWho}: ${names.join(', ')}`
+            : `revealed top ${count} card${count === 1 ? '' : 's'} of library${toWho}`
+        } else if (revealed.length === 1 && revealed[0].name && cardIds.length) {
+          text = `revealed ${revealed[0].name} from ${this.zoneLabel(zoneName)}${toWho}`
+        } else {
+          text = `revealed ${this.zoneLabel(zoneName)}${toWho}`
+        }
+        this.record({ kind: 'action', who: p.name, text })
+        if (revealed.length > 0) {
+          this.reveals.push({
+            id: ++this.serial,
+            ownerId: p.id,
+            ownerName: p.name,
+            zone: zoneName,
+            otherPlayerId: e.other_player_id ?? -1,
+            otherPlayerName: other?.name || '',
+            grantWriteAccess: Boolean(e.grant_write_access),
+            random: isRandom,
+            cards: revealed.map((rc, idx) => ({
+              id: rc.id ?? idx,
+              name: rc.name || '',
+              print: rc.provider_id || '',
+              pt: rc.pt || '',
+              faceDown: !!rc.face_down,
+            })),
+          })
+          if (this.reveals.length > 20) this.reveals.splice(0, this.reveals.length - 20)
+        }
+        break
+      }
+      case 'ChangeZoneProperties': {
+        const zoneName = e.zone_name || 'deck'
+        if (zoneName === 'deck') {
+          if (e.always_reveal_top_card != null) {
+            p.alwaysRevealTopCard = Boolean(e.always_reveal_top_card)
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: p.alwaysRevealTopCard
+                ? 'is now always revealing the top card of their library'
+                : 'stopped always revealing the top card of their library',
+            })
+          }
+          if (e.always_look_at_top_card != null) {
+            p.alwaysLookAtTopCard = Boolean(e.always_look_at_top_card)
+            this.record({
+              kind: 'action',
+              who: p.name,
+              text: p.alwaysLookAtTopCard
+                ? 'is now always looking at the top card of their library'
+                : 'stopped always looking at the top card of their library',
+            })
+          }
+          if (!p.alwaysRevealTopCard && (!p.alwaysLookAtTopCard || p.id !== this.me)) {
+            p.deckTop = null
+          }
+        }
+        break
+      }
+      case 'DumpZone': {
+        const owner = this.players.get(e.zone_owner_id)
+        const zoneText =
+          owner && owner.id !== p.id ? this.zoneLabel(e.zone_name, owner.name) : this.zoneLabel(e.zone_name)
+        const n = e.number_cards
+        const text =
+          n === 1 && !e.is_reversed
+            ? `is looking at the top card of ${zoneText}`
+            : n > 0
+              ? `is looking at the ${e.is_reversed ? 'bottom' : 'top'} ${n} cards of ${zoneText}`
+              : `is looking at ${zoneText}`
+        this.record({ kind: 'action', who: p.name, text })
         break
       }
       case 'SetCounter': {
@@ -543,6 +707,7 @@ class Match {
       case 'FlipCard':
         if (card) {
           card.down = e.face_down
+          card.peeked = false
           card.name = e.card_name ?? card.name
           card.print = e.card_provider_id ?? card.print
           this.record({
@@ -582,6 +747,7 @@ class Match {
         break
       }
       case 'Shuffle':
+        if ((e.zone_name || 'deck') === 'deck' && (e.start == null || e.start === 0)) p.deckTop = null
         this.record({ kind: 'event', who: p.name, text: 'shuffled their library' })
         break
       default:
@@ -615,6 +781,12 @@ class Match {
         life: life?.count ?? '–',
         lifeId: life?.id ?? 0,
         deck: p.deck,
+        alwaysRevealTopCard: Boolean(p.alwaysRevealTopCard),
+        alwaysLookAtTopCard: Boolean(p.alwaysLookAtTopCard),
+        deckTop:
+          p.deck > 0 && p.deckTop?.name
+            ? { name: p.deckTop.name, print: p.deckTop.print || '', pt: p.deckTop.pt || '' }
+            : null,
         grave: p.zones.grave.length,
         rfg: p.zones.rfg.length,
         sb: p.zones.sb.length,
@@ -651,6 +823,11 @@ class Match {
           }
           // A face-down permanent can have a public annotation. Keep all other hidden fields private.
           if (zone === 'table' && c.down && c.note) base.note = c.note
+          if (zone === 'table' && c.down && c.peeked && c.name) {
+            base.peeked = true
+            base.name = c.name
+            base.print = c.print
+          }
           cards.push(
             hidden
               ? base
@@ -689,6 +866,7 @@ class Match {
       cards,
       arrows,
       log: interactive ? this.log.slice(-200) : [],
+      reveals: interactive ? this.reveals.slice(-20) : [],
       phase: this.phase,
       turn: this.turn,
       active: seats.findIndex((p) => p.id === this.active),

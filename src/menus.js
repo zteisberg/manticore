@@ -55,6 +55,11 @@ export function createMenus({
   inspect,
   spawnLocalToken,
   setLocalAnnotation,
+  flipLocalCard,
+  peekLocalCard,
+  setLocalTopCardMode,
+  shuffleLocalDeck,
+  onPeekStart,
   handSort,
 }) {
   const menuEl = el('contextMenu')
@@ -63,6 +68,7 @@ export function createMenus({
   let pendingMenuSeq = 0
   let pendingAttach = null // card being attached to another battlefield card
   let activeDeckView = null // { numberCards, isReversed, cards, total, meta, colorFilter, shuffled }
+  let activeReveal = null
   let selectedTokenProviderId = ''
   let promptResolve = null
   const relatedCache = new Map() // lowerCardName -> Array<RelatedCard>
@@ -149,6 +155,10 @@ export function createMenus({
   }
   el('library')?.addEventListener('close', closeContextMenu)
   el('openingHand')?.addEventListener('close', closeContextMenu)
+  el('revealDialog')?.addEventListener('close', () => {
+    closeContextMenu()
+    activeReveal = null
+  })
 
   window.addEventListener(
     'pointerdown',
@@ -324,7 +334,26 @@ export function createMenus({
     )
   }
 
-  async function millCards(count) {
+  function moveBottomOfDeck(targetZone, extra = {}) {
+    const game = getGame()
+    if (!canPlay()) return
+    const count = game.players[0]?.deck ?? 0
+    if (count <= 0) return
+    return runGameCmd(
+      window.trice.game.moveCard(game.gameId, {
+        startPlayerId: game.meId,
+        startZone: 'deck',
+        cardId: count - 1,
+        targetPlayerId: extra.targetPlayerId ?? game.meId,
+        targetZone,
+        x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+        y: extra.y ?? 0,
+        faceDown: extra.faceDown,
+      }),
+    )
+  }
+
+  async function moveTopCardsToZone(count, targetZone, label = 'move') {
     const game = getGame()
     const n = Math.max(1, Math.min(99, Number(count) || 1))
     for (let i = 0; i < n; i++) {
@@ -333,15 +362,445 @@ export function createMenus({
         startZone: 'deck',
         cardId: 0,
         targetPlayerId: game.meId,
-        targetZone: 'grave',
+        targetZone,
         x: 0,
         y: 0,
       })
       if (!res?.ok) {
-        toast(res?.error || 'Could not mill card')
+        toast(res?.error || `Could not ${label} card`)
         break
       }
     }
+  }
+
+  function millCards(count) {
+    return moveTopCardsToZone(count, 'grave', 'mill')
+  }
+
+  function toggleTopCardMode(mode) {
+    const game = getGame()
+    if (!canPlay()) {
+      setLocalTopCardMode?.(mode)
+      return
+    }
+    const me = game.players[0]
+    if (!me) return
+    if (mode === 'reveal') {
+      const next = !me.alwaysRevealTopCard
+      const payload = { zoneName: 'deck', alwaysRevealTopCard: next }
+      if (next && me.alwaysLookAtTopCard) payload.alwaysLookAtTopCard = false
+      return runGameCmd(window.trice.game.changeZoneProperties(game.gameId, payload))
+    }
+    const next = !me.alwaysLookAtTopCard
+    const payload = { zoneName: 'deck', alwaysLookAtTopCard: next }
+    if (next && me.alwaysRevealTopCard) payload.alwaysRevealTopCard = false
+    return runGameCmd(window.trice.game.changeZoneProperties(game.gameId, payload))
+  }
+
+  function peekCard(card) {
+    const game = getGame()
+    if (!card) return
+    if (!canPlay()) {
+      peekLocalCard?.(card)
+      return
+    }
+    onPeekStart?.(card.uid)
+    return runGameCmd(
+      window.trice.game.revealCards(game.gameId, {
+        zoneName: card.zone || 'table',
+        cardId: card.cardId,
+        playerId: game.meId,
+      }),
+    )
+  }
+
+  function peekCards(cards) {
+    const game = getGame()
+    const list = (cards || []).filter((c) => c && c.faceDown)
+    if (!list.length) return
+    if (!canPlay()) {
+      for (const c of list) peekLocalCard?.(c)
+      return
+    }
+    if (list.length === 1) return peekCard(list[0])
+    return runGameCmd(
+      window.trice.game.revealCards(game.gameId, {
+        zoneName: list[0].zone || 'table',
+        cardIds: list.map((c) => c.cardId),
+        playerId: game.meId,
+      }),
+    )
+  }
+
+  function openRecipientMenu(x, y, { header, includeAll = true, onPick }) {
+    const game = getGame()
+    const others = game.players.filter((_p, side) => side !== 0)
+    const items = [{ header }]
+    if (includeAll) {
+      items.push({ label: 'All players', onClick: () => onPick(-1, null) })
+      if (others.length) items.push('sep')
+    }
+    for (const p of others) {
+      items.push({ label: p.name, onClick: () => onPick(p.id, p) })
+    }
+    if (items.length === 1) {
+      toast('No other players in this match')
+      return
+    }
+    showContextMenu(x, y, items)
+  }
+
+  function openRevealCardMenu(x, y, cards) {
+    const game = getGame()
+    const list = (cards || []).filter(Boolean)
+    if (!canPlay() || !list.length) return
+    openRecipientMenu(x, y, {
+      header: list.length === 1 ? `Reveal ${list[0].name || 'card'} to` : `Reveal ${list.length} cards to`,
+      includeAll: true,
+      onPick: (playerId) => {
+        const cur = getGame()
+        if (!canPlay() || cur.gameId !== game.gameId) return
+        runGameCmd(
+          window.trice.game.revealCards(cur.gameId, {
+            zoneName: list[0].zone || 'hand',
+            cardIds: list.map((c) => c.cardId),
+            playerId: playerId >= 0 ? playerId : undefined,
+          }),
+        )
+      },
+    })
+  }
+
+  function openRevealHandMenu(x, y) {
+    const game = getGame()
+    if (!canPlay()) return
+    const handCount = game.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
+    showContextMenu(x, y, [
+      { header: `Reveal hand (${handCount})` },
+      {
+        label: 'Reveal entire hand to… ▸',
+        disabled: handCount === 0,
+        onClick: () =>
+          openRecipientMenu(x, y, {
+            header: 'Reveal entire hand to',
+            includeAll: true,
+            onPick: (playerId) => {
+              const cur = getGame()
+              if (!canPlay() || cur.gameId !== game.gameId) return
+              runGameCmd(
+                window.trice.game.revealCards(cur.gameId, {
+                  zoneName: 'hand',
+                  playerId: playerId >= 0 ? playerId : undefined,
+                }),
+              )
+            },
+          }),
+      },
+      {
+        label: 'Reveal random card to… ▸',
+        disabled: handCount === 0,
+        onClick: () =>
+          openRecipientMenu(x, y, {
+            header: 'Reveal random hand card to',
+            includeAll: true,
+            onPick: (playerId) => {
+              const cur = getGame()
+              if (!canPlay() || cur.gameId !== game.gameId) return
+              runGameCmd(
+                window.trice.game.revealCards(cur.gameId, {
+                  zoneName: 'hand',
+                  cardId: -2,
+                  playerId: playerId >= 0 ? playerId : undefined,
+                }),
+              )
+            },
+          }),
+      },
+      {
+        label: 'Reveal random cards… ▸',
+        disabled: handCount === 0,
+        onClick: () =>
+          openRecipientMenu(x, y, {
+            header: 'Reveal random hand cards to',
+            includeAll: true,
+            onPick: async (playerId, targetPlayer) => {
+              const cur = getGame()
+              if (!canPlay() || cur.gameId !== game.gameId) return
+              const currentHand = cur.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
+              if (!currentHand) return
+              const val = await askValue({
+                meta: targetPlayer ? `Reveal to ${targetPlayer.name}` : 'Reveal to all players',
+                title: 'Reveal random hand cards',
+                label: `Number of distinct cards (1–${currentHand})`,
+                value: Math.min(2, currentHand),
+                type: 'number',
+                min: 1,
+                max: currentHand,
+                quick: [1, 2, 3].filter((n) => n <= currentHand).map((n) => ({ label: String(n), value: n })),
+              })
+              if (val == null) return
+              const count = Math.max(1, Math.min(currentHand, Number(val) || 1))
+              runGameCmd(
+                window.trice.game.revealRandomCards(cur.gameId, {
+                  zoneName: 'hand',
+                  numberOfCards: count,
+                  playerId: playerId >= 0 ? playerId : undefined,
+                }),
+              )
+            },
+          }),
+      },
+    ])
+  }
+
+  function openLibraryRevealMenu(x, y) {
+    const game = getGame()
+    if (!canPlay()) return
+    const deckCount = game.players[0]?.deck ?? 0
+    showContextMenu(x, y, [
+      { header: 'Reveal library' },
+      {
+        label: 'Reveal top card(s) to… ▸',
+        disabled: deckCount === 0,
+        onClick: () =>
+          openRecipientMenu(x, y, {
+            header: 'Reveal top card(s) to',
+            includeAll: true,
+            onPick: async (playerId, targetPlayer) => {
+              const cur = getGame()
+              if (!canPlay() || cur.gameId !== game.gameId) return
+              const maxCards = Math.max(1, cur.players[0]?.deck ?? 1)
+              const val = await askValue({
+                meta: targetPlayer ? `Reveal to ${targetPlayer.name}` : 'Reveal to all players',
+                title: 'Reveal top cards of library',
+                label: `How many cards from top? (max ${maxCards})`,
+                value: 1,
+                type: 'number',
+                min: 1,
+                max: maxCards,
+                quick: [1, 2, 3, 5].filter((n) => n <= maxCards).map((n) => ({ label: String(n), value: n })),
+              })
+              if (val == null) return
+              const amount = Math.max(1, Math.min(maxCards, Number(val) || 1))
+              runGameCmd(
+                window.trice.game.revealCards(cur.gameId, {
+                  zoneName: 'deck',
+                  topCards: amount,
+                  cardIds: [0],
+                  playerId: playerId >= 0 ? playerId : undefined,
+                }),
+              )
+            },
+          }),
+      },
+      {
+        label: 'Reveal entire library to… ▸',
+        disabled: deckCount === 0,
+        onClick: () =>
+          openRecipientMenu(x, y, {
+            header: 'Reveal library to',
+            includeAll: true,
+            onPick: (playerId) => {
+              const cur = getGame()
+              if (!canPlay() || cur.gameId !== game.gameId) return
+              runGameCmd(
+                window.trice.game.revealCards(cur.gameId, {
+                  zoneName: 'deck',
+                  playerId: playerId >= 0 ? playerId : undefined,
+                }),
+              )
+            },
+          }),
+      },
+      {
+        label: 'Lend library to… ▸',
+        disabled: deckCount === 0 || game.players.length < 2,
+        onClick: () =>
+          openRecipientMenu(x, y, {
+            header: 'Lend library (with write access) to',
+            includeAll: false,
+            onPick: (playerId) => {
+              const cur = getGame()
+              if (!canPlay() || cur.gameId !== game.gameId) return
+              runGameCmd(
+                window.trice.game.revealCards(cur.gameId, {
+                  zoneName: 'deck',
+                  playerId,
+                  grantWriteAccess: true,
+                }),
+              )
+            },
+          }),
+      },
+    ])
+  }
+
+  function openLibraryMoreMovesMenu(x, y) {
+    const game = getGame()
+    if (!canPlay()) return
+    const deckCount = game.players[0]?.deck ?? 0
+    showContextMenu(x, y, [
+      { header: 'Library moves' },
+      {
+        label: 'Mill cards to Graveyard…',
+        disabled: deckCount === 0,
+        onClick: async () => {
+          const val = await askValue({
+            meta: 'Library',
+            title: 'Mill to Graveyard',
+            label: 'How many cards?',
+            value: 3,
+            type: 'number',
+            min: 1,
+            max: 99,
+          })
+          if (val != null) millCards(Number(val) || 1)
+        },
+      },
+      {
+        label: 'Exile top cards…',
+        disabled: deckCount === 0,
+        onClick: async () => {
+          const val = await askValue({
+            meta: 'Library',
+            title: 'Exile from top of library',
+            label: 'How many cards?',
+            value: 3,
+            type: 'number',
+            min: 1,
+            max: 99,
+          })
+          if (val != null) moveTopCardsToZone(Number(val) || 1, 'rfg', 'exile')
+        },
+      },
+      'sep',
+      { header: 'Bottom of library' },
+      { label: 'Draw bottom card', disabled: deckCount === 0, onClick: () => moveBottomOfDeck('hand') },
+      {
+        label: 'Bottom card → Top of library',
+        disabled: deckCount < 2,
+        onClick: () => moveBottomOfDeck('deck', { x: 0 }),
+      },
+      {
+        label: 'Bottom card → Battlefield',
+        disabled: deckCount === 0,
+        onClick: () => moveBottomOfDeck('table'),
+      },
+      {
+        label: 'Bottom card → Battlefield (Face down)',
+        disabled: deckCount === 0,
+        onClick: () => moveBottomOfDeck('table', { faceDown: true }),
+      },
+      {
+        label: 'Bottom card → Graveyard',
+        disabled: deckCount === 0,
+        onClick: () => moveBottomOfDeck('grave'),
+      },
+      { label: 'Bottom card → Exile', disabled: deckCount === 0, onClick: () => moveBottomOfDeck('rfg') },
+    ])
+  }
+
+  function showReveal(reveal) {
+    if (!reveal || !Array.isArray(reveal.cards) || !reveal.cards.length) return
+    const table = getTable()
+    activeReveal = reveal
+    const zoneNames = {
+      hand: 'Hand',
+      deck: 'Library',
+      table: 'Battlefield',
+      grave: 'Graveyard',
+      rfg: 'Exile',
+      sb: 'Commander reserve',
+    }
+    const zoneLabel = zoneNames[reveal.zone] || reveal.zone || 'Zone'
+    el('revealMeta').textContent = [
+      reveal.ownerName || 'Player',
+      zoneLabel,
+      reveal.grantWriteAccess ? 'Writable' : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    el('revealTitle').textContent =
+      reveal.cards.length === 1
+        ? `Revealed card: ${reveal.cards[0].name || 'Card'}`
+        : `Revealed ${reveal.cards.length} cards`
+    const hint = el('revealHint')
+    if (reveal.grantWriteAccess) {
+      hint.hidden = false
+      hint.textContent = 'Write access granted · Click or right-click a card to inspect or move it.'
+    } else {
+      hint.hidden = true
+      hint.textContent = ''
+    }
+    const grid = el('revealCards')
+    grid.replaceChildren()
+    for (const c of reveal.cards) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.title = reveal.grantWriteAccess
+        ? 'Click to inspect · Right-click for actions'
+        : 'Click to inspect card'
+      const pic = new Image()
+      const label = document.createElement('span')
+      label.textContent = c.name || 'Unknown card'
+      pic.alt = label.textContent
+      pic.dataset.name = c.name
+      pic.dataset.print = c.print || ''
+      const cardStub = {
+        uid: `reveal-${reveal.id}-${c.id}`,
+        cardId: c.id,
+        ownerId: reveal.ownerId,
+        zone: reveal.zone,
+        side: getGame().players.findIndex((p) => p.id === reveal.ownerId),
+        name: c.name,
+        print: c.print || '',
+        pt: c.pt || '',
+        hidden: false,
+        faceDown: false,
+      }
+      const img = table.picture(cardStub)
+      pic.src = img.src || img.toDataURL()
+      b.append(pic, label)
+      b.onclick = () => table.inspect(cardStub)
+      if (reveal.grantWriteAccess && canPlay()) {
+        b.oncontextmenu = (e) => {
+          e.preventDefault()
+          const moveLent = (targetZone, extra = {}) => {
+            const cur = getGame()
+            if (!canPlay()) return
+            runGameCmd(
+              window.trice.game.moveCard(cur.gameId, {
+                startPlayerId: reveal.ownerId,
+                startZone: reveal.zone,
+                cardId: c.id,
+                targetPlayerId: extra.targetPlayerId ?? reveal.ownerId,
+                targetZone,
+                x: extra.x ?? (targetZone === 'table' ? -1 : 0),
+                y: extra.y ?? 0,
+                faceDown: extra.faceDown,
+              }),
+            )
+          }
+          showContextMenu(e.clientX, e.clientY, [
+            { header: c.name || 'Revealed card' },
+            { label: 'Inspect card', onClick: () => table.inspect(cardStub) },
+            'sep',
+            { label: 'Move to owner’s battlefield', onClick: () => moveLent('table') },
+            {
+              label: 'Move to your battlefield',
+              onClick: () => moveLent('table', { targetPlayerId: getGame().meId }),
+            },
+            { label: 'Move to owner’s graveyard', onClick: () => moveLent('grave') },
+            { label: 'Move to owner’s exile', onClick: () => moveLent('rfg') },
+            { label: 'Move to owner’s hand', onClick: () => moveLent('hand') },
+            { label: 'Move to top of owner’s library', onClick: () => moveLent('deck', { x: 0 }) },
+            { label: 'Move to bottom of owner’s library', onClick: () => moveLent('deck', { x: -1 }) },
+          ])
+        }
+      }
+      grid.append(b)
+    }
+    if (!el('revealDialog').open) el('revealDialog').showModal()
   }
 
   async function promptEditPt(card) {
@@ -921,12 +1380,75 @@ export function createMenus({
   // --- Right-click Context Menus ---
   function openDeckMenu(x, y) {
     const game = getGame()
+    const table = getTable()
+    const me = game.players[0]
     if (!canPlay()) {
-      showContextMenu(x, y, [{ header: 'Library' }, { label: 'Draw card', onClick: () => draw(0) }])
+      const items = [{ header: `Library (${me?.deck ?? 0})` }, { label: 'Draw card', onClick: () => draw(0) }]
+      if (me?.stock) {
+        if (me.deckTop?.name) {
+          const topStub = {
+            uid: 'deck0',
+            zone: 'deck',
+            side: 0,
+            count: me.deck,
+            hidden: false,
+            name: me.deckTop.name,
+            print: me.deckTop.print || '',
+            pt: me.deckTop.pt || '',
+            alwaysRevealTopCard: Boolean(me.alwaysRevealTopCard),
+            alwaysLookAtTopCard: Boolean(me.alwaysLookAtTopCard),
+          }
+          items.push({
+            label: `Inspect top card (${me.deckTop.name})`,
+            onClick: () => table.inspect(topStub),
+          })
+        }
+        items.push(
+          { label: 'Shuffle library', onClick: () => shuffleLocalDeck?.() },
+          'sep',
+          {
+            label: me.alwaysRevealTopCard ? '✓ Always reveal top card' : 'Always reveal top card',
+            onClick: () => toggleTopCardMode('reveal'),
+          },
+          {
+            label: me.alwaysLookAtTopCard ? '✓ Always look at top card' : 'Always look at top card',
+            onClick: () => toggleTopCardMode('look'),
+          },
+        )
+      }
+      showContextMenu(x, y, items)
       return
     }
+    const modeTag = me?.alwaysRevealTopCard
+      ? ' · Always revealed'
+      : me?.alwaysLookAtTopCard
+        ? ' · Always looking'
+        : ''
+    const topCardItem = me?.deckTop?.name
+      ? [
+          {
+            label: `Inspect top card (${me.deckTop.name})`,
+            onClick: () =>
+              table.inspect({
+                uid: 'deck0',
+                zone: 'deck',
+                side: 0,
+                ownerId: me.id,
+                count: me.deck,
+                hidden: false,
+                name: me.deckTop.name,
+                print: me.deckTop.print || '',
+                pt: me.deckTop.pt || '',
+                alwaysRevealTopCard: Boolean(me.alwaysRevealTopCard),
+                alwaysLookAtTopCard: Boolean(me.alwaysLookAtTopCard),
+              }),
+          },
+          'sep',
+        ]
+      : []
     showContextMenu(x, y, [
-      { header: `Library (${game.players[0]?.deck ?? 0})` },
+      { header: `Library (${me?.deck ?? 0})${modeTag}` },
+      ...topCardItem,
       { label: 'Draw card', shortcut: 'Ctrl+D', onClick: () => el('drawBtn').click() },
       {
         label: 'Draw multiple cards…',
@@ -1016,6 +1538,17 @@ export function createMenus({
         },
       },
       'sep',
+      {
+        label: me?.alwaysRevealTopCard ? '✓ Always reveal top card' : 'Always reveal top card',
+        shortcut: window.trice?.isWeb ? undefined : 'Ctrl+N',
+        onClick: () => toggleTopCardMode('reveal'),
+      },
+      {
+        label: me?.alwaysLookAtTopCard ? '✓ Always look at top card' : 'Always look at top card',
+        onClick: () => toggleTopCardMode('look'),
+      },
+      { label: 'Reveal… ▸', onClick: () => openLibraryRevealMenu(x, y) },
+      'sep',
       { label: 'Top card → Battlefield', onClick: () => moveTopOfDeck('table') },
       ...boardItems(
         x,
@@ -1030,21 +1563,8 @@ export function createMenus({
       },
       { label: 'Top card → Graveyard', shortcut: 'Alt+Y', onClick: () => moveTopOfDeck('grave') },
       { label: 'Top card → Exile', onClick: () => moveTopOfDeck('rfg') },
-      {
-        label: 'Mill cards to Graveyard…',
-        onClick: async () => {
-          const val = await askValue({
-            meta: 'Library',
-            title: 'Mill to Graveyard',
-            label: 'How many cards?',
-            value: 3,
-            type: 'number',
-            min: 1,
-            max: 99,
-          })
-          if (val != null) millCards(Number(val) || 1)
-        },
-      },
+      { label: 'Top card → Bottom of library', onClick: () => moveTopOfDeck('deck', { x: -1 }) },
+      { label: 'More library moves… ▸', onClick: () => openLibraryMoreMovesMenu(x, y) },
     ])
   }
 
@@ -1120,14 +1640,46 @@ export function createMenus({
 
     if (card.zone === 'deck') {
       if (card.side === 0) openDeckMenu(x, y)
+      else if (!card.hidden && card.name) {
+        const owner = game.players[card.side]?.name || 'Player'
+        const items = [
+          { header: `${owner}’s library (${card.count ?? 0})` },
+          { label: `Inspect top card (${card.name})`, onClick: () => table.inspect(card) },
+        ]
+        if (canPlay()) {
+          items.push({ label: 'Clone as token', shortcut: 'Ctrl+J', onClick: () => cloneCardAsToken(card) })
+        }
+        items.push({ label: `Browse ${owner}’s zones`, onClick: () => browse(card.side, 'table') })
+        showCardMenuWithRelated(card, x, y, items, { own: false, allowRelated: canPlay() })
+      }
       return
     }
 
     // Offline Demo/Practice fallback context menu
     if (!game.interactive && !isLive()) {
-      const items = [{ header: card.hidden ? 'Face down card' : card.name || 'Card' }]
+      const canSeeLocalFace = !card.hidden || Boolean(card.peeked && card.name)
+      const items = [
+        {
+          header: card.faceDown
+            ? card.peeked && card.name
+              ? `${card.name} (face down)`
+              : 'Face down card'
+            : card.hidden
+              ? 'Face down card'
+              : card.name || 'Card',
+        },
+      ]
       if (card.zone === 'table') {
         items.push({ label: card.tapped ? 'Untap' : 'Tap', onClick: () => tap(card) })
+        if (card.side === 0 && card.art == null && flipLocalCard) {
+          items.push({
+            label: card.faceDown ? 'Flip face up' : 'Flip face down',
+            onClick: () => flipLocalCard(card),
+          })
+          if (card.faceDown) {
+            items.push({ label: 'Peek at card face', onClick: () => peekCard(card) })
+          }
+        }
       } else if (!card.hidden) {
         items.push({
           label: 'Play to Battlefield',
@@ -1140,13 +1692,18 @@ export function createMenus({
           onClick: () => moveCards([card], { side: 0, zone: 'stack' }),
         })
       if (!card.hidden) items.push(...transferItems(x, y, [card]))
-      if (!card.hidden && card.zone === 'table' && card.art == null && setLocalAnnotation) {
+      if (
+        (!card.hidden || card.faceDown) &&
+        card.zone === 'table' &&
+        card.art == null &&
+        setLocalAnnotation
+      ) {
         items.push({ label: 'Set annotation…', onClick: () => promptEditAnnotation(card) })
       }
       if (!card.hidden && card.zone === 'table' && spawnLocalToken) {
         items.push({ label: 'Clone as token', onClick: () => cloneCardAsToken(card) })
       }
-      if (!card.hidden) items.push({ label: 'Inspect card', onClick: () => table.inspect(card) })
+      if (canSeeLocalFace) items.push({ label: 'Inspect card', onClick: () => table.inspect(card) })
       if (card.side === 0 && card.zone === 'hand' && !card.hidden) items.push(...handSortMenuItems())
       showCardMenuWithRelated(card, x, y, items, {
         own: card.side === 0,
@@ -1167,7 +1724,11 @@ export function createMenus({
       return
     }
 
-    const title = card.faceDown ? 'Face down permanent' : card.name || 'Card'
+    const title = card.faceDown
+      ? card.peeked && card.name
+        ? `${card.name} (face down)`
+        : 'Face down permanent'
+      : card.name || 'Card'
     const stackLabel = game.commander ? 'Command Zone' : 'Stack'
     const items = [{ header: title }]
 
@@ -1210,6 +1771,7 @@ export function createMenus({
               }),
             ),
         },
+        ...(card.faceDown ? [{ label: 'Peek at card face', onClick: () => peekCard(card) }] : []),
         'sep',
         {
           label: 'Add counter (+1)',
@@ -1278,6 +1840,9 @@ export function createMenus({
         ...transferItems(x, y, [card]),
         { label: 'Play Face Down', onClick: () => moveCardCmd(card, 'table', { faceDown: true }) },
         { label: 'Play Tapped', onClick: () => moveCardCmd(card, 'table', { tapped: true }) },
+        'sep',
+        { label: 'Reveal to… ▸', onClick: () => openRevealCardMenu(x, y, [card]) },
+        { label: 'Reveal hand… ▸', onClick: () => openRevealHandMenu(x, y) },
         'sep',
         { label: `Move to ${stackLabel}`, onClick: () => moveCardCmd(card, 'stack') },
         { label: 'Move to Graveyard', shortcut: 'Ctrl+Del', onClick: () => moveCardCmd(card, 'grave') },
@@ -1426,6 +1991,14 @@ export function createMenus({
             }
           },
         },
+        ...(ownedTable.some((c) => c.faceDown)
+          ? [
+              {
+                label: 'Peek at face-down cards',
+                onClick: () => peekCards(ownedTable.filter((c) => c.faceDown)),
+              },
+            ]
+          : []),
         'sep',
         {
           label: 'Add counter (+1) to all',
@@ -1464,6 +2037,7 @@ export function createMenus({
     }
 
     if (ownedNonTable.length) {
+      const ownedHand = ownedNonTable.filter((c) => c.zone === 'hand')
       items.push(
         {
           label: `Play all to Battlefield (${ownedNonTable.length})`,
@@ -1480,6 +2054,14 @@ export function createMenus({
             table.clearSelection?.()
           },
         },
+        ...(ownedHand.length
+          ? [
+              {
+                label: `Reveal selected hand cards (${ownedHand.length}) to… ▸`,
+                onClick: () => openRevealCardMenu(x, y, ownedHand),
+              },
+            ]
+          : []),
         'sep',
       )
     }
@@ -1518,6 +2100,7 @@ export function createMenus({
   function handleTableContext(card, x, y) {
     if (card.zone === 'deck') {
       if (card.side === 0) openDeckMenu(x, y)
+      else openCardMenu(card, x, y)
       return
     }
     if (card.zone === 'grave' || card.zone === 'rfg') {
@@ -1619,15 +2202,22 @@ export function createMenus({
     openTokenDialog,
     cloneCardAsToken,
     moveTopOfDeck,
+    toggleTopCardMode,
+    peekCard,
+    showReveal,
     tryCompleteAttach,
     closeContextMenu,
     refreshDeckArt: (card, img) => {
-      if (!el('deckViewDialog').open) return
-      for (const pic of el('deckViewCards').querySelectorAll('img')) {
-        if (pic.dataset.name === card.name && pic.dataset.print === card.print) {
-          pic.src = img.src || img.toDataURL()
+      const updateGrid = (dialogId, gridId) => {
+        if (!el(dialogId)?.open) return
+        for (const pic of el(gridId).querySelectorAll('img')) {
+          if (pic.dataset.name === card.name && pic.dataset.print === (card.print || '')) {
+            pic.src = img.src || img.toDataURL()
+          }
         }
       }
+      updateGrid('deckViewDialog', 'deckViewCards')
+      updateGrid('revealDialog', 'revealCards')
     },
   }
 }

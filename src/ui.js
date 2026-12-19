@@ -79,7 +79,8 @@ import { animateMenuHair } from './menu-hair.js'
 import { createMenuMusic } from './menu-music.js'
 import { showCost, playerCounterRows } from './mana.js'
 import { panel, button, node } from './brew.js'
-import { startPractice, rotatePractice, castCommander } from './practice.js'
+import { startPractice, rotatePractice, castCommander, syncPracticeDeckTops } from './practice.js'
+import { shuffle as shuffleCards } from './commander.js'
 import { commanderMove, createOpeningHand } from './opening-hand.js'
 import { effectiveCardPt, tableMetaTargets } from './card-stats.js'
 import { isAltTokenShortcut, isCtrlTokenShortcut, tokenButtonShortcut } from './shortcuts.js'
@@ -279,6 +280,8 @@ let step = 0,
   autotimer,
   uid = 0,
   lastLogId = 0,
+  lastRevealId = 0,
+  pendingPeekUid = null,
   unreadChat = false,
   hoveredCard = null,
   previewCard = null,
@@ -628,12 +631,14 @@ function clearPreview() {
   previewCard = null
   syncDrawerVisibility()
 }
+const canSeeCardFace = (card) =>
+  Boolean(card && (!card.hidden || (card.peeked && card.name)) && !(card.zone === 'hand' && privateHand))
 async function renderDrawer(card = previewCard, opts = {}) {
-  if (card && !card.hidden && !(card.zone === 'hand' && privateHand)) previewCard = card
+  if (canSeeCardFace(card)) previewCard = card
   syncDrawerVisibility(opts)
   if (!drawerState.open) return
   const active = previewCard
-  if (!active || active.hidden || (active.zone === 'hand' && privateHand)) return
+  if (!canSeeCardFace(active)) return
   if (drawerState.chat && drawerState.chatOnly) return
   if (table) {
     const img = table.picture(active)
@@ -642,10 +647,24 @@ async function renderDrawer(card = previewCard, opts = {}) {
   }
   el('drawerName').textContent = active.name || 'Unknown card'
   showCost(el('drawerCost'))
-  el('drawerType').textContent = active.type || active.zone || ''
-  el('drawerPt').textContent = effectiveCardPt(active, lookupCachedMeta(active))
+  el('drawerType').textContent = active.type || (active.zone === 'deck' ? 'Library' : active.zone || '')
+  const cachedMeta = lookupCachedMeta(active)
+  el('drawerPt').textContent =
+    active.faceDown && active.peeked
+      ? String(cachedMeta?.pt ?? '').trim()
+      : effectiveCardPt(active, cachedMeta)
   const counts = Object.values(active.counters || {}).filter(Boolean)
+  const deckBadge =
+    active.zone === 'deck'
+      ? active.alwaysRevealTopCard
+        ? 'Top of library · Always revealed'
+        : active.alwaysLookAtTopCard
+          ? 'Top of library · Private view'
+          : 'Top of library (revealed)'
+      : ''
   const badges = [
+    deckBadge,
+    active.faceDown && active.peeked ? 'Face down (peeked)' : '',
     active.tapped ? 'Tapped' : '',
     active.attacking ? 'Attacking' : '',
     active.locked ? 'Doesn’t untap' : '',
@@ -662,7 +681,8 @@ async function renderDrawer(card = previewCard, opts = {}) {
   if (meta) {
     showCost(el('drawerCost'), meta.manacost || '')
     el('drawerType').textContent = meta.type || meta.maintype || active.type || ''
-    el('drawerPt').textContent = effectiveCardPt(active, meta)
+    el('drawerPt').textContent =
+      active.faceDown && active.peeked ? String(meta.pt ?? '').trim() : effectiveCardPt(active, meta)
     el('drawerText').textContent = meta.text || ''
   }
 }
@@ -1655,9 +1675,11 @@ function takeTopDeckCard(side) {
     const drawn = p.stock.pop()
     if (!drawn) {
       p.deck = 0
+      syncPracticeDeckTops(game)
       return null
     }
     p.deck = p.stock.length
+    syncPracticeDeckTops(game)
     return { ...drawn, uid: 'practice' + uid++, side, zone: 'deck', hidden: false }
   }
   p.deck--
@@ -1890,9 +1912,16 @@ function refreshZones() {
     const b = document.createElement('button'),
       pic = new Image(),
       name = document.createElement('span')
-    const hidden = c.hidden || (c.zone === 'hand' && privateHand)
+    const peekedFace = Boolean(c.faceDown && c.peeked && c.name)
+    const hidden = (c.hidden && !peekedFace) || (c.zone === 'hand' && privateHand)
     const ownFaceDown = c.faceDown && canPlay() && c.ownerId === game.meId && c.zone === 'table'
-    name.textContent = hidden ? 'Face down' : c.zone === 'sb' ? c.name + ' · In reserve' : c.name
+    name.textContent = hidden
+      ? 'Face down'
+      : peekedFace
+        ? c.name + ' · Face down'
+        : c.zone === 'sb'
+          ? c.name + ' · In reserve'
+          : c.name
     b.disabled = Boolean(hidden && !ownFaceDown)
     if (!b.disabled) b.title = 'Click to inspect · Right-click for actions'
     pic.alt = name.textContent
@@ -1953,22 +1982,34 @@ function inspect(card, img) {
   const d = el('details')
   const pic = new Image()
   loadArt(pic, img)
-  pic.alt = card.name
+  const peekedFace = Boolean(card.faceDown && card.peeked && card.name)
+  const canReadFace = (!card.hidden || peekedFace) && Boolean(card.name)
+  pic.alt = canReadFace ? card.name : 'Face down card'
   el('preview').replaceChildren(pic)
   let ptInput
   function showStats(meta) {
-    const pt = effectiveCardPt(card, meta)
-    el('kind').textContent = [meta?.type || meta?.maintype || card.type || card.zone, pt]
+    const pt = peekedFace ? String(meta?.pt ?? '').trim() : effectiveCardPt(card, meta)
+    const zoneTag =
+      card.zone === 'deck'
+        ? card.alwaysRevealTopCard
+          ? 'Top of library · Always revealed'
+          : card.alwaysLookAtTopCard
+            ? 'Top of library · Private view'
+            : 'Top of library'
+        : peekedFace
+          ? 'Face down (peeked)'
+          : ''
+    el('kind').textContent = [meta?.type || meta?.maintype || card.type || card.zone, pt, zoneTag]
       .filter(Boolean)
       .join('  ·  ')
     // A late lookup must not overwrite edits or submit printed stats as a manual override.
-    if (ptInput) ptInput.defaultValue = pt
-    return pt
+    if (ptInput) ptInput.defaultValue = effectiveCardPt(card, meta)
+    return effectiveCardPt(card, meta)
   }
-  const cached = card.art == null ? lookupCachedMeta(card) : null
+  const cached = card.art == null && canReadFace ? lookupCachedMeta(card) : null
   const initialPt = showStats(cached)
-  el('title').textContent = card.name || 'Unknown card'
-  if (!cached && card.art == null && !card.hidden && card.name) {
+  el('title').textContent = card.faceDown && !peekedFace ? 'Face down permanent' : card.name || 'Unknown card'
+  if (!cached && card.art == null && canReadFace) {
     getCardMetaOne(card.name).then((meta) => {
       if (meta && inspecting === card && d.open) showStats(meta)
     })
@@ -1992,7 +2033,24 @@ function inspect(card, img) {
     }
     el('actions').append(b)
   }
-  if (canPlay() && card.ownerId === game.meId) {
+  if (card.zone === 'deck') {
+    if (canPlay() && card.side === 0) {
+      action('Draw card', () => el('drawBtn').click())
+      action('Play to table', () => menus?.moveTopOfDeck('table'))
+      action(
+        'Play face down',
+        () => menus?.moveTopOfDeck('table', { faceDown: true }),
+        'Put the top card of your library onto the battlefield face down',
+      )
+      action('Graveyard', () => menus?.moveTopOfDeck('grave'))
+      action('Exile', () => menus?.moveTopOfDeck('rfg'))
+      action('Bottom of Deck', () => menus?.moveTopOfDeck('deck', { x: -1 }))
+    } else if (!live && card.side === 0 && edit()) {
+      action('Draw card', () => draw(0))
+    } else if (canPlay() && card.side !== 0 && !card.hidden) {
+      action('Clone as token', () => menus?.cloneCardAsToken(card))
+    }
+  } else if (canPlay() && card.ownerId === game.meId) {
     const moveTo = (targetZone, extra = {}) => {
       if (targetZone === 'table') {
         return withHandPlayMeta(
@@ -2057,6 +2115,13 @@ function inspect(card, img) {
           }),
         ),
       )
+      if (card.faceDown) {
+        action(
+          'Peek at card face',
+          () => menus?.peekCard(card),
+          'Privately look at this face-down permanent without revealing it to opponents',
+        )
+      }
       action(
         card.locked ? 'Allow untap' : 'Doesn’t untap',
         () =>
@@ -2150,6 +2215,19 @@ function inspect(card, img) {
         () => moveTo('table', { faceDown: true }),
         'Put onto the battlefield face down (Morph / Manifest)',
       )
+      if (card.zone === 'hand') {
+        action(
+          'Reveal to all',
+          () =>
+            runGameCmd(
+              window.trice.game.revealCards(game.gameId, {
+                zoneName: 'hand',
+                cardId: card.cardId,
+              }),
+            ),
+          'Reveal this card to all players',
+        )
+      }
       if (card.zone !== 'hand') action('To Hand', () => moveTo('hand'))
       if (card.zone !== 'stack') action(game.commander ? 'Command Zone' : 'Stack', () => moveTo('stack'))
       if (card.zone !== 'grave') action('Graveyard', () => moveTo('grave'), 'Move to graveyard (Ctrl+Del)')
@@ -2161,6 +2239,18 @@ function inspect(card, img) {
     }
   } else if (!live && card.zone === 'table') {
     action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
+    if (card.side === 0 && card.art == null) {
+      action(card.faceDown ? 'Flip face up' : 'Flip face down', () => {
+        card.faceDown = !card.faceDown
+        card.hidden = Boolean(card.faceDown)
+        card.peeked = false
+        sfx.play('flip')
+        render()
+      })
+      if (card.faceDown) {
+        action('Peek at card face', () => menus?.peekCard(card))
+      }
+    }
     for (const delta of [1, -1])
       action((delta > 0 ? '+' : '−') + ' Counter', () => {
         card.counters ??= {}
@@ -2168,7 +2258,7 @@ function inspect(card, img) {
         render()
       })
   } else if (!live) action('Play to table', () => playCards([card], card.side))
-  if ((!live && !card.hidden) || (canPlay() && card.ownerId === game.meId)) {
+  if (card.zone !== 'deck' && ((!live && !card.hidden) || (canPlay() && card.ownerId === game.meId))) {
     game.players.forEach((player, side) => {
       if (side !== card.side)
         action(`To ${player.name}’s board`, () => {
@@ -2179,6 +2269,7 @@ function inspect(card, img) {
   d.showModal()
 }
 el('details').onclose = () => {
+  if (el('details').open) return
   inspecting = null
   el('preview').replaceChildren()
 }
@@ -2298,7 +2389,14 @@ window.addEventListener(
       return
     }
     if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return
-    if (e.key?.toLowerCase() !== 'r') return
+    const k = e.key?.toLowerCase()
+    if (k === 'n' && !window.trice?.isWeb) {
+      if (!canPlay() || inMenu || e.repeat || editingText(e) || document.querySelector('dialog[open]')) return
+      e.preventDefault()
+      menus?.toggleTopCardMode('reveal')
+      return
+    }
+    if (k !== 'r') return
     if (inMenu || !activeSession || editingText(e) || document.querySelector('dialog[open]')) return
     e.preventDefault()
     clearArrows()
@@ -2634,11 +2732,15 @@ function follow(data, reset = false) {
   if (!live) return
   if (
     inspecting &&
-    !data.current?.cards.some(
-      (c) =>
-        c.uid === inspecting.uid &&
-        ((!c.hidden && c.name === inspecting.name) ||
-          (c.faceDown && c.ownerId === data.current?.meId && c.zone === 'table')),
+    !(
+      (inspecting.zone === 'deck' &&
+        data.current?.players?.[inspecting.side]?.deckTop?.name === inspecting.name) ||
+      data.current?.cards.some(
+        (c) =>
+          c.uid === inspecting.uid &&
+          ((!c.hidden && c.name === inspecting.name) ||
+            (c.faceDown && c.ownerId === data.current?.meId && c.zone === 'table')),
+      )
     )
   )
     el('details').close()
@@ -2647,23 +2749,50 @@ function follow(data, reset = false) {
     toast('Session ended · Back to menu')
     return
   }
-  game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [] }
+  game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [], reveals: [] }
   if (reset || last.key !== game.key || (last.started && !game.started)) clearPreview()
   let fresh = []
   if (reset || last.key !== game.key) {
     resetHandManualOrder()
     table.reset()
     lastLogId = game.log?.at(-1)?.id || 0
+    lastRevealId = game.reveals?.at(-1)?.id || 0
+    pendingPeekUid = null
     unreadChat = false
-  } else if (game.log?.length) {
-    fresh = game.log.filter((entry) => entry.id > lastLogId)
-    if (fresh.length) {
-      lastLogId = fresh.at(-1).id
-      for (const item of fresh) {
-        if (item.kind === 'event') toast(`${item.who} ${item.text}`)
-        else if (item.kind === 'chat' && !isChatVisible()) unreadChat = true
+  } else {
+    if (game.log?.length) {
+      fresh = game.log.filter((entry) => entry.id > lastLogId)
+      if (fresh.length) {
+        lastLogId = fresh.at(-1).id
+        for (const item of fresh) {
+          if (item.kind === 'event') toast(`${item.who} ${item.text}`)
+          else if (item.kind === 'chat' && !isChatVisible()) unreadChat = true
+        }
+        if (isChatVisible()) refreshGameChat()
       }
-      if (isChatVisible()) refreshGameChat()
+    }
+    if (game.reveals?.length) {
+      const freshReveals = game.reveals.filter((r) => r.id > lastRevealId)
+      if (freshReveals.length) {
+        lastRevealId = freshReveals.at(-1).id
+        const latest = freshReveals.at(-1)
+        if (
+          latest.ownerId !== game.meId ||
+          latest.grantWriteAccess ||
+          latest.zone === 'deck' ||
+          latest.random
+        ) {
+          menus?.showReveal(latest)
+        } else {
+          const cardLabel =
+            latest.cards.length === 1 && latest.cards[0].name
+              ? latest.cards[0].name
+              : `${latest.cards.length} cards`
+          toast(
+            `Revealed ${cardLabel}${latest.otherPlayerName ? ` to ${latest.otherPlayerName}` : ' to all players'}`,
+          )
+        }
+      }
     }
   }
   if (!reset && last.key === game.key) {
@@ -2673,6 +2802,14 @@ function follow(data, reset = false) {
     else if (!game.started || game.active < 0 || game.phase < 0) turnNotice.clear()
   } else turnNotice.clear()
   render(reset || last.key !== game.key)
+  if (pendingPeekUid) {
+    const peeked = game.cards?.find((c) => c.uid === pendingPeekUid && c.peeked && c.name)
+    if (peeked) {
+      pendingPeekUid = null
+      renderDrawer(peeked)
+      table?.inspect(peeked)
+    }
+  }
 }
 function watch(data) {
   pause()
@@ -2981,7 +3118,19 @@ el('drawerChatInput').addEventListener('keydown', (e) => {
 })
 el('moreActionsBtn').onclick = () => {
   if (!canPlay()) return
-  const conceded = !!game.players[0]?.conceded
+  const me = game.players[0]
+  const conceded = !!me?.conceded
+  const revOn = !!me?.alwaysRevealTopCard
+  const lookOn = !!me?.alwaysLookAtTopCard
+  const revBtn = el('actAlwaysRevealTop')
+  revBtn.setAttribute('aria-pressed', String(revOn))
+  revBtn.textContent = revOn ? '✓ Always reveal top card' : 'Always reveal top card'
+  const lookBtn = el('actAlwaysLookTop')
+  lookBtn.setAttribute('aria-pressed', String(lookOn))
+  lookBtn.textContent = lookOn ? '✓ Always look at top card' : 'Always look at top card'
+  const handCount = game.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
+  el('actRevealHand').disabled = handCount === 0
+  el('actRevealRandomHand').disabled = handCount === 0
   el('actConcede').textContent = conceded ? 'Unconcede' : 'Concede game'
   el('actConcede').title = conceded
     ? 'Rejoin the match after conceding'
@@ -3002,6 +3151,26 @@ el('actUndoDraw').onclick = () => {
   if (!canPlay()) return
   el('tableActionsDialog').close()
   runGameCmd(window.trice.game.undoDraw(game.gameId))
+}
+el('actAlwaysRevealTop').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  menus?.toggleTopCardMode('reveal')
+}
+el('actAlwaysLookTop').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  menus?.toggleTopCardMode('look')
+}
+el('actRevealHand').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  runGameCmd(window.trice.game.revealCards(game.gameId, { zoneName: 'hand' }))
+}
+el('actRevealRandomHand').onclick = () => {
+  if (!canPlay()) return
+  el('tableActionsDialog').close()
+  runGameCmd(window.trice.game.revealCards(game.gameId, { zoneName: 'hand', cardId: -2 }))
 }
 el('actConcede').onclick = () => {
   if (!canPlay()) return
@@ -3135,7 +3304,7 @@ async function start() {
     pickTarget: (card) => menus?.tryCompleteAttach(card) || false,
     hover: (card) => {
       hoveredCard = card
-      if (card && !card.hidden && !(card.zone === 'hand' && privateHand)) renderDrawer(card)
+      if (canSeeCardFace(card)) renderDrawer(card)
     },
     live: () => live,
     art: (card, img) => {
@@ -3148,10 +3317,14 @@ async function start() {
         }
       }
       menus?.refreshDeckArt(card, img)
-      if (previewCard?.name === card.name && previewCard?.print === card.print && drawerState.open) {
+      if (
+        previewCard?.name === card.name &&
+        (previewCard?.print || '') === (card.print || '') &&
+        drawerState.open
+      ) {
         el('drawerArt').src = img.src || img.toDataURL()
       }
-      if (inspecting?.name === card.name && inspecting?.print === card.print)
+      if (inspecting?.name === card.name && (inspecting?.print || '') === (card.print || ''))
         el('preview').querySelector('img').src = img.src
     },
     editable: () => !live || canPlay(),
@@ -3246,6 +3419,52 @@ async function start() {
       if (!edit() || !card || card.art != null) return
       card.note = note
       render()
+    },
+    flipLocalCard: (card) => {
+      if (!edit() || !card || card.art != null) return
+      card.faceDown = !card.faceDown
+      card.hidden = Boolean(card.faceDown)
+      card.peeked = false
+      sfx.play('flip')
+      render()
+    },
+    peekLocalCard: (card) => {
+      if (!edit() || !card || !card.faceDown || !card.name) return
+      card.peeked = true
+      render()
+      renderDrawer(card)
+      table?.inspect(card)
+    },
+    setLocalTopCardMode: (mode) => {
+      if (!edit()) return
+      const me = game.players[0]
+      if (!me?.stock) return
+      if (mode === 'reveal') {
+        const next = !me.alwaysRevealTopCard
+        me.alwaysRevealTopCard = next
+        if (next) me.alwaysLookAtTopCard = false
+        toast(next ? 'Always reveal top card on' : 'Always reveal top card off')
+      } else {
+        const next = !me.alwaysLookAtTopCard
+        me.alwaysLookAtTopCard = next
+        if (next) me.alwaysRevealTopCard = false
+        toast(next ? 'Always look at top card on' : 'Always look at top card off')
+      }
+      syncPracticeDeckTops(game)
+      render()
+    },
+    shuffleLocalDeck: () => {
+      if (!edit()) return
+      const me = game.players[0]
+      if (!me?.stock) return
+      me.stock = shuffleCards(me.stock)
+      syncPracticeDeckTops(game)
+      sfx.play('shuffle')
+      render()
+      toast('Shuffled library')
+    },
+    onPeekStart: (cardUid) => {
+      pendingPeekUid = cardUid
     },
   })
   deckEditor = createDeckEditor({

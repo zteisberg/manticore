@@ -1604,3 +1604,108 @@ test('web Feed handles cross-player MoveCard with target owner logging and print
   assert.equal(view.cards[0].gx, 6)
   assert.equal(view.log.at(-1).text, 'moved Gilded Drake to Jace’s battlefield')
 })
+
+test('web proto and Feed match desktop wire encoding for zone properties, peeking, and reveals', () => {
+  const cmd = {
+    cmd_id: 77,
+    game_id: 12,
+    game_command: [
+      {
+        change_zone_properties: {
+          zone_name: 'deck',
+          always_reveal_top_card: true,
+          always_look_at_top_card: false,
+        },
+      },
+      {
+        reveal_cards: {
+          zone_name: 'table',
+          card_id: [14],
+          player_id: 1,
+        },
+      },
+      {
+        reveal_random_cards: {
+          zone_name: 'hand',
+          number_of_cards: 2,
+          player_id: 2,
+        },
+      },
+    ],
+  }
+  assert.deepEqual(
+    Buffer.from(webProto.encode('CommandContainer', cmd)),
+    nodeProto.encode('CommandContainer', cmd),
+  )
+
+  const feed = new WebFeed()
+  feed.packet({
+    key: 'standalone-12',
+    client: 'standalone',
+    id: 12,
+    join: { game_info: { game_id: 12 }, player_id: 1, spectator: false },
+  })
+  feed.packet({
+    key: 'standalone-12',
+    client: 'standalone',
+    id: 12,
+    event: {
+      game_id: 12,
+      event_list: [
+        {
+          player_id: -1,
+          '[Event_GameStateChanged.ext]': {
+            game_started: true,
+            active_player_id: 1,
+            active_phase: 3,
+            player_list: [
+              {
+                properties: { player_id: 1, user_info: { name: 'Ari' } },
+                zone_list: [
+                  { name: 'deck', card_count: 60 },
+                  { name: 'table', card_list: [{ id: 14, name: '', face_down: true, x: 0, y: 0 }] },
+                ],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+              {
+                properties: { player_id: 2, user_info: { name: 'Jace' } },
+                zone_list: [{ name: 'deck', card_count: 60 }],
+                counter_list: [{ id: 0, name: 'life', count: 40 }],
+              },
+            ],
+          },
+        },
+        {
+          player_id: 1,
+          '[Event_ChangeZoneProperties.ext]': { zone_name: 'deck', always_look_at_top_card: true },
+        },
+        {
+          player_id: 1,
+          '[Event_RevealCards.ext]': {
+            zone_name: 'deck',
+            card_id: [0],
+            number_of_cards: 1,
+            cards: [{ id: 0, name: 'Sylvan Library', provider_id: 'pid-sl' }],
+          },
+        },
+        {
+          player_id: 1,
+          '[Event_RevealCards.ext]': {
+            zone_name: 'table',
+            card_id: [14],
+            other_player_id: 1,
+            number_of_cards: 1,
+            cards: [{ id: 14, name: 'Akroma, Angel of Fury', provider_id: 'pid-akroma', face_down: true }],
+          },
+        },
+      ],
+    },
+  })
+  const view = feed.state().current
+  assert.equal(view.players[0].alwaysLookAtTopCard, true)
+  assert.deepEqual(view.players[0].deckTop, { name: 'Sylvan Library', print: 'pid-sl', pt: '' })
+  assert.equal(view.cards[0].hidden, true)
+  assert.equal(view.cards[0].faceDown, true)
+  assert.equal(view.cards[0].peeked, true)
+  assert.equal(view.cards[0].name, 'Akroma, Angel of Fury')
+})
