@@ -88,7 +88,7 @@ const arms = [
 function skin() {
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.36,
+    roughness: 0.49,
     envMap: reflections(),
     envMapIntensity: 0.52,
   })
@@ -99,15 +99,26 @@ function skin() {
       shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\npigment=rest;')
     shader.fragmentShader =
       'varying vec3 pigment;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+      shader.fragmentShader
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
       vec3 p = pigment * 67.0 + 1.85*sin(pigment.zxy*16.0);
       float spots = sin(p.x+cos(p.z)) * cos(p.y+sin(p.z)) * cos(p.z+sin(p.x));
       diffuseColor.rgb *= 0.88 + 0.21*spots;
       diffuseColor.rgb += vec3(0.29,0.079,0.013) * smoothstep(0.64,0.94,spots);
       `,
-      )
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+      float facing = abs(dot(geometryNormal,geometryViewDir));
+      float stroke = dot(pigment,vec3(62.0,136.0,47.0))+1.2*sin(18.0*pigment.x+6.0*pigment.z);
+      float hatch = smoothstep(0.57,0.91,sin(stroke))*(1.0-smoothstep(1.6,3.2,fwidth(stroke)));
+      outgoingLight *= 1.0-0.4*hatch*(1.0-facing);
+      outgoingLight = mix(vec3(0.023,0.006,0.017),outgoingLight,smoothstep(0.02,0.31,facing));
+      #include <opaque_fragment>`,
+        )
   }
   return material
 }
@@ -121,10 +132,10 @@ function tentacles(root, onTap, strike) {
     up = new T.Vector3(),
     side = new T.Vector3(),
     v = new T.Vector3()
-  const purple = new T.Color(0x661449),
-    coral = new T.Color(0xec5040),
-    pink = new T.Color(0xff8261)
-  const lip = new T.Color(0xffd17d),
+  const purple = new T.Color(0x3b103c),
+    coral = new T.Color(0xc53338),
+    pink = new T.Color(0xea7756)
+  const lip = new T.Color(0xffdf9d),
     bowl = new T.Color(0x7d2031),
     c = new T.Color()
   function vertex(p, color) {
@@ -241,6 +252,47 @@ function tentacles(root, onTap, strike) {
   }
 }
 
+// Sculpt the pointed mantle, flared fins, eye sockets and brow ridges
+// from one surface. Pigment follows the longitudinal folds into the face.
+function mantle() {
+  const g = new T.SphereGeometry(1, 128, 84)
+  const p = g.attributes.position
+  const colors = []
+  const garnet = new T.Color(0xc53338),
+    ink = new T.Color(0x340e3d),
+    c = new T.Color()
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i),
+      v = p.getY(i),
+      f = p.getZ(i)
+    const front = T.MathUtils.smoothstep(f, 0.1, 0.62)
+    const crest = T.MathUtils.smoothstep(v, 0.07, 1)
+    const x = u * (0.83 - 0.33 * crest - 0.12 * v)
+    const y = 0.077 + v * 1.06
+    const cheek = Math.abs(x)
+    const line = y - 0.49 * (cheek - 0.41)
+    const brow = Math.exp(-((line - 0.034) ** 2 * 63 + (cheek - 0.4) ** 2 * 12))
+    const socket = Math.exp(-((y + 0.132) ** 2 * 34 + (cheek - 0.4) ** 2 * 23))
+    const fold = cos(29 * x + 2.5 * sin(3 * y) + 4 * f)
+    const crease = cos(49 * line - 3 * cos(8 * cheek))
+    const fin = Math.exp(-((v - 0.5) ** 2 * 13 + f * f * 7))
+    const bill = Math.exp(-((y + 0.42) ** 2 * 14 + x * x * 17))
+    const z =
+      f * (0.839 - 0.092 * v) +
+      0.019 * fold -
+      0.51 * crest +
+      front * (0.197 * brow - 0.13 * socket + 0.17 * bill + 0.01 * crease)
+    p.setXYZ(i, x * (1 + fin * 0.385 + 0.018 * fold), y + 0.055 * fin, z)
+    const light = 0.41 + 0.17 * f + 0.156 * fold + 0.14 * crease * front + 0.27 * brow - 0.41 * socket
+    c.copy(ink).lerp(garnet, T.MathUtils.clamp(light, 0, 1))
+    colors.push(c.r, c.g, c.b)
+  }
+  g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  g.setAttribute('rest', p)
+  g.computeVertexNormals()
+  return g
+}
+
 export function kraken(parent, { tick, onTap }) {
   const root = new T.Group(),
     head = new T.Group()
@@ -248,8 +300,8 @@ export function kraken(parent, { tick, onTap }) {
   root.position.set(12.09, 0, -5.68)
   parent.add(root)
   root.add(head)
-  const mantle = skin()
-  const dark = new T.MeshStandardMaterial({ color: 0x290b2c, roughness: 0.36 })
+  mesh(head, mantle(), skin()).name = 'Kraken mantle'
+  const dark = new T.MeshStandardMaterial({ color: 0x290b2c, roughness: 0.49 })
   const gold = new T.MeshStandardMaterial({
     color: 0xffbd2b,
     emissive: 0xc24703,
@@ -257,42 +309,16 @@ export function kraken(parent, { tick, onTap }) {
     roughness: 0.21,
   })
   const gleam = new T.MeshBasicMaterial({ color: 0xfff5cc })
-  function oval(material, x, y, z, w, h, d) {
-    const g = new T.SphereGeometry(1, material === mantle ? 40 : 20, material === mantle ? 28 : 12)
-    if (material === mantle) {
-      const colors = []
-      const p = g.attributes.position
-      const red = new T.Color(0xf64d35),
-        c = new T.Color(),
-        plum = new T.Color(0x570e47)
-      for (let i = 0; i < p.count; i++) {
-        const u = p.getX(i),
-          v = p.getY(i),
-          f = p.getZ(i)
-        const stripe = cos(23 * u + 2 * sin(5 * v + 3 * f))
-        const fleck = sin(34 * u + 5 * f) * cos(36 * v - 3 * f)
-        c.copy(plum).lerp(red, 0.48 + 0.19 * v + 0.14 * stripe + 0.08 * fleck)
-        if (fleck > 0.83) c.lerp(gold.color, 0.32)
-        colors.push(c.r, c.g, c.b)
-        p.setXYZ(i, u * (1 + 0.09 * v + 0.026 * stripe), v, f * (1 + 0.026 * stripe))
-      }
-      g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-      g.setAttribute('rest', p)
-      g.computeVertexNormals()
-    }
-    const m = mesh(head, g, material, x, y, z)
+  function eye(material, x, y, z, w, h, d, angle = 0) {
+    const m = mesh(head, new T.SphereGeometry(1, 26, 16), material, x, y, z)
     m.scale.set(w, h, d)
-    return m
+    m.rotation.z = angle
   }
-  oval(mantle, 0, 0.19, -0.24, 0.732, 0.93, 0.72)
-  oval(mantle, 0, -0.24, 0.24, 0.81, 0.64, 0.59)
   for (const s of [-1, 1]) {
-    oval(mantle, s * 0.64, 0.29, -0.38, 0.17, 0.56, 0.36).rotation.z = -s * 0.49
-    oval(dark, s * 0.406, -0.12, 0.669, 0.286, 0.27, 0.17)
-    oval(gold, s * 0.407, -0.126, 0.742, 0.239, 0.214, 0.154)
-    oval(dark, s * 0.376, -0.134, 0.873, 0.061, 0.164, 0.04)
-    oval(gleam, s * 0.376 - 0.058, -0.062, 0.912, 0.043, 0.049, 0.022)
-    oval(mantle, s * 0.412, 0.076, 0.728, 0.376, 0.116, 0.151).rotation.z = s * 0.38
+    eye(dark, s * 0.405, -0.127, 0.671, 0.241, 0.185, 0.148, s * 0.29)
+    eye(gold, s * 0.406, -0.132, 0.735, 0.185, 0.142, 0.119, s * 0.31)
+    eye(dark, s * 0.388, -0.137, 0.838, 0.046, 0.119, 0.03, s * 0.12)
+    eye(gleam, s * 0.388 - 0.031, -0.103, 0.865, 0.025, 0.032, 0.016)
   }
   let age = Infinity,
     phase = 0
@@ -307,7 +333,7 @@ export function kraken(parent, { tick, onTap }) {
     const u = Math.min(1, age / 2.35)
     const power = sin(PI * u) ** 2
     phase += elapsed * tau * 0.98
-    head.position.y = 0.56 + 0.044 * sin(time * 1.61) + power * 0.24
+    head.position.y = 0.44 + 0.044 * sin(time * 1.61) + power * 0.24
     head.rotation.set(
       -0.72 + 0.048 * sin(time * 1.5) + 0.13 * power * cos(phase),
       -0.39,
