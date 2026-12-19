@@ -232,6 +232,40 @@ test('themes apply tailored key/fill/rim lighting and Summer Mill builds and dis
   assert.ok(key.position.y > meadowKey.y)
 })
 
+test('Frostfall keeps the lake level and joins the continuous shore to the entire rim without folds', async (t) => {
+  const { room, surface, mat } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'frost'))
+  const face = surface.geometry.attributes.position
+  for (let i = 0; i < face.count; i++) assert.equal(face.getZ(i), 0)
+
+  const shore = mat.getObjectByName('Frostfall shoreline')
+  const p = shore.geometry.attributes.position
+  const triangles = shore.geometry.index.array
+  for (let i = 0; i < triangles.length; i += 3) {
+    const a = triangles[i],
+      b = triangles[i + 1],
+      c = triangles[i + 2]
+    const area =
+      (p.getZ(b) - p.getZ(a)) * (p.getX(c) - p.getX(a)) - (p.getX(b) - p.getX(a)) * (p.getZ(c) - p.getZ(a))
+    assert.ok(area > 0, 'fold at shoreline triangle ' + i / 3)
+  }
+  // The shore is in XZ while the rotated lake is modeled in XY.
+  const seam = new Set()
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) === 0) seam.add(p.getX(i) + ',' + p.getZ(i))
+  }
+  const segments = surface.geometry.index.array.filter((i) => i === 0).length
+  for (let i = face.count - segments; i < face.count; i++) {
+    assert.ok(seam.has(face.getX(i) + ',' + -face.getY(i)))
+  }
+  // Even the shallow snowbank underneath the far hand covers the water.
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0))
+  for (let x = -9.5; x < -1.5; x += 0.25) {
+    ray.ray.origin.set(x, 6, -7.85)
+    assert.ok(ray.intersectObject(shore, false)[0]?.point.y > 0)
+  }
+})
+
 test('Frostfall animates only the lake shading and pauses the current with reduced motion', async (t) => {
   const { room, surface, motion } = setup(t)
   await room.select(playmats.find((m) => m.id === 'frost'))

@@ -69,19 +69,12 @@ const edges = {
   frost: [0x2e548b, 0x9eeaff],
 }
 
-export function playmatGeometry(theme) {
-  const { id, color } = theme
+// The Frostfall shoreline follows the same outline as the edge of the lake.
+export function playmatContour({ id, color }) {
   const tailored = Boolean(color) || id === 'classic'
-  const chart = id === 'tides'
-  const rocky = !tailored && !chart
   const radius = tailored ? 1.26 : 2.12
   const path = outline(radius)
-  const [base, accent] = (edges[id] ?? [color, color]).map((c) => new T.Color(c))
-  const depth = color ? 0.29 : rocky ? 1.04 : 0.62
-  const face = strip(),
-    wall = strip()
-  const white = new T.Color()
-  face.vertex(0, 0, 0, white)
+  const chart = id === 'tides'
   // Periodic detail meets cleanly at the seam and stays put on reload.
   const contour = path.map(([cx, cy, nx, ny], i) => {
     const a = (i * tau) / path.length
@@ -90,11 +83,25 @@ export function playmatGeometry(theme) {
     const chip = 0.5 * ripple(44) + 0.3 * ripple(83) + 0.2 * ripple(113)
     const inset = tailored ? 0.02 : (chart ? 0.18 : 0.42) * (1 + swell + chip * 0.38)
     const hand = ny > 0 && cx < 0 && cx > -10
-    const lift = tailored ? 0.025 : (chart || hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
+    // Water must stay at lake level even under the lowest banks.
+    const rise = (chart || hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
+    const lift = id === 'frost' ? 0 : tailored ? 0.025 : rise
     // Leave a little width between rows even in the deepest notch.
     const r = radius - T.MathUtils.clamp(inset, 0, 0.84)
     return { cx, cy, nx, ny, r, lift, chip, swell }
   })
+  return { contour, radius, rocky: !tailored && !chart }
+}
+
+export function playmatGeometry(theme) {
+  const { id, color } = theme
+  const { contour, radius, rocky } = playmatContour(theme)
+  const [base, accent] = (edges[id] ?? [color, color]).map((c) => new T.Color(c))
+  const depth = color ? 0.29 : rocky ? 1.04 : 0.62
+  const face = strip(),
+    wall = strip()
+  const white = new T.Color()
+  face.vertex(0, 0, 0, white)
   // Flat center, gently rising shoulder, then a rounded lip.
   const meadow = id === 'meadow'
   if (meadow) {
@@ -107,7 +114,7 @@ export function playmatGeometry(theme) {
         const y = (cy + ny * (radius - 0.96)) * scale
         face.vertex(x, y, meadowHeight(x, -y), white)
       }
-      face.ring(path.length)
+      face.ring(contour.length)
     }
   }
   for (const [inset, rise, shade] of [
@@ -125,7 +132,7 @@ export function playmatGeometry(theme) {
         y = cy + ny * d
       face.vertex(x, y, meadow ? meadowHeight(x, -y) : lift * rise, white.clone().multiplyScalar(shade))
     }
-    face.ring(path.length)
+    face.ring(contour.length)
   }
   // Continue from the exact last row of the face. The lower rows narrow
   // toward the foot, leaving a dark undercut and a separate binding.
@@ -149,7 +156,7 @@ export function playmatGeometry(theme) {
       const tint = base.clone().lerp(accent, trim * (rocky ? 0.65 + 0.35 * swell : 1))
       wall.vertex(cx + nx * d, cy + ny * d, z, tint.multiplyScalar(light * (rocky ? 1 + chip * 0.45 : 1)))
     }
-    wall.ring(path.length)
+    wall.ring(contour.length)
   }
   return { face: face.finish(), wall: wall.finish(), depth }
 }

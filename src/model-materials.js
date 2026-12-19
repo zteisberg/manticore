@@ -125,6 +125,46 @@ export function finishMaterial(maps, name, options = {}) {
   return material
 }
 
+// Blend windblown snow into the cliff face on one continuous surface.
+// Vertex red stores snow depth, green stores shading in the gullies.
+export function alpineMaterial(maps) {
+  const material = finishMaterial(maps, 'snow', { vertexColors: true, bumpScale: 0.28 })
+  const [u, v, span] = cell('granite')
+  const light = material.onBeforeCompile
+  material.customProgramCacheKey = () => 'frost-shore'
+  material.onBeforeCompile = (shader) => {
+    light(shader)
+    // Project the granite from three axes to keep its grain equally fine
+    // on sheer walls, sloping spurs and the rounded corners.
+    const varyings = 'varying vec3 ridgePosition, ridgeWeight;\n'
+    shader.vertexShader =
+      varyings +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+       ridgePosition = position * 0.49 + vec3(0.38, 0.2, 0.13) * position.y;
+       ridgeWeight = pow(abs(normal), vec3(4.0));`,
+      )
+    shader.fragmentShader =
+      varyings +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `{
+        vec3 p = abs(fract(ridgePosition*0.5)*2.0 - 1.0) * ${span};
+        vec2 tile = vec2(${u},${v});
+        vec3 weights = ridgeWeight / dot(ridgeWeight, vec3(1.0));
+        vec3 rock = texture2D(map, tile + p.zy).rgb * weights.x
+                  + texture2D(map, tile + p.xz).rgb * weights.y
+                  + texture2D(map, tile + p.xy).rgb * weights.z;
+        float depth = vColor.r + 0.27 * (diffuseColor.r - 0.5) + 0.32 * rock.r;
+        rock *= vec3(0.5,0.66,0.94);
+        diffuseColor.rgb = mix(rock, diffuseColor.rgb, smoothstep(0.39,0.64,depth)) * vColor.g;
+      }`,
+      )
+  }
+  return material
+}
+
 // Moving pieces have their own local UVs. Remap each once, without making
 // a private copy of the atlas per prop.
 export function dressProps(root) {
