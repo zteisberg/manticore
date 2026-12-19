@@ -63,7 +63,7 @@ test('audio settings persist, sanitize out-of-range values, and fall back cleanl
   })
   assert.deepEqual(loadAudioSettings(storage), {
     enabled: false,
-    music: true,
+    music: false,
     volume: 1,
     foley: false,
     alerts: true,
@@ -73,7 +73,7 @@ test('audio settings persist, sanitize out-of-range values, and fall back cleanl
   assert.deepEqual(loadAudioSettings(corrupt), DEFAULT_AUDIO_SETTINGS)
 })
 
-test('menu music starts automatically on fresh loads and for settings from before music was added', () => {
+test('menu music stays muted on fresh loads and for settings from before music was added', () => {
   for (const initial of [{}, { [AUDIO_STORAGE_KEY]: JSON.stringify({ enabled: false }) }]) {
     const storage = mockStorage(initial)
     const calls = []
@@ -88,7 +88,8 @@ test('menu music starts automatically on fresh loads and for settings from befor
     const settings = createSfx({ storage }).getSettings()
     player.sync(true, settings)
     player.sync(true, settings)
-    assert.deepEqual(calls, ['on', 'play'])
+    assert.deepEqual(calls, ['muted'])
+    assert.equal(player.retry(), false)
     assert.deepEqual(storage.dump(), initial)
   }
 })
@@ -140,7 +141,7 @@ test('menu music follows master volume and visibility without restarting on menu
 })
 
 test('muting before the first gesture cancels pending autoplay across reloads', async () => {
-  const storage = mockStorage()
+  const storage = mockStorage({ [AUDIO_STORAGE_KEY]: JSON.stringify({ music: true }) })
   const audio = createSfx({ storage })
   let attempts = 0
   const player = createMenuMusic(
@@ -170,15 +171,16 @@ test('blocked autoplay waits for a gesture and stale requests cannot override mu
     pause() {},
   }
   const player = createMenuMusic(track, (state) => states.push(state))
-  player.sync(true, DEFAULT_AUDIO_SETTINGS)
+  const settings = { ...DEFAULT_AUDIO_SETTINGS, music: true }
+  player.sync(true, settings)
   pending[0](new DOMException('Gesture required', 'NotAllowedError'))
   await Promise.resolve()
-  player.sync(true, DEFAULT_AUDIO_SETTINGS)
+  player.sync(true, settings)
   assert.equal(pending.length, 1)
   assert.equal(states.at(-1), 'blocked')
   assert.equal(player.retry(), true)
   assert.equal(player.retry(), false)
-  player.sync(true, { ...DEFAULT_AUDIO_SETTINGS, music: false })
+  player.sync(true, { ...settings, music: false })
   pending[1](new DOMException('Interrupted', 'AbortError'))
   await Promise.resolve()
   assert.deepEqual(states, ['on', 'blocked', 'on', 'muted'])
