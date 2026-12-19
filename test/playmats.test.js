@@ -13,6 +13,7 @@ test('playmat settings whitelist bundled art and fall back to Astrolabe without 
     if (mat.image) {
       assert.ok(existsSync('assets/' + mat.image))
       assert.ok(existsSync(`assets/playmats/${mat.id}-small.webp`))
+      assert.ok(existsSync(`assets/playmats/${mat.id}-sky.webp`))
     } else assert.match(mat.color, /^#[a-f0-9]{6}$/i)
   }
   assert.equal(loadPlaymat({ getItem: () => 'unknown' }).id, 'classic')
@@ -111,6 +112,34 @@ test('animated scenes honor reduced motion, switch cleanly and leave felt free o
       assert.equal(surface.material.color.getHexString(), theme.color.slice(1))
     }
   }
+})
+
+test('each illustrated mat owns one sky, pauses its clock and releases it on replacement', async (t) => {
+  const { scene, room, motion } = setup(t)
+  const floor = scene.children.find((o) => o.isMesh && o.receiveShadow)
+  const released = []
+  for (const theme of playmats) {
+    await room.select(theme)
+    const skies = scene.children.filter((o) => o.name === 'Playmat sky')
+    assert.equal(floor.visible, !theme.image)
+    assert.equal(skies.length, theme.image ? 1 : 0)
+    if (!theme.image) continue
+    const [{ material, geometry }] = skies
+    const { panorama, t: clock } = material.uniforms
+    assert.equal(panorama.value.image.src, `playmats/${theme.id}-sky.webp`)
+    assert.equal(panorama.value.wrapS, T.RepeatWrapping)
+    assert.equal(material.depthWrite, false)
+    assert.equal(clock.value, 0)
+    motion.matches = false
+    room.update(0.25)
+    motion.matches = true
+    room.update(2)
+    assert.equal(clock.value, 0.25)
+    for (const resource of [geometry, material, panorama.value])
+      resource.addEventListener('dispose', () => released.push(resource))
+  }
+  assert.equal(released.length, 3 * playmats.filter((m) => m.image).length)
+  assert.equal(new Set(released).size, released.length)
 })
 
 function pickAt(room, mat, x, z) {
@@ -470,14 +499,17 @@ test('scenery shares local textures, keeps UVs in range and frees maps on a swit
 })
 
 test('stale or failed image decodes cannot replace the current playmat', async (t) => {
-  const { room, surface } = setup(t)
+  const { scene, room, surface } = setup(t)
   const pending = Promise.withResolvers()
-  globalThis.Image.prototype.decode = () => pending.promise
+  globalThis.Image.prototype.decode = function () {
+    if (this.src.endsWith('-sky.webp')) return pending.promise
+  }
   const slow = room.select(playmats[1])
   await room.select(playmats.find((mat) => mat.color))
   const felt = surface.material.map
   pending.resolve()
   assert.equal(await slow, false)
+  assert.equal(scene.getObjectByName('Playmat sky'), undefined)
   globalThis.Image.prototype.decode = () => Promise.reject(new Error('missing asset'))
   await assert.rejects(room.select(playmats[1]), /missing asset/)
   assert.equal(surface.material.map, felt)

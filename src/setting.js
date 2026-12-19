@@ -5,6 +5,7 @@ import { playmatGeometry } from './playmat-geometry.js'
 import { playmatEffects, pulse } from './playmat-effects.js'
 import { terrain } from './terrain.js'
 import { loadDetails, dressProps, finishMaterial } from './model-materials.js'
+import { skybox } from './skybox.js'
 
 const tau = 2 * Math.PI
 function candle(parent, x, z, h, r, { gold, wax, dark }, onTap) {
@@ -235,6 +236,7 @@ export function sceneSetting(scene, centerZ) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const time = { value: 0 }
   let props,
+    sky,
     maps,
     effects,
     alignProps,
@@ -242,10 +244,14 @@ export function sceneSetting(scene, centerZ) {
     request = 0
   async function select(theme) {
     const version = ++request
-    let art, createMaps
+    let art, createMaps, panorama
     if (theme.image) {
       try {
-        ;[art, createMaps] = await Promise.all([image(theme.image), loadDetails(theme.id)])
+        ;[art, createMaps, panorama] = await Promise.all([
+          image(theme.image),
+          loadDetails(theme.id),
+          image(`playmats/${theme.id}-sky.webp`),
+        ])
       } catch (err) {
         if (version !== request) return false
         throw err
@@ -259,6 +265,10 @@ export function sceneSetting(scene, centerZ) {
     table.geometry = face
     rim.geometry = wall
     under.position.y = -depth - 0.22
+    under.visible = !panorama
+    if (sky) discard(sky)
+    sky = panorama && skybox(theme.id, panorama, time)
+    if (sky) scene.add(sky)
     if (props) discard(props)
     if (maps) for (const map of Object.values(maps)) map.dispose()
     maps = createMaps?.()
