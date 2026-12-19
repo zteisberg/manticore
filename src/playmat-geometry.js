@@ -69,6 +69,20 @@ const edges = {
   frost: [0x2e548b, 0x9eeaff],
 }
 
+// Leave room behind each group of peaks for its downhill slopes. The
+// extension tapers out around the corners and never moves the waterline.
+function mountainFootprint(x, ny) {
+  if (ny <= 0) return 0
+  const lobe = (center, width) => 1 - T.MathUtils.smoothstep(Math.abs(x - center), 0, width)
+  const depth =
+    0.46 +
+    1.94 * lobe(-10.7, 4.6) +
+    1.88 * lobe(0.4, 4.7) +
+    3.23 * lobe(5.32, 5.36) +
+    2.28 * lobe(10.35, 3.87)
+  return depth * ny ** 3
+}
+
 // The Frostfall shoreline follows the same outline as the edge of the lake.
 export function playmatContour({ id, color }) {
   const tailored = Boolean(color) || id === 'classic'
@@ -87,8 +101,9 @@ export function playmatContour({ id, color }) {
     const rise = (chart || hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
     const lift = id === 'frost' ? 0 : tailored ? 0.025 : rise
     // Leave a little width between rows even in the deepest notch.
-    const r = radius - T.MathUtils.clamp(inset, 0, 0.84)
-    return { cx, cy, nx, ny, r, lift, chip, swell }
+    const extension = id === 'frost' ? mountainFootprint(cx, ny) : 0
+    const r = radius - T.MathUtils.clamp(inset, 0, 0.84) + extension
+    return { cx, cy, nx, ny, r, lift, chip, swell, extension }
   })
   return { contour, radius, rocky: !tailored && !chart }
 }
