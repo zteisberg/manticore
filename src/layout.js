@@ -325,15 +325,40 @@ export function layout(game, board) {
     const cards = game.cards.filter((c) => c.side === side)
     const hand = cards.filter((c) => c.zone === 'hand')
     const piles = seatPiles(seat, multi, front, board)
-    if (p.deck)
+    if (p.deck) {
+      const top = p.deckTop?.name ? p.deckTop : null
       add(
-        { uid: 'deck' + side, zone: 'deck', side, count: p.deck, hidden: true },
+        top
+          ? {
+              uid: 'deck' + side,
+              zone: 'deck',
+              side,
+              ownerId: p.id,
+              count: p.deck,
+              hidden: false,
+              name: top.name,
+              print: top.print || '',
+              pt: top.pt || '',
+              alwaysRevealTopCard: Boolean(p.alwaysRevealTopCard),
+              alwaysLookAtTopCard: Boolean(p.alwaysLookAtTopCard),
+            }
+          : {
+              uid: 'deck' + side,
+              zone: 'deck',
+              side,
+              ownerId: p.id,
+              count: p.deck,
+              hidden: true,
+              alwaysRevealTopCard: Boolean(p.alwaysRevealTopCard),
+              alwaysLookAtTopCard: Boolean(p.alwaysLookAtTopCard),
+            },
         piles.deck.x,
         piles.deck.z,
         (0.09 + Math.min(p.deck * 0.014, piles.deck.dense ? 0.42 : 0.98)) * s,
         0.04 * sign,
         s * (piles.deck.dense ? 0.72 : 0.94),
       )
+    }
     for (const zone of ['grave', 'rfg']) {
       const pile = cards.filter((c) => c.zone === zone)
       const count = p[zone] ?? pile.length

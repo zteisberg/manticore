@@ -1024,3 +1024,178 @@ test('cache resolves creature, vehicle, and DFC front/back P/T via Scryfall and 
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('standalone client encodes and sends zone property, peek, and reveal commands', async () => {
+  const received = []
+  const srv = await createMockServatrice({
+    onConnect(_socket, send) {
+      send({
+        message_type: MessageType.SESSION_EVENT,
+        session_event: {
+          server_identification: {
+            server_name: 'Mock',
+            server_version: '3.1.2',
+            protocol_version: 14,
+            server_options: 1,
+            supports_challenge_response: false,
+          },
+        },
+      })
+    },
+    onCommand(cmd, send) {
+      const sc = cmd.session_command?.[0]
+      if (sc?.login) {
+        send({
+          message_type: MessageType.RESPONSE,
+          response: {
+            cmd_id: cmd.cmd_id,
+            response_code: ResponseCode.RespOk,
+            login: { user_info: { name: 'Ari', id: 7 } },
+          },
+        })
+        return
+      }
+      if (sc?.list_rooms) {
+        send({
+          message_type: MessageType.RESPONSE,
+          response: { cmd_id: cmd.cmd_id, response_code: ResponseCode.RespOk },
+        })
+        return
+      }
+      const gc = cmd.game_command?.[0]
+      if (gc) {
+        received.push(gc)
+        send({
+          message_type: MessageType.RESPONSE,
+          response: { cmd_id: cmd.cmd_id, response_code: ResponseCode.RespOk },
+        })
+      }
+    },
+  })
+
+  const client = new StandaloneClient({ pingIntervalMs: 0 })
+  try {
+    await client.connect({ host: '127.0.0.1', port: srv.port, transport: 'tcp', username: 'Ari' })
+
+    await client.changeZoneProperties(55, {
+      zoneName: 'deck',
+      alwaysRevealTopCard: true,
+      alwaysLookAtTopCard: false,
+    })
+    await client.changeZoneProperties(55, {
+      zoneName: 'deck',
+      alwaysLookAtTopCard: true,
+    })
+    await client.revealCards(55, { zoneName: 'table', cardId: 19, playerId: 7 })
+    await client.revealCards(55, { zoneName: 'deck', topCards: 3, playerId: 9 })
+    await client.revealCards(55, { zoneName: 'deck', playerId: 9, grantWriteAccess: true })
+    await client.revealCards(55, { zoneName: 'hand', cardId: -2 })
+    await client.revealRandomCards(55, { zoneName: 'hand', numberOfCards: 2, playerId: 9 })
+
+    assert.equal(received.length, 7)
+    assert.deepEqual(
+      { ...received[0].change_zone_properties },
+      {
+        zone_name: 'deck',
+        always_reveal_top_card: true,
+        always_look_at_top_card: false,
+      },
+    )
+    assert.deepEqual(
+      { ...received[1].change_zone_properties },
+      {
+        zone_name: 'deck',
+        always_look_at_top_card: true,
+      },
+    )
+    assert.deepEqual(
+      { ...received[2].reveal_cards },
+      {
+        zone_name: 'table',
+        card_id: [19],
+        player_id: 7,
+      },
+    )
+    assert.deepEqual(
+      { ...received[3].reveal_cards },
+      {
+        zone_name: 'deck',
+        card_id: [0],
+        player_id: 9,
+        top_cards: 3,
+      },
+    )
+    assert.deepEqual(
+      { ...received[4].reveal_cards },
+      {
+        zone_name: 'deck',
+        player_id: 9,
+        grant_write_access: true,
+      },
+    )
+    assert.deepEqual(
+      { ...received[5].reveal_cards },
+      {
+        zone_name: 'hand',
+        card_id: [-2],
+      },
+    )
+    assert.deepEqual(
+      { ...received[6].reveal_random_cards },
+      {
+        zone_name: 'hand',
+        number_of_cards: 2,
+        player_id: 9,
+      },
+    )
+
+    // Round-trip inbound Event_RevealCards, Event_DumpZone, and Event_ChangeZoneProperties
+    const wire = encode('ServerMessage', {
+      message_type: MessageType.GAME_EVENT_CONTAINER,
+      game_event_container: {
+        game_id: 55,
+        event_list: [
+          {
+            player_id: 7,
+            '[Event_ChangeZoneProperties.ext]': {
+              zone_name: 'deck',
+              always_reveal_top_card: true,
+              always_look_at_top_card: false,
+            },
+          },
+          {
+            player_id: 7,
+            '[Event_RevealCards.ext]': {
+              zone_name: 'table',
+              card_id: [19],
+              other_player_id: 7,
+              number_of_cards: 1,
+              cards: [{ id: 19, name: 'Willbender', provider_id: 'pid-wb', face_down: true }],
+            },
+          },
+          {
+            player_id: 9,
+            '[Event_DumpZone.ext]': {
+              zone_owner_id: 9,
+              zone_name: 'deck',
+              number_cards: 3,
+              is_reversed: true,
+            },
+          },
+        ],
+      },
+    })
+    const dec = decode('ServerMessage', wire)
+    const evs = dec.game_event_container.event_list
+    assert.equal(evs[0]['[Event_ChangeZoneProperties.ext]'].always_reveal_top_card, true)
+    assert.equal(evs[0]['[Event_ChangeZoneProperties.ext]'].always_look_at_top_card, false)
+    assert.equal(evs[1]['[Event_RevealCards.ext]'].cards[0].name, 'Willbender')
+    assert.equal(evs[1]['[Event_RevealCards.ext]'].cards[0].face_down, true)
+    assert.deepEqual(evs[1]['[Event_RevealCards.ext]'].card_id, [19])
+    assert.equal(evs[2]['[Event_DumpZone.ext]'].number_cards, 3)
+    assert.equal(evs[2]['[Event_DumpZone.ext]'].is_reversed, true)
+  } finally {
+    client.disconnect('', false)
+    await srv.close()
+  }
+})

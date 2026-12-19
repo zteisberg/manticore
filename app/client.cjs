@@ -1211,6 +1211,52 @@ class StandaloneClient extends EventEmitter {
     }
   }
 
+  changeZoneProperties(gameId, opts = {}) {
+    const payload = {
+      zone_name: String(opts.zoneName || 'deck'),
+    }
+    if (opts.alwaysRevealTopCard !== undefined) {
+      payload.always_reveal_top_card = Boolean(opts.alwaysRevealTopCard)
+    }
+    if (opts.alwaysLookAtTopCard !== undefined) {
+      payload.always_look_at_top_card = Boolean(opts.alwaysLookAtTopCard)
+    }
+    return this.execGameCommand(gameId, { change_zone_properties: payload })
+  }
+
+  revealCards(gameId, opts = {}) {
+    const payload = {
+      zone_name: String(opts.zoneName || 'hand'),
+    }
+    if (Array.isArray(opts.cardIds)) {
+      payload.card_id = opts.cardIds.map((id) => Number(id))
+    } else if (opts.cardId != null) {
+      payload.card_id = [Number(opts.cardId)]
+    }
+    if (opts.playerId != null && Number(opts.playerId) >= 0) {
+      payload.player_id = Number(opts.playerId)
+    }
+    if (opts.grantWriteAccess) {
+      payload.grant_write_access = true
+    }
+    if (opts.topCards != null && Number(opts.topCards) >= 0) {
+      payload.top_cards = Number(opts.topCards)
+      if (!payload.card_id?.length) payload.card_id = [0]
+    }
+    return this.execGameCommand(gameId, { reveal_cards: payload })
+  }
+
+  revealRandomCards(gameId, opts = {}) {
+    const payload = {
+      zone_name: String(opts.zoneName || 'hand'),
+      number_of_cards: Math.max(1, Math.min(99, Number(opts.numberOfCards) || 1)),
+    }
+    if (opts.playerId != null && Number(opts.playerId) >= 0) {
+      payload.player_id = Number(opts.playerId)
+    }
+    return this.execGameCommand(gameId, { reveal_random_cards: payload })
+  }
+
   createArrow(gameId, opts = {}) {
     const payload = {
       start_player_id: Number(opts.startPlayerId),

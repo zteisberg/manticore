@@ -388,6 +388,13 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
   ipcMain.handle('game:nextTurn', (_, gameId) => guard(() => standalone.nextTurn(gameId)))
   ipcMain.handle('game:concede', (_, gameId, unconcede) => guard(() => standalone.concede(gameId, unconcede)))
   ipcMain.handle('game:dumpZone', (_, gameId, opts) => guard(() => standalone.dumpZone(gameId, opts)))
+  ipcMain.handle('game:changeZoneProperties', (_, gameId, opts) =>
+    guard(() => standalone.changeZoneProperties(gameId, opts)),
+  )
+  ipcMain.handle('game:revealCards', (_, gameId, opts) => guard(() => standalone.revealCards(gameId, opts)))
+  ipcMain.handle('game:revealRandomCards', (_, gameId, opts) =>
+    guard(() => standalone.revealRandomCards(gameId, opts)),
+  )
 
   win.on('closed', () => {
     worker?.terminate()
