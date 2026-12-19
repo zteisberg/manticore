@@ -44,6 +44,8 @@ Choose Ghostlight for haunted ruins, Corsair’s Chart for a pirate voyage, Summ
 
 Click or tap the scenery around the edges. Tap the windmill again to build speed, coax a spray of lava from a crater, rock the ship or spin its compass. Try the butterflies, candles, coins, floating gems and ice crystals too. These effects stay local to your view and leave your selected cards alone.
 
+On Frostfall, tap the glowing snowflake on the right three times to build a snowman. Tap the snowman again to scatter the snow. On the left, tap the hanging icicle four times to shake it loose. It starts growing back two seconds after it shatters.
+
 ### Board layout
 
 Open **Settings → Board layout** from the menu or table. Drag the Deck, Graveyard, Exile or Command Zone to an empty slot, or drop it on another zone to swap them. You can also select a zone and then its destination by tapping or using Tab and Enter.

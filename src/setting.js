@@ -292,10 +292,10 @@ export function sceneSetting(scene, centerZ) {
     pick(ray) {
       if (!reduced.matches) return effects?.pick(ray)
     },
-    update(dt) {
+    update(dt, elapsed = dt) {
       if (!effects || reduced.matches) return
       time.value += dt
-      effects.update(time.value, dt)
+      effects.update(time.value, dt, elapsed)
     },
   }
 }

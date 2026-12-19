@@ -1687,7 +1687,8 @@ export async function tabletop(canvas, events) {
     }
     // Moving between displays can change pixel density without changing the CSS box.
     if (renderer.getPixelRatio() !== renderScale()) resize()
-    const dt = Math.min(0.067, (time - frameTime) / 1000)
+    const elapsed = Math.max(0, (time - frameTime) / 1000)
+    const dt = Math.min(0.067, elapsed)
     now += dt
     frameTime = time
     const k = 1 - Math.exp(-dt * 11)
@@ -1809,7 +1810,7 @@ export async function tabletop(canvas, events) {
       a.userData.animate(now)
     }
     if (previewArc) previewArc.userData.animate(now)
-    room.update(dt)
+    room.update(dt, elapsed)
     renderer.render(scene, camera)
     // Test the rendered view, but use the destination to avoid switching through
     // intermediate seats while the camera eases across the board.
