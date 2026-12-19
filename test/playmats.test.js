@@ -220,6 +220,22 @@ test('Corsair’s Chart animates the breakers and responds to taps on the kraken
   assert.equal(pickAt(room, mat, 12.09, -5.68), undefined)
 })
 
+test('Corsair’s sea arch has two grounded feet and an open passage under the span', async (t) => {
+  const { room, mat } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'tides'))
+  mat.updateMatrixWorld()
+  const arch = mat.getObjectByName('Sea arch')
+  const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, 0, -1))
+  function crosses(x, y) {
+    ray.ray.origin.set(x, y, 5 + mat.position.z)
+    return ray.intersectObject(arch, false).length > 0
+  }
+  assert.ok(crosses(-13.04, 0.09))
+  assert.ok(crosses(-10.81, 0.09))
+  assert.ok(crosses(-11.91, 1.46))
+  for (let x = -12.3; x <= -11.5; x += 0.1) assert.equal(crosses(x, 0.49), false)
+})
+
 test('Summer Mill plants all four edges and freezes wind and current with reduced motion', async (t) => {
   const { room, mat, motion } = setup(t)
   await room.select(playmats.find((m) => m.id === 'meadow'))

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { radiance } from './paint.js'
+import { chartCliffs } from './chart-cliffs.js'
+import { mesh, radiance } from './paint.js'
 
 import { lavaBurst } from './playmat-effects.js'
 import { chartWater, coastline } from './chart-water.js'
@@ -146,28 +147,42 @@ function lighthouse(part, parent, tick) {
   })
 }
 
-function grotto(part, parent, random, rocks, tick) {
+function pennant(part, parent, tick) {
+  part(post, 'oak', -11.99, 2.02, 3.27, 0.019, 0.84, 0.019)
+  part(round, 'brass', -11.99, 2.46, 3.27, 0.038, 0.047, 0.038)
+  const cloth = new T.PlaneGeometry(1, 1, 20, 8)
+  const { position: p, uv } = cloth.attributes
+  const flag = mesh(
+    parent,
+    cloth,
+    new T.MeshStandardMaterial({ color: 0xd22618, side: T.DoubleSide }),
+    -11.99,
+    2.32,
+    3.27,
+  )
+  flag.name = 'Sea arch pennant'
+  tick.push((t) => {
+    for (let i = 0; i < p.count; i++) {
+      const s = uv.getX(i),
+        h = uv.getY(i) - 0.5
+      const wave = sin(s * 9 - t * 4.2)
+      p.setXYZ(
+        i,
+        0.63 * s,
+        0.235 * h * (1 - s ** 1.4) - s * 0.063 + 0.036 * s * wave,
+        0.1 * s * wave + 0.048 * h,
+      )
+    }
+    p.needsUpdate = true
+    cloth.computeVertexNormals()
+  })
+}
+
+function grotto(part, parent, random, tick) {
   const x = 12.34,
     z = 0.12
   // A recess behind the stone arch and a mound of doubloons spilling out.
   part(round, 'basalt', x, 0.63, z, 0.93, 0.95, 0.54, 0, 0, 0, 0x3e2720)
-  for (let j = 0; j <= 14; j++) {
-    const a = (PI * j) / 14
-    part(
-      rocks[j % 6],
-      'granite',
-      x + 0.914 * cos(a),
-      0.36 + 1.12 * sin(a),
-      z + 0.51,
-      0.382,
-      0.37,
-      0.54,
-      0,
-      0,
-      a,
-      0xffcf8a,
-    )
-  }
   for (let j = 0; j < 165; j++) {
     const a = j * 2.4,
       r = Math.sqrt(random())
@@ -284,16 +299,18 @@ function eruption(part, parent, volcano, effects) {
   })
 }
 
-export function archipelago(part, parent, random, effects, rocks, volcano) {
+export function archipelago(part, parent, random, effects, rocks, volcano, maps) {
   const time = { value: 0 }
   const { tick } = effects
   tick.push((t) => (time.value = t))
   const { foam, waterfall, spray, finish } = chartWater(parent, time)
   const spots = []
+  const { cliffs, ground } = chartCliffs(parent, maps)
 
   for (const yaw of [-0.81, 0.81])
     part(box, 'linen', 10.18, 0.03, 0.65, 0.09, 0.024, 0.56, 0, yaw, 0, 0xff3820)
   function palm(x, y, z, s) {
+    if (y > 0.4) y = ground(x, z) - 0.04
     const yaw = random() * tau
     part(stalk, 'bark', x, y + s * 0.45, z, 0.059 * s, s, 0.059 * s, 0, yaw)
     const u = x + 0.154 * s * cos(yaw),
@@ -328,6 +345,7 @@ export function archipelago(part, parent, random, effects, rocks, volcano) {
       )
   }
   function flowers(x, y, z, s) {
+    if (y > 0.4) y = ground(x, z)
     for (let i = 0; i < 9; i++) {
       const a = i * 2.4,
         r = s * random() * 0.28
@@ -393,32 +411,6 @@ export function archipelago(part, parent, random, effects, rocks, volcano) {
       )
     }
   }
-  function cliffs(x, z, w, d, h) {
-    // Interlocking buttresses with individual crowns, fissures and ledges.
-    for (let i = 0; i < 19; i++) {
-      const a = i * 2.4,
-        r = Math.sqrt(i / 19)
-      const u = x + w * 0.75 * r * cos(a),
-        v = z + d * 0.74 * r * sin(a)
-      const y = h * (1 - 0.43 * r + 0.24 * random())
-      part(
-        rocks[i % 6],
-        'granite',
-        u,
-        0.15 + y * 0.37,
-        v,
-        w * 0.41,
-        y * 0.74,
-        d * 0.45,
-        0.13 * sin(i),
-        0,
-        0.15 * cos(i),
-        0xffcd85,
-      )
-      part(rocks[(i + 1) % 6], 'moss', u, 0.15 + y * 0.93, v, w * 0.36, 0.16, d * 0.41, 0, i * 0.13)
-    }
-  }
-
   // Smoking caldera and its two spillways.
   island(-11.72, -5.38, 1.45, 1.92)
   island(-11.94, -3.24, 1.19, 0.96)
@@ -439,18 +431,12 @@ export function archipelago(part, parent, random, effects, rocks, volcano) {
   palm(-12.8, 0.31, -1.42, 0.89)
   flowers(-12.95, 0.34, 0.34, 0.92)
 
-  // A freestanding weathered arch with a navigable opening and a pennant.
-  for (const x of [-12.91, -10.89]) island(x, 3.29, 0.54, 0.63)
-  for (let i = 0; i <= 18; i++) {
-    const a = (PI * i) / 18
-    const x = -11.91 + 1.02 * cos(a),
-      y = 0.16 + 1.44 * sin(a)
-    part(rocks[i % 6], 'granite', x, y, 3.29, 0.353, 0.357, 0.51, 0.17 * sin(i), 0, a, 0xffda95)
-    if (i > 3 && i < 16) part(rocks[i % 6], 'moss', x, y + 0.228, 3.27, 0.25, 0.16, 0.37)
+  for (const x of [-13.05, -10.82]) {
+    foam(x, 3.34, 0.61, 0.72, x)
+    spots.push([x, 3.34, 0.74, 0.89, 0.65])
   }
-  part(post, 'oak', -11.99, 2.04, 3.27, 0.023, 0.87, 0.023)
-  part(box, 'linen', -11.76, 2.34, 3.27, 0.45, 0.21, 0.04, 0, -0.27, -0.09, 0xe62f1a)
-  palm(-12.72, 1.24, 3.22, 0.64)
+  pennant(part, parent, tick)
+  palm(-12.69, 1.59, 3.17, 0.54)
   island(-12.43, 6.32, 1.01, 1.66)
   cliffs(-12.59, 6.52, 0.65, 0.96, 0.59)
   palm(-12.74, 0.73, 6.45, 1.19)
@@ -461,7 +447,7 @@ export function archipelago(part, parent, random, effects, rocks, volcano) {
   // Leave a bay for the brass compass between the kraken and the cave.
   island(12.28, 0.41, 1.23, 1.53)
   cliffs(12.42, -0.42, 1.06, 0.89, 1.52)
-  grotto(part, parent, random, rocks, tick)
+  grotto(part, parent, random, tick)
   waterfall(11.67, 1.29, -0.21, 0.38, -0.85, 1.6)
   palm(12.08, 1.55, -0.54, 0.8)
   palm(13.11, 0.71, -0.69, 1.04)
@@ -530,23 +516,7 @@ export function archipelago(part, parent, random, effects, rocks, volcano) {
     [13.06, -1.78, 0.91],
     [-12.61, 2.48, 0.65],
   ]) {
-    for (let j = 0; j < 6; j++) {
-      const h = s * (1.15 - 0.14 * j)
-      part(
-        rocks[j],
-        'granite',
-        x + 0.36 * sin(j * 4),
-        h * 0.28,
-        z + 0.32 * cos(j * 4),
-        0.27,
-        h,
-        0.29,
-        0.08,
-        j,
-        0.19,
-        0xffdc9d,
-      )
-    }
+    cliffs(x, z, 0.48, 0.51, s, true)
     foam(x, z, 0.69, 0.59, s)
   }
   foam(12.09, -5.68, 1.09, 0.97, 2)

@@ -30,9 +30,17 @@ const lighting = {
     // original flowers, reef foam and coral between the modeled islands.
     float bay = smoothstep(0.697,0.74,chartUv.x)*smoothstep(0.675,0.718,chartUv.y);
     bay *= 1.0-smoothstep(0.937,0.964,chartUv.y);
+    float passage = length((p-vec2(-11.89,-3.16))/vec2(1.56,1.49));
+    bay = max(bay,1.0-smoothstep(0.78,1.09,passage));
     vec2 patchUv = abs(fract(p*vec2(0.041,0.052)+0.5)*2.0-1.0);
     vec3 ink = texture2D(map, vec2(0.592,0.226) + patchUv * vec2(0.115,0.246)).rgb;
     vec3 sea = mix(painted, ink, bay);
+    // Continue the dotted course through the opening in the rock.
+    float channel = 1.0-smoothstep(0.63,1.09,passage);
+    float course = abs(p.x+11.98-0.26*sin(2.4*p.y+2.2));
+    float dash = smoothstep(0.32,0.42,abs(fract(p.y*3.6)-0.5));
+    sea = mix(sea+vec3(0.002,0.063,0.05)*channel,vec3(0.73,0.052,0.018),
+      channel*(1.0-dash)*(1.0-smoothstep(0.018,0.037,course)));
     float coast = max(smoothstep(8.7,11.9,a.x),smoothstep(6.1,8.55,a.y));
     vec2 q = p + 0.22*sin(p.yx*2.4+t*0.46) + 0.06*cos(p*6.8-t);
     float swell = sin(q.y*6.7 + 2.8*sin(q.x*2.1+t) + 1.7*t);
