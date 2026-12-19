@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Show hand counts on shared tables
+
+- Replaced all public hand meshes with counts, removed the hand drop guide and tightened the camera. Draws show a count moving toward the seat. New plays can animate from the seat using changes in hand size.
+- Verified `e42dd59` against `aeed5cc` on `0.5.1`. All 203 tests, both builds and Electron `Table ready` passed. Checked pop-outs, a simulated Apple view, mock spectator login, draw counts, three cameras and 2/4/8 seats. No new package.
+
 ### 2026-12-19 — Share a public table
 
 - Added desktop pop-outs, a public view for Apple screen mirroring and QR spectator links for Rooster Ranges and Tetrarch. Private card data is filtered before local sharing. TV login stays separate from player profiles.
@@ -639,7 +644,7 @@
 
 ## 1. Current State Summary
 
-[Sharing](README.md#sharing-a-table) sends a public table to a local display over BroadcastChannel. The QR viewer signs in to Cockatrice as a separate spectator. Apple screen mirroring starts in Control Center.
+[Sharing](README.md#sharing-a-table) sends a public table to a local display over BroadcastChannel. The QR viewer signs in to Cockatrice as a separate spectator. All shared views use a hand count per seat and omit individual hand cards from the display model. Apple screen mirroring starts in Control Center.
 
 [Tabletop card controls](src/table.js) leave single clicks and taps free of popups. Double-click or double-tap to play or tap a card. Use middle-click or choose **Inspect card** from the context menu for details.
 

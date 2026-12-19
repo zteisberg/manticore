@@ -299,8 +299,23 @@ body.tv {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tv #players .player {
+  display: flex;
+  width: 9.8cqw;
+  left: 0;
+  --size: min(7cqw, 10cqh, 108px);
+}
+.tv #players .player.right {
+  left: auto;
+  right: 0;
+}
+.tv #players.many .player {
+  --size: min(6cqw, 6cqh, 76px);
+}
 .tv .player .portrait {
   display: grid;
+  height: var(--size);
+  margin: 0;
   place-items: center;
   background: radial-gradient(#18384b, #05111c);
   font: 650 calc(var(--size) * 0.45) DM;
@@ -309,15 +324,49 @@ body.tv {
 .tv .player.active .portrait {
   color: var(--tint);
 }
+.tv .player .name {
+  margin-top: 0.7rem;
+  font-size: clamp(11px, 1.1cqw, 20px);
+}
+.tv .player .numbers {
+  pointer-events: none;
+  font-size: clamp(11px, 1cqw, 18px);
+  gap: 0.55em;
+}
+.tv .numbers span {
+  display: flex;
+  align-items: center;
+  gap: 0.22em;
+}
+.tv-draw {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0.28em 0.6em;
+  border-radius: 1em;
+  border: 1px solid var(--gold);
+  background: var(--ink);
+  color: var(--gold);
+  font-size: 1.35rem;
+}
+@container (max-width: 840px) or (max-height: 520px) {
+  .tv #players .player .numbers span + span {
+    display: none;
+  }
+  .tv #players .player .name {
+    margin-top: 0.38rem;
+  }
+  .tv #players.many .player .portrait {
+    outline-offset: 1px;
+    font-size: max(10px, calc(var(--size) * 0.45));
+  }
+}
 .tv #loading {
   padding: 2rem;
   text-align: center;
 }
 @media (max-width: 570px) {
   #tvBar strong {
-    display: none;
-  }
-  .tv .numbers {
     display: none;
   }
 }

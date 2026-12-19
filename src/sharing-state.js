@@ -6,7 +6,7 @@ export function publicTable(game) {
   const { turn, phase, active, commander } = game
   const players = game.players.map(
     ({ name, life, deck, grave, rfg, conceded, deckTop, alwaysRevealTopCard }) => {
-      const player = { name, life, deck, grave, rfg, conceded }
+      const player = { name, life, deck, grave, rfg, conceded, handCount: 0 }
       if (alwaysRevealTopCard && deckTop?.name) {
         player.alwaysRevealTopCard = true
         player.deckTop = { name: deckTop.name, print: deckTop.print, pt: deckTop.pt }
@@ -15,14 +15,12 @@ export function publicTable(game) {
     },
   )
   const cards = []
-  const hands = players.map(() => 0)
   for (const c of game.cards) {
-    const { side, zone, uid, gx, gy, x, z, lift, world, scale, tapped, attacking, parent } = c
-    if (zone === 'hand') {
-      // Anonymous backs even when the host changes hand order or seats.
-      cards.push({ uid: `back-${side}-${hands[side]++}`, side, zone, hidden: true })
+    if (c.zone === 'hand') {
+      if (players[c.side]) players[c.side].handCount++
       continue
     }
+    const { side, zone, uid, gx, gy, x, z, lift, world, scale, tapped, attacking, parent } = c
     if (!['table', 'stack', 'grave', 'rfg'].includes(zone)) continue
     const card = { uid, side, zone, gx, gy, x, z, lift, world, scale, tapped, attacking, parent }
     if (c.hidden || c.faceDown || c.peeked) card.hidden = true
