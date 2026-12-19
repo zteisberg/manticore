@@ -7,7 +7,7 @@ export const AUDIO_STORAGE_KEY = 'manticore:audio'
 
 export const DEFAULT_AUDIO_SETTINGS = Object.freeze({
   enabled: true,
-  music: true,
+  music: false,
   volume: 0.72,
   foley: true,
   alerts: true,
