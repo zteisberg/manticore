@@ -1,4 +1,5 @@
 import { tabletop } from './table.js'
+import { createElement, GalleryHorizontalEnd, Layers } from 'lucide'
 import { loadBoard } from './board-layout.js'
 import { loadPlaymatGrid } from './playmats.js'
 import { accents, seatAt } from './layout.js'
@@ -7,6 +8,22 @@ import { joinSpectator, publicTable, watchTarget } from './sharing-state.js'
 
 const el = (id) => document.getElementById(id)
 const noop = () => {}
+function drawCount(count, from, to) {
+  const badge = document.createElement('strong')
+  badge.className = 'tv-draw'
+  badge.textContent = '+' + count
+  el('players').append(badge)
+  const move = (x, y) => `translate(${x}px, ${y}px) translate(-50%, -50%)`
+  const flight = badge.animate(
+    [
+      { transform: move(from.x, from.y), opacity: 0 },
+      { transform: move((from.x + to.cx) / 2, (from.y + to.cy) / 2 - 24), opacity: 1 },
+      { transform: move(to.cx, to.cy), opacity: 0 },
+    ],
+    { duration: 640, easing: 'ease-in-out' },
+  )
+  flight.onfinish = () => badge.remove()
+}
 function drawSeats(game) {
   const total = game.players.length
   el('players').className = total > 4 ? 'many' : total > 2 ? 'pod' : ''
@@ -23,8 +40,15 @@ function drawSeats(game) {
       box.innerHTML = '<div class="portrait"></div><div class="name"></div><div class="numbers"></div>'
       box.firstChild.textContent = p.conceded ? 'Out' : p.life
       box.querySelector('.name').textContent = p.name
-      const count = game.cards.filter((c) => c.side === side && c.zone === 'hand').length
-      box.lastChild.textContent = `${count} in hand · ${p.deck} left`
+      for (const [icon, value, label] of [
+        [GalleryHorizontalEnd, p.handCount, 'in hand'],
+        [Layers, p.deck, 'in library'],
+      ]) {
+        const stat = document.createElement('span')
+        stat.setAttribute('aria-label', `${value} ${label}`)
+        stat.append(createElement(icon), String(value))
+        box.lastChild.append(stat)
+      }
       return box
     }),
   )
@@ -50,6 +74,8 @@ export async function startDisplay(query) {
   const board = loadBoard()
   await Promise.all([document.fonts.load('600 42px Cinzel'), document.fonts.load('600 24px DM')])
   const table = await tabletop(el('world'), {
+    publicDisplay: true,
+    drawCount,
     inMenu: () => !el('loading').hidden,
     live: () => true,
     editable: () => false,
@@ -69,13 +95,15 @@ export async function startDisplay(query) {
     if (event.key.toLowerCase() === 'c') camera.click()
     if (event.key.toLowerCase() === 'f' && !full.hidden) full.click()
   }
+  let seatCount = 0
   const show = (game) => {
     drawSeats(game)
     bar.querySelector('span').textContent =
       [game.turn && 'Turn ' + game.turn, game.players[game.active]?.name, phases[game.phase]]
         .filter(Boolean)
         .join(' · ') || 'Waiting for play'
-    table.set(game, !el('loading').hidden)
+    table.set(game, !el('loading').hidden || seatCount !== game.players.length)
+    seatCount = game.players.length
     el('loading').hidden = true
   }
   const hold = (text) => {

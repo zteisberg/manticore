@@ -758,6 +758,7 @@ export async function tabletop(canvas, events) {
     compactHand = false,
     handCount = 0
   function fitHand() {
+    if (events.publicDisplay) return
     compactHand = needsHandScreen(canvas.clientWidth, canvas.clientHeight, handCount)
     document.getElementById('hud').classList.toggle('compact-hand', compactHand)
   }
@@ -1170,30 +1171,32 @@ export async function tabletop(canvas, events) {
     }
 
     // Seat 0 hand drop boundary line
-    const hz = handDropZ(gameState)
-    const hy = wz(hz)
-    const hGrad = ctx.createLinearGradient(wx(-6.6), hy, wx(6.6), hy)
-    hGrad.addColorStop(0, 'rgba(103, 229, 202, 0)')
-    hGrad.addColorStop(0.18, 'rgba(103, 229, 202, 0.62)')
-    hGrad.addColorStop(0.5, gold(0.72))
-    hGrad.addColorStop(0.82, 'rgba(103, 229, 202, 0.62)')
-    hGrad.addColorStop(1, 'rgba(103, 229, 202, 0)')
-    ctx.save()
-    ctx.strokeStyle = hGrad
-    ctx.lineWidth = 3
-    ctx.setLineDash([14, 10])
-    ctx.beginPath()
-    ctx.moveTo(wx(-6.6), hy)
-    ctx.lineTo(wx(6.6), hy)
-    ctx.stroke()
-    ctx.restore()
-    ctx.fillStyle = gold(0.76)
-    drawDiamond(ctx, wx(0), hy, 6.5)
-    ctx.fillStyle = gold(0.72)
-    ctx.font = '700 18px Cinzel, serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'top'
-    caption('HAND ZONE', wx(0), hy + 12)
+    if (!events.publicDisplay) {
+      const hz = handDropZ(gameState)
+      const hy = wz(hz)
+      const hGrad = ctx.createLinearGradient(wx(-6.6), hy, wx(6.6), hy)
+      hGrad.addColorStop(0, 'rgba(103, 229, 202, 0)')
+      hGrad.addColorStop(0.18, 'rgba(103, 229, 202, 0.62)')
+      hGrad.addColorStop(0.5, gold(0.72))
+      hGrad.addColorStop(0.82, 'rgba(103, 229, 202, 0.62)')
+      hGrad.addColorStop(1, 'rgba(103, 229, 202, 0)')
+      ctx.save()
+      ctx.strokeStyle = hGrad
+      ctx.lineWidth = 3
+      ctx.setLineDash([14, 10])
+      ctx.beginPath()
+      ctx.moveTo(wx(-6.6), hy)
+      ctx.lineTo(wx(6.6), hy)
+      ctx.stroke()
+      ctx.restore()
+      ctx.fillStyle = gold(0.76)
+      drawDiamond(ctx, wx(0), hy, 6.5)
+      ctx.fillStyle = gold(0.72)
+      ctx.font = '700 18px Cinzel, serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'top'
+      caption('HAND ZONE', wx(0), hy + 12)
+    }
 
     const tex = texture(ctx)
     if (!playmatMesh) {
@@ -1213,10 +1216,45 @@ export async function tabletop(canvas, events) {
       playmatMesh.visible = true
     }
   }
+  function publicHandChanges(previous) {
+    // Only use aggregate count changes. No hand meshes or hidden identities
+    // are needed to animate a draw or a play from a seat.
+    const playedFrom = new Map()
+    if (
+      previous?.players.length === game.players.length &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      let geom
+      for (const [side, player] of game.players.entries()) {
+        const prior = previous.players[side]
+        const change = player.handCount - prior.handCount
+        if (!change || player.name !== prior.name) continue
+        geom ??= resolvePlayerArrowGeometry()
+        const portrait = geom?.getPortrait(side)
+        if (!portrait) continue
+        if (change > 0 && prior.deck - player.deck === change) {
+          const pile = geom.projectNode(cards.get('deck' + side))
+          if (pile) events.drawCount(change, pile, portrait)
+        } else if (change < 0) {
+          pointRay(
+            { clientX: geom.overlayRect.left + portrait.cx, clientY: geom.overlayRect.top + portrait.cy },
+            camera,
+          )
+          const start = ray.ray.intersectPlane(tablePlane, new T.Vector3())
+          if (start) playedFrom.set(side, { start, remaining: -change })
+        }
+      }
+    }
+    return playedFrom
+  }
   function set(gameState, instant = false) {
+    const previous = game
     game = gameState
-    handCount = game.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
-    fitHand()
+    const playedFrom = events.publicDisplay && !instant ? publicHandChanges(previous) : null
+    if (!events.publicDisplay) {
+      handCount = game.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
+      fitHand()
+    }
     const board = events.boardLayout()
     const ownCommandCount = gameState.commander
       ? gameState.cards.filter((c) => c.side === 0 && c.zone === 'stack').length
@@ -1251,7 +1289,11 @@ export async function tabletop(canvas, events) {
         n.jump = 0
       } else if (fresh || change) {
         if (fresh) {
-          if (
+          const play = playedFrom?.get(card.side)
+          if (play?.remaining && (card.zone === 'table' || card.zone === 'stack')) {
+            n.group.position.copy(play.start)
+            play.remaining--
+          } else if (
             lastDeckDrop &&
             card.zone !== 'deck' &&
             card.side === lastDeckDrop.side &&
@@ -1650,9 +1692,13 @@ export async function tabletop(canvas, events) {
   }
 
   function positionCamera(view, { pitch, yaw, zoom, x, z }) {
-    const distance = Math.max(27.6, (27.6 * 1.56) / view.aspect, seats.length === 4 ? podDistance : 0) / zoom
-    origin.set(x, 0, z + 0.32)
-    view.position.setFromSphericalCoords(distance, pitch, yaw).add(origin)
+    // The TV has no hand fan. Center on the playmat, allowing for perspective
+    // at the near edge and reserving the outer tenth on each side for seats.
+    const distance = events.publicDisplay
+      ? Math.max(22.6, 43 / view.aspect + 5.3 * Math.sin(pitch)) + 14 * Math.abs(Math.sin(yaw))
+      : Math.max(27.6, (27.6 * 1.56) / view.aspect, seats.length === 4 ? podDistance : 0)
+    origin.set(x, 0, z + (events.publicDisplay ? boardCenterZ(seats.length) + 1.4 * Math.sin(pitch) : 0.32))
+    view.position.setFromSphericalCoords(distance / zoom, pitch, yaw).add(origin)
     view.lookAt(origin)
   }
   // Project against the destination pose so camera easing doesn't accumulate drift.

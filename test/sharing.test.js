@@ -7,7 +7,7 @@ import { defaultBoard } from '../src/board-layout.js'
 import { createWebBridge } from '../src/web/bridge.js'
 import { decode, encode, Enums } from '../src/web/proto.js'
 
-test('public display strips private data before transport and anonymizes every hand', () => {
+test('public display strips private data and sends only the size of each hand', () => {
   const secret = 'private-card'
   const game = pod(0, 4)
   Object.assign(game.players[0], {
@@ -43,11 +43,25 @@ test('public display strips private data before transport and anonymizes every h
   assert.equal(JSON.stringify(shared).includes(secret), false)
   assert.equal(shared.players[1].deckTop.name, 'Revealed')
   assert.equal(shared.cards.find((c) => c.uid === 'down').hidden, true)
-  const backs = shared.cards.filter((c) => c.zone === 'hand')
-  assert.ok(backs.every((c) => c.hidden && c.art == null))
-  assert.equal(new Set(backs.map((c) => c.uid)).size, 16)
+  assert.ok(!shared.cards.some((c) => c.zone === 'hand'))
+  assert.deepEqual(
+    shared.players.map((p) => p.handCount),
+    [5, 4, 3, 4],
+  )
   assert.equal(game.players[0].deckTop.name, secret)
   assert.equal(game.cards.find((c) => c.zone === 'hand').hidden, false)
+})
+
+test('empty and oversized hands produce the same public card list', () => {
+  const game = pod(0, 2)
+  game.cards = game.cards.filter((c) => c.zone !== 'hand')
+  const empty = publicTable(game)
+  assert.equal(empty.players[0].handCount, 0)
+  for (let i = 0; i < 100; i++) game.cards.push({ uid: 'draw' + i, side: 0, zone: 'hand' })
+  const drawn = publicTable(game)
+  assert.equal(drawn.players[0].handCount, 100)
+  assert.deepEqual(drawn.cards, empty.cards)
+  assert.deepEqual(layout(drawn, defaultBoard).positions, layout(empty, defaultBoard).positions)
 })
 
 test('demo and multi-seat public layouts retain public cards, turn changes and arrows', () => {
@@ -58,7 +72,15 @@ test('demo and multi-seat public layouts retain public cards, turn changes and a
       assert.equal(view.active, game.active)
       assert.equal(view.phase, game.phase)
       assert.deepEqual(view.arrows, game.arrows)
-      assert.equal(layout(view, defaultBoard).positions.length, layout(game, defaultBoard).positions.length)
+      const placed = (state) => layout(state, defaultBoard).positions.map(({ card }) => card.uid)
+      const hands = new Set(game.cards.filter((c) => c.zone === 'hand').map((c) => c.uid))
+      assert.deepEqual(
+        placed(view),
+        placed(game).filter((uid) => !hands.has(uid)),
+      )
+      for (const [side, p] of view.players.entries()) {
+        assert.equal(p.handCount, game.cards.filter((c) => c.side === side && c.zone === 'hand').length)
+      }
     }
   }
 })
