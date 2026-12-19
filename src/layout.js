@@ -230,6 +230,79 @@ export function battlefieldExpandTarget(game, side, p, board, excludeUids = null
   }
 }
 
+const CARD_BOX_W = 1.68
+const CARD_BOX_H = 2.32
+const CARD_CLEARANCE = 0.082
+
+function cardBounds(p) {
+  const c = Math.abs(Math.cos(p.yaw || 0))
+  const s = Math.abs(Math.sin(p.yaw || 0))
+  return {
+    halfX: 0.5 * (CARD_BOX_W * c + CARD_BOX_H * s) * p.scale,
+    halfZ: 0.5 * (CARD_BOX_H * c + CARD_BOX_W * s) * p.scale,
+  }
+}
+
+function separateBattlefield(positions, attachedPos) {
+  const attachedSet = new Set()
+  for (const children of attachedPos.values()) {
+    for (const child of children) attachedSet.add(child)
+  }
+  const bundles = []
+  positions.forEach((pos, index) => {
+    if (pos.card.zone !== 'table' || attachedSet.has(pos)) return
+    const items = [pos, ...(attachedPos.get(pos) || [])]
+    const entries = items.map((item) => ({ pos: item, box: cardBounds(item) }))
+    let minY = Infinity
+    for (const item of items) {
+      if (item.y < minY) minY = item.y
+    }
+    bundles.push({
+      host: pos,
+      entries,
+      minY,
+      hasAttachments: attachedPos.has(pos),
+      index,
+    })
+  })
+  bundles.sort(
+    (a, b) =>
+      a.minY - b.minY ||
+      Number(a.hasAttachments) - Number(b.hasAttachments) ||
+      (a.host.card.side ?? 0) - (b.host.card.side ?? 0) ||
+      a.host.z - b.host.z ||
+      a.host.x - b.host.x ||
+      a.index - b.index,
+  )
+  const placed = []
+  for (const bundle of bundles) {
+    let shift = 0
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const { pos: a, box: fa } of bundle.entries) {
+        const ay = a.y + shift
+        for (const { pos: b, box: fb } of placed) {
+          if (Math.abs(a.x - b.x) >= fa.halfX + fb.halfX || Math.abs(a.z - b.z) >= fa.halfZ + fb.halfZ)
+            continue
+          const gap = CARD_CLEARANCE * Math.max(a.scale, b.scale)
+          if (Math.abs(ay - b.y) < gap - 1e-7) {
+            const nextShift = b.y + gap - a.y
+            if (nextShift > shift + 1e-9) {
+              shift = nextShift
+              changed = true
+            }
+          }
+        }
+      }
+    }
+    if (shift > 0) {
+      for (const { pos } of bundle.entries) pos.y += shift
+    }
+    for (const entry of bundle.entries) placed.push(entry)
+  }
+}
+
 export function layout(game, board) {
   const total = game.players.length,
     multi = total > 2,
@@ -237,7 +310,9 @@ export function layout(game, board) {
     seats = []
   const { hosts, stacks } = battlefield(game.cards)
   function add(card, x, z, y = 0.075, yaw = 0, scale = 1, tilt = 0) {
-    positions.push({ card, x, y, z, yaw, scale, tilt })
+    const pos = { card, x, y, z, yaw, scale, tilt }
+    positions.push(pos)
+    return pos
   }
   for (let side = 0; side < total; side++) {
     const seat = seatAt(side, total),
@@ -292,7 +367,33 @@ export function layout(game, board) {
       })
     }
     const { field, width, step } = fieldGrid(hosts, side, multi)
-    const occupied = new Map()
+    // Order each grid cell by subposition before assigning heights so
+    // out-of-order arrivals (e.g. sub 1 before sub 0) never share the same y.
+    const cells = new Map()
+    field.forEach((c, index) => {
+      if (c.world || c.gx == null) return
+      const col = Math.floor(Math.max(0, c.gx) / 3)
+      const sub = Math.max(0, c.gx) % 3
+      const row = Math.max(0, Math.min(2, c.gy))
+      const k = col + '-' + row
+      if (!cells.has(k)) cells.set(k, [])
+      cells.get(k).push({ card: c, sub, index })
+    })
+    const levels = new Map()
+    for (const group of cells.values()) {
+      group.sort(
+        (a, b) =>
+          a.sub - b.sub ||
+          (a.card.ownerId ?? 0) - (b.card.ownerId ?? 0) ||
+          (a.card.cardId ?? 0) - (b.card.cardId ?? 0) ||
+          a.index - b.index,
+      )
+      let level = 0
+      for (const { card } of group) {
+        levels.set(card, level)
+        level += 1 + (stacks.get(card.uid)?.length || 0)
+      }
+    }
     for (const c of field) {
       if (c.world || (!multi && c.gx == null)) {
         add(c, c.x + offset, c.z, c.lift, c.tapped ? -Math.PI / 2 : 0, c.scale ?? 1)
@@ -312,16 +413,14 @@ export function layout(game, board) {
       const col = Math.floor(Math.max(0, c.gx) / 3),
         sub = Math.max(0, c.gx) % 3,
         row = Math.max(0, Math.min(2, c.gy))
-      const k = col + '-' + row
-      const level = occupied.get(k) || 0
-      occupied.set(k, level + 1 + (stacks.get(c.uid)?.length || 0))
+      const level = levels.get(c) || 0
       const dx = (col - (width - 1) * 0.5) * step + sub * step * 0.17
       const z = cz + sign * ((row - 1) * 1.85 + 0.24 * sub) * s
       add(
         c,
         cx + dx * s,
         z,
-        0.069 + (sub + level) * 0.076 * s,
+        0.069 + level * 0.085 * s,
         c.tapped ? -Math.PI / 2 : 0,
         Math.min(0.79, step * 0.42) * s,
       )
@@ -345,24 +444,30 @@ export function layout(game, board) {
   }
   // Raise the host so even the lowest attachment clears the mat. Limit
   // the fan to keep large stacks from spreading across adjacent cards.
+  const attachedPos = new Map()
   for (const host of positions) {
     const stack = stacks.get(host.card.uid)
     if (!stack) continue
     const layer = 0.085 * host.scale
     const spread = Math.min(1, 2 / stack.length) * host.scale
     host.y += stack.length * layer
+    const children = []
     stack.forEach((card, i) => {
       const depth = i + 1
-      add(
-        card,
-        host.x - 0.4 * spread * depth,
-        host.z + 0.22 * spread * depth,
-        host.y - layer * depth,
-        card.tapped ? -Math.PI / 2 : 0,
-        host.scale * 0.96,
+      children.push(
+        add(
+          card,
+          host.x - 0.4 * spread * depth,
+          host.z + 0.22 * spread * depth,
+          host.y - layer * depth,
+          card.tapped ? -Math.PI / 2 : 0,
+          host.scale * 0.96,
+        ),
       )
     })
+    attachedPos.set(host, children)
   }
+  separateBattlefield(positions, attachedPos)
   return { positions, seats }
 }
 export function seatPileSpots(game, side = 0, board) {

@@ -73,7 +73,7 @@ export async function tabletop(canvas, events) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(32, 1, 0.16, 140)
+    camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)
   const room = sceneSetting(scene, boardCenterZ(2))
   let playmat = loadPlaymat()
@@ -375,7 +375,7 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: back }), 0, 0.03)
+    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: back }), 0, 0.031)
     front.rotation.x = -pi / 2
     const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffdda0 }))
     aura.rotation.x = -pi / 2
@@ -856,7 +856,7 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: getMap(card) }), 0, 0.03)
+    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: getMap(card) }), 0, 0.031)
     front.rotation.x = -pi / 2
     const shadow = mesh(
       scene,
