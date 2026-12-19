@@ -1,5 +1,8 @@
 const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('trice', {
+  openDisplay: (id) => ipcRenderer.invoke('open-display', id),
+  closeDisplay: () => ipcRenderer.send('close-display'),
+  onDisplayClosed: (callback) => ipcRenderer.on('display-closed', (_, id) => callback(id)),
   fullscreen: () => ipcRenderer.send('fullscreen'),
   status: () => ipcRenderer.invoke('status'),
   launch: (online) => ipcRenderer.invoke('launch', online),

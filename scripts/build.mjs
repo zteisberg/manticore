@@ -10,7 +10,7 @@ fs.mkdirSync('dist', { recursive: true })
 fs.writeFileSync('dist/icon.png', icon(256))
 fs.copyFileSync('assets/icon.svg', 'dist/icon.svg')
 await build({
-  entryPoints: ['src/ui.js'],
+  entryPoints: ['src/entry.js'],
   outfile: 'dist/scene.js',
   bundle: true,
   minify: true,
@@ -30,7 +30,7 @@ for (const [family, file] of [
 ]) {
   fs.copyFileSync('node_modules/' + family + '/files/' + file + '.woff2', 'dist/' + file + '.woff2')
 }
-for (const dep of ['three', 'lucide', '@fontsource/cinzel', '@fontsource-variable/dm-sans']) {
+for (const dep of ['three', 'lucide', 'uqr', '@fontsource/cinzel', '@fontsource-variable/dm-sans']) {
   fs.copyFileSync('node_modules/' + dep + '/LICENSE', 'dist/' + dep.split('/').pop() + '-LICENSE.txt')
 }
 if (process.argv.includes('--package')) {

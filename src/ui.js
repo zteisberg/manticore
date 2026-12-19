@@ -59,6 +59,7 @@ import {
 } from 'lucide'
 import { version } from '../package.json'
 import { tabletop } from './table.js'
+import { createSharing } from './sharing.js'
 import { phases, beats, library } from './showcase.js'
 import { pod } from './pods.js'
 import { layout, seatAt, accents, worldToGrid, fieldOffset, battlefieldFrame } from './layout.js'
@@ -297,6 +298,12 @@ const cardMetaCache = new Map()
 const cardMetaPromises = new Map()
 const cardMetaAttempted = new Set()
 const pendingHandPlays = new Set()
+const sharing = createSharing(
+  el,
+  () => game,
+  () => lobby?.state(),
+)
+el('mirrorDialog').addEventListener('close', () => render(true))
 function resetHandManualOrder() {
   handManualOrder = []
   handSortVersion++
@@ -1007,6 +1014,7 @@ function resumeGame() {
   render(false)
 }
 function menu() {
+  sharing.stop()
   pause()
   opening.sync(null)
   deck = null
@@ -1067,6 +1075,8 @@ function arrangePlayers(focus) {
 }
 
 function render(instant = false) {
+  sharing.update()
+  if (el('mirrorDialog').open) return
   if (inMenu) {
     updateMenu()
     return
@@ -2750,6 +2760,10 @@ function follow(data, reset = false) {
     return
   }
   game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [], reveals: [] }
+  if (el('mirrorDialog').open) {
+    sharing.update()
+    return
+  }
   if (reset || last.key !== game.key || (last.started && !game.started)) clearPreview()
   let fresh = []
   if (reset || last.key !== game.key) {
@@ -2822,6 +2836,7 @@ function watch(data) {
   follow(data, true)
 }
 function demo() {
+  sharing.stop()
   pause()
   deck = null
   live = false
@@ -2853,6 +2868,7 @@ function practice() {
   sfx.play('shuffle')
 }
 function launchPractice(decks, fromFile = false) {
+  sharing.stop()
   deck = structuredClone(decks)
   practiceFromFile = fromFile
   prewarmCardNames(deck.flatMap((d) => [...d.main, ...d.side].map((c) => c.name)))
@@ -3288,7 +3304,7 @@ el('redeal').onclick = practice
 async function start() {
   await Promise.all([document.fonts.load('600 42px Cinzel'), document.fonts.load('600 24px DM')])
   table = await tabletop(el('world'), {
-    inMenu: () => inMenu,
+    inMenu: () => inMenu || el('mirrorDialog').open,
     tap,
     dblclick,
     dblclickMany,

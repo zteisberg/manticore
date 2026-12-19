@@ -120,6 +120,9 @@
         </div>
         <div id="phaseButtons" class="phase-buttons" role="group" aria-label="Turn phases" hidden></div>
         <nav>
+          <button id="sharingBtn" title="Sharing" aria-label="Sharing" aria-haspopup="dialog">
+            <span>Sharing</span>
+          </button>
           <button id="lobbyBtn" title="Server lobby — rooms, tables, and chat" hidden>
             <span id="lobbyBtnText">Lobby</span></button
           ><button id="source" title="Connect to a server, watch Cockatrice, or load a deck" hidden>
@@ -706,6 +709,72 @@
         <button id="boardCancel" class="action">Cancel</button>
         <button id="boardSave" class="action primary">Save layout</button>
       </div>
+    </dialog>
+    <dialog id="sharingDialog" class="panel compact-panel" aria-labelledby="sharingTitle">
+      <button class="close" title="Close (Esc)"></button>
+      <small>Manticore</small>
+      <h2 id="sharingTitle">Sharing</h2>
+      <p>
+        Share the battlefield, life totals and turn. Hands stay face down. Private previews, chat and menus
+        stay off the shared table.
+      </p>
+      <section id="popoutOption">
+        <button id="popoutBtn" class="action primary">Pop out table</button>
+        <p>Move the new window to another screen or share just that window. Keep playing here.</p>
+      </section>
+      <section id="airplayOption">
+        <button id="airplayBtn" class="action primary">AirPlay</button>
+        <p>
+          Open a public view here, then choose Control Center → Screen Mirroring → Apple TV. Both screens will
+          show the same table. You can’t play from this view.
+        </p>
+      </section>
+      <section>
+        <button id="pairBtn" class="action" aria-expanded="false" aria-controls="pairDetails">
+          AirPlay from another device
+        </button>
+        <div id="pairDetails" hidden>
+          <p id="pairHint"></p>
+          <img id="pairQr" alt="Scan to spectate this match" hidden />
+          <div class="field"><input id="pairLink" aria-label="Spectator link" readonly hidden /></div>
+        </div>
+      </section>
+      <p id="sharingStatus" role="status"></p>
+    </dialog>
+    <dialog id="mirrorDialog" closedby="none" aria-label="Public AirPlay view">
+      <div id="mirrorFrame"></div>
+      <button id="endMirror" class="action">Exit public view</button>
+      <div id="mirrorWarning" hidden>
+        <h2>Stop mirroring first</h2>
+        <p>
+          In Control Center, open Screen Mirroring and choose Stop Mirroring. Returning to the game will show
+          your private cards.
+        </p>
+        <button id="keepMirror" class="action">Keep sharing</button>
+        <button id="returnPrivate" class="action primary">Show private table</button>
+      </div>
+    </dialog>
+    <dialog id="watchDialog" class="panel compact-panel" closedby="none" aria-labelledby="watchTitle">
+      <small>TV view</small>
+      <h2 id="watchTitle">Spectate match</h2>
+      <form id="watchForm">
+        <p>Use a separate spectator account. Start mirroring only after the table appears.</p>
+        <label class="field"
+          ><span>Username</span><input id="watchUser" autocomplete="username" required
+        /></label>
+        <label class="field"
+          ><span>Password</span><input id="watchPassword" type="password" autocomplete="current-password"
+        /></label>
+        <label class="check"
+          ><input id="watchRemember" type="checkbox" /> Remember spectator login on this device</label
+        >
+        <label class="field"
+          ><span>Game password (if required)</span
+          ><input id="watchGamePassword" type="password" autocomplete="off"
+        /></label>
+        <button class="action primary" id="watchSubmit">Join as spectator</button>
+      </form>
+      <p id="watchStatus" role="status"></p>
     </dialog>
     <dialog id="settingsDialog" class="panel compact-panel">
       <button class="close" title="Close (Esc)"></button>

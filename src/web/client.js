@@ -66,6 +66,7 @@ export class WebStandaloneClient {
     this.pingIntervalMs = options.pingIntervalMs ?? 15000
     this.commandTimeoutMs = options.commandTimeoutMs ?? 15000
     this.WebSocketImpl = options.WebSocket || null
+    this.autoJoinRooms = options.autoJoinRooms !== false
     this.listeners = new Map()
     this.resetSessionState()
   }
@@ -732,7 +733,7 @@ export class WebStandaloneClient {
     const autoJoinIds = []
     for (const info of ev.room_list || []) {
       const room = this.ensureRoom(info)
-      if (room.autoJoin && !room.joined) autoJoinIds.push(room.id)
+      if (this.autoJoinRooms && room.autoJoin && !room.joined) autoJoinIds.push(room.id)
     }
     this.emitState()
     for (const roomId of autoJoinIds) {
