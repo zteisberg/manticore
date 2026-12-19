@@ -495,6 +495,46 @@ test('windmill taps accelerate continuously, cap repeated boosts and coast back 
   assert.ok(Math.abs(speed() - idle) < 0.001)
 })
 
+test('Caldera summits charge separately, erupt on tap three and cool before rearming', async (t) => {
+  const { room, mat, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'caldera'))
+  const west = mat.getObjectByName('West volcano'),
+    east = mat.getObjectByName('East volcano')
+  const jet = west.getObjectByName('Eruption'),
+    lake = west.getObjectByName('Magma lake')
+  const a = pickAt(room, mat, -11.84, -5.56),
+    b = pickAt(room, mat, 11.84, -5.14)
+  room.update(0.1)
+  const initial = lake.position.y
+  a()
+  room.update(0.5)
+  const warm = lake.position.y
+  assert.ok(warm > initial)
+  b()
+  a()
+  room.update(0.5)
+  assert.ok(lake.position.y > warm)
+  assert.equal(jet.visible, false)
+  a()
+  room.update(0.42)
+  assert.ok(jet.visible && jet.count > 0)
+  assert.equal(east.getObjectByName('Eruption').visible, false)
+  a()
+  motion.matches = true
+  assert.equal(pickAt(room, mat, -11.84, -5.56), undefined)
+  const height = lake.position.y
+  room.update(3)
+  assert.equal(lake.position.y, height)
+  motion.matches = false
+  room.update(0.03, 3)
+  assert.equal(jet.visible, false)
+  assert.ok(lake.position.y < warm)
+  b()
+  b()
+  room.update(0.4)
+  assert.ok(east.getObjectByName('Eruption').visible)
+})
+
 test('lava sprays from just the tapped vent in a fresh direction and releases its instances', async (t) => {
   const { room, mat } = setup(t)
   await room.select(playmats.find((m) => m.id === 'caldera'))
@@ -621,6 +661,12 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
       room.align(-0.55, clear)
       for (let step = 0; step < 4; step++) {
         room.update(1.25)
+        if (theme.id === 'caldera' && step % 2 === 0) {
+          for (const tap of [pickAt(room, mat, -11.84, -5.56), pickAt(room, mat, 11.84, -5.14)]) {
+            for (let i = 0; i < 3; i++) tap()
+          }
+          room.update(step === 0 ? 0.49 : 0.93)
+        }
         if (theme.id === 'tides') {
           pickAt(room, mat, 12.09, -5.68)()
           room.update(0.98)
