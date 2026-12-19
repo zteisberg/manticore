@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Sculpt the Corsair kraken’s mantle
+
+- Shaped the fins, eye sockets and brows as one continuous skin with ruby and plum folds, ink hatching and amber eyes. The eight arms and repeat taps use the existing animation clock.
+- Verified `4953515` against `17a6f11` on `0.5.1`. All 193 tests, both builds and Electron `Table ready` passed. Reviewed two-, four- and eight-seat demos and captured a 23-second tour with repeat taps. Physical phone performance still needs a check. No new package.
+
 ### 2026-12-19 — Detail Corsair’s harbors
 
 - Gave the two ports separate layouts, open arcades, balconies, domes, striped canvas and stepped quays. Cut back sand beneath the piers and replaced round flowers with folded hibiscus petals, stamens and leaves.
@@ -624,7 +629,7 @@ The [seat frame](src/layout.js) highlights the active player’s board in their 
 
 [Annotations](src/annotation.js) appear in white on black on battlefield and visible command zone or stack cards. Face-down permanents can show public notes. Demo flavor text stays off the labels.
 
-[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. The [prop targets and effects](src/playmat-effects.js) share the scene clock and follow the models. Reduced motion freezes decorative animation and disables prop hits. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Summer Mill uses a [shared channel profile](src/mill-stream.js) for the water and banks. Its [instanced plants](src/mill-plants.js) and their shadows sway on the same clock as the stream. Frostfall’s [continuous mountain shoreline](src/frost-shore.js) follows an asymmetric rim that extends behind the rear peaks. The lake stays level out to the wall. Its [surface shader](src/scenery.js) moves refracted light and bubbles under fixed ice fissures. The [snowman and icicle](src/frostfall.js) use elapsed time for their interaction sequences even when the renderer caps its animation step. Each illustrated mat loads one [panoramic sky](src/skybox.js) with a 120° repeating landscape and weather driven by the scene clock. Corsair’s Chart uses frayed parchment under [islands and harbor towns](src/corsair.js), [sculpted cliffs](src/chart-cliffs.js), [animated breakers and falls](src/chart-water.js) and a [kraken](src/kraken.js) with tap targets along its arms. Switching to felt releases the sky and texture sheets. [ART.md](ART.md#playmats) records the original texture prompts.
+[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. The [prop targets and effects](src/playmat-effects.js) share the scene clock and follow the models. Reduced motion freezes decorative animation and disables prop hits. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Summer Mill uses a [shared channel profile](src/mill-stream.js) for the water and banks. Its [instanced plants](src/mill-plants.js) and their shadows sway on the same clock as the stream. Frostfall’s [continuous mountain shoreline](src/frost-shore.js) follows an asymmetric rim that extends behind the rear peaks. The lake stays level out to the wall. Its [surface shader](src/scenery.js) moves refracted light and bubbles under fixed ice fissures. The [snowman and icicle](src/frostfall.js) use elapsed time for their interaction sequences even when the renderer caps its animation step. Each illustrated mat loads one [panoramic sky](src/skybox.js) with a 120° repeating landscape and weather driven by the scene clock. Corsair’s Chart uses frayed parchment under [islands and harbor towns](src/corsair.js), [sculpted cliffs](src/chart-cliffs.js), [animated breakers and falls](src/chart-water.js) and a [kraken](src/kraken.js) with a sculpted mantle and tap targets along its arms. Switching to felt releases the sky and texture sheets. [ART.md](ART.md#playmats) records the original texture prompts.
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
@@ -706,7 +711,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-During the next mobile table check, tap the windmill, a crater, the kraken and both Frostfall props, then pan and pinch from the same spots to check gesture handling. Check the larger rear range and the far hand at different zoom levels and confirm reduced motion freezes the lake and sky. Switch between Summer Mill, Frostfall and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
+During the next mobile table check, tap the windmill, a crater, the kraken’s head and arms and both Frostfall props, then pan and pinch from the same spots to check gesture handling. Check the larger rear range and the far hand at different zoom levels and confirm reduced motion freezes the lake and sky. Switch between Summer Mill, Frostfall and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
 
 Prioritize Commander playtesting with real partner decks, battlefield transfers, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 
