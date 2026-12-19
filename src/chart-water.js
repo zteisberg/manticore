@@ -39,7 +39,7 @@ export function chartWater(parent, time) {
   }
 
   // Match the sand outline, with two thin breaking waves in the shallows.
-  function foam(x, z, w, d, seed, level = 0.015) {
+  function foam(x, z, w, d, seed, level = 0.015, quay = false) {
     const g = new T.PlaneGeometry(1, 1, 56, 4)
     const { position: p, uv } = g.attributes
     for (let i = 0; i < p.count; i++) {
@@ -48,7 +48,8 @@ export function chartWater(parent, time) {
       const px = x + cos(a) * r * w
       // Confine even the transparent outside of the breaker to the coast.
       const shore = Math.abs(z) < 6.7 ? Math.sign(x) * Math.max(9.72, Math.abs(px)) : px
-      p.setXYZ(i, shore, level, z + sin(a) * r * d)
+      const depth = sin(a) * r * d
+      p.setXYZ(i, shore, level, z + (quay ? Math.min(depth, 0.9 + 0.35 * uv.getY(i)) : depth))
     }
     surf.push(g)
   }
