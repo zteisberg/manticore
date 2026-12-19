@@ -232,6 +232,95 @@ test('themes apply tailored key/fill/rim lighting and Summer Mill builds and dis
   assert.ok(key.position.y > meadowKey.y)
 })
 
+test('Frostfall builds one snowball per tap and clears the snowman for another round', async (t) => {
+  const { room, mat, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'frost'))
+  const patch = mat.getObjectByName('Snow patch')
+  const mark = patch.getObjectByName('Snowflake')
+  const fragments = patch.getObjectByName('Snowball fragments')
+  const balls = ['Base', 'Body', 'Head'].map((name) => patch.getObjectByName('Snowman ' + name))
+  const spot = () => pickAt(room, mat, patch.position.x, patch.position.z)
+  const count = () => balls.filter((ball) => ball.visible).length
+  assert.equal(mark.visible, true)
+  assert.equal(count(), 0)
+  for (let i = 1; i <= 3; i++) {
+    spot()()
+    room.update(0.55)
+    assert.equal(count(), i)
+    assert.equal(mark.visible, false)
+  }
+  // Click the head from a shallow angle, clear of the patch's own target.
+  const head = balls[2].getWorldPosition(new T.Vector3())
+  const direction = new T.Vector3(0, -Math.cos(0.83), -Math.sin(0.83))
+  const ray = new T.Ray(head.clone().addScaledVector(direction, -20), direction)
+  room.pick(ray)()
+  room.update(0.16)
+  assert.equal(count(), 0)
+  assert.equal(fragments.visible, true)
+  assert.equal(room.pick(ray), undefined)
+  motion.matches = true
+  assert.equal(spot(), undefined)
+  room.update(3)
+  assert.equal(fragments.visible, true)
+  motion.matches = false
+  room.update(1)
+  assert.equal(fragments.visible, false)
+  assert.equal(mark.visible, true)
+  spot()()
+  room.update(0.3)
+  assert.equal(count(), 1)
+})
+
+test('Frostfall shakes, falls, shatters and regrows at the original anchor after two seconds', async (t) => {
+  const { room, mat } = setup(t)
+  const frost = playmats.find((m) => m.id === 'frost')
+  await room.select(frost)
+  const ice = mat.getObjectByName('Hanging icicle')
+  const splinters = mat.getObjectByName('Ice splinters')
+  const anchor = ice.position.clone()
+  const spot = () => pickAt(room, mat, -10.69, 1.54)
+  const rest = ice.rotation.z
+  const tap = spot()
+  for (let i = 0; i < 3; i++) {
+    tap()
+    room.update(0.05)
+    assert.notEqual(ice.rotation.z, rest)
+    assert.deepEqual(ice.position, anchor)
+    assert.equal(spot(), tap)
+  }
+  tap()
+  room.update(0.26)
+  assert.ok(ice.position.y < anchor.y)
+  assert.equal(spot(), undefined)
+  tap() // a queued fifth click must not restart the fall
+  room.update(0.27)
+  assert.equal(ice.visible, false)
+  assert.equal(splinters.visible, true)
+  room.update(0.067, 1.9)
+  assert.equal(splinters.visible, false)
+  assert.equal(ice.visible, false)
+  room.update(0.067, 0.41)
+  assert.ok(ice.visible && ice.scale.y > 0 && ice.scale.y < 1)
+  assert.deepEqual(ice.position, anchor)
+  assert.equal(spot(), undefined)
+  room.update(0.6)
+  assert.equal(ice.scale.y, 1)
+  assert.equal(spot(), tap)
+  tap()
+  room.update(0.05)
+  assert.notEqual(ice.rotation.z, rest)
+  let released = 0
+  for (const name of ['Snowball fragments', 'Ice splinters']) {
+    mat.getObjectByName(name).addEventListener('dispose', () => released++)
+  }
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(released, 2)
+  assert.equal(spot(), undefined)
+  await room.select(frost)
+  assert.equal(mat.getObjectByName('Hanging icicle').rotation.z, rest)
+  assert.equal(mat.getObjectByName('Snowflake').visible, true)
+})
+
 test('windmill taps accelerate continuously, cap repeated boosts and coast back to idle', async (t) => {
   const { room, mat } = setup(t)
   await room.select(playmats.find((m) => m.id === 'meadow'))
@@ -378,6 +467,12 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
       room.align(-0.55, clear)
       for (let step = 0; step < 4; step++) {
         room.update(1.25)
+        if (theme.id === 'frost' && !clear) {
+          pickAt(room, mat, 11.06, -1.88)()
+          pickAt(room, mat, -10.69, 1.54)()
+          // Include the assembly bounce, wind-up, falling ice and debris.
+          room.update(step === 3 ? 0.61 : 0.18)
+        }
         mat.updateMatrixWorld()
         props.traverse((obj) => {
           if (!obj.isMesh || !obj.visible) return

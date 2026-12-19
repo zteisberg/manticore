@@ -21,6 +21,7 @@ export function playmatEffects() {
     let nearest = Infinity,
       hit
     for (const { object, radius, y, activate } of targets) {
+      if (!object.visible) continue
       sphere.center.set(0, y, 0)
       sphere.radius = radius
       sphere.applyMatrix4(object.matrixWorld)
@@ -33,9 +34,11 @@ export function playmatEffects() {
     }
     return hit
   }
-  function update(t, dt) {
+  // Timed interactions use elapsed seconds even when the renderer caps
+  // the integration step for camera easing and continuous motion.
+  function update(t, dt, elapsed = dt) {
     now = t
-    for (const step of tick) step(t, dt)
+    for (const step of tick) step(t, dt, elapsed)
   }
   return { tick, onTap, pick, update }
 }

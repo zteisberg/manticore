@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
 import { finishMaterial, landscape } from './model-materials.js'
 import { lavaBurst, pulse } from './playmat-effects.js'
+import { frostfallProps } from './frostfall.js'
 
 const { sin, cos, PI } = Math
 const tau = 2 * PI
@@ -42,6 +43,15 @@ const lighting = {
     diffuseColor.rgb += vec3(0.52, 0.19, 0.018) * heat * (0.55 + 0.45 * flow);
   `,
   frost: `
+    // Extend the lake under the modeled shelves. Light from the exposed
+    // fissures travels along the banks, below the ice plates.
+    vec2 p = (uv - 0.5) * vec2(27.6, -17.8);
+    float border = max(smoothstep(6.45,7.62,abs(p.x)),smoothstep(5.35,6.51,abs(p.y)));
+    vec3 lake = texture2D(map, vec2(0.5) + (uv-0.5)*0.51).rgb;
+    diffuseColor.rgb = mix(diffuseColor.rgb, lake * vec3(0.55,0.79,1.26), border);
+    float gap = min(abs(abs(p.x)-11.69-0.34*sin(p.y*1.35+sign(p.x))),abs(abs(p.y)-7.59));
+    float blue = (1.0-smoothstep(0.02,0.55,gap)) * (0.85+0.15*sin(p.y*5.0+p.x-t*1.6));
+    diffuseColor.rgb += vec3(0.014,0.94,1.83)*blue;
     float fold = sin(uv.x * 13.0 + t * 0.41) + 0.25 * cos(uv.x * 27.0 - t * 0.6);
     float ribbon = sin(uv.y * 8.0 + fold);
     float ray = sin(uv.x * 210.0 + 3.0 * fold + t);
@@ -615,6 +625,7 @@ function caldera(root, effects, maps) {
 }
 
 function glacier(root, { tick, onTap }, maps) {
+  frostfallProps(root, maps, { tick, onTap })
   const ice = finishMaterial(maps, 'ice', {
     emissive: 0x08254d,
     flatShading: true,
@@ -625,7 +636,7 @@ function glacier(root, { tick, onTap }, maps) {
     side: T.DoubleSide,
   })
   for (const side of [-1, 1]) {
-    const floe = group(root, 10.9 * side, 0, 1.4 * side)
+    const floe = group(root, 10.9 * side, 0, side < 0 ? -1.92 : 1.4)
     const age = onTap(floe, 1.32, 1)
     for (let i = 0; i < 8; i++) {
       const a = (tau * i) / 7,

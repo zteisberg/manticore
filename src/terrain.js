@@ -5,6 +5,7 @@ import { mesh, radiance } from './paint.js'
 import { landscape } from './model-materials.js'
 import { bridgeZ, channel, meadowHeight, millStream } from './mill-stream.js'
 import { millPlants } from './mill-plants.js'
+import { snowPatch, overhang } from './frostfall.js'
 import { lavaBurst } from './playmat-effects.js'
 
 const tau = Math.PI * 2
@@ -736,31 +737,183 @@ const column = sculpt(new T.CylinderGeometry(0.86, 1, 1, 7, 4), (x, y, z) => [
   z,
 ])
 
+// Chisel a windward bevel and an uneven crown into each broken floe.
+// A fitted snow cap follows the same footprint with a softer, overhanging lip.
+function floeShapes(seed) {
+  const sides = 5 + (seed % 4)
+  const plate = sculpt(new T.CylinderGeometry(1, 1, 1, sides, 3), (x, y, z) => {
+    const taper = y > 0.45 ? 0.91 : y < -0.45 ? 0.86 : 1
+    const r = taper * (1 + 0.135 * cos(4 * x + seed + 6 * z))
+    const height = y > 0.45 ? 1 : y > 0 ? 0.89 : y < -0.45 ? 0 : 0.25
+    return [
+      x * r * (1 + 0.39 * z * z),
+      height * (1 + 0.096 * x * sin(seed) + 0.117 * z * cos(seed)),
+      z * r * (1 + 0.44 * x * x),
+    ]
+  })
+  const cap = sculpt(new T.SphereGeometry(1, 16, 8), (x, y, z) => {
+    const r = 1 + 0.104 * cos(4 * x + seed + 6 * z)
+    return [x * r, y * 0.84 + 0.15 * cos(4 * z + seed) + 0.09 * sin(7 * x + z), z * r]
+  })
+  // Planar mapping on the snow avoids a pinched pole on every drift.
+  // Give each floe a different slice of the fracture texture.
+  for (const geo of [plate, cap]) {
+    const { uv, position: p } = geo.attributes
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        z = p.getZ(i)
+      const u = x * cos(seed) - z * sin(seed),
+        v = x * sin(seed) + z * cos(seed)
+      if (geo === plate && i < 4 * (sides + 1)) {
+        // Unwrap the walls separately so tall columns have vertical grain.
+        uv.setXY(i, (i % (sides + 1)) % 2 ? 0.96 : 0.04, 0.04 + 0.8 * p.getY(i))
+      } else uv.setXY(i, 0.5 + 0.31 * u + 0.09 * sin(seed), 0.42 + 0.28 * v + 0.18 * p.getY(i))
+    }
+  }
+  return { plate, cap }
+}
+
 function glacier(part, parent, random) {
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 14; i++) {
-      const x = side * (10.58 + random() * 1.85),
-        z = side * (3.19 + 3.38 * random())
-      const h = 0.83 + random() * 1.03
-      part(branch, 'bark', x, 0.49 * h, z, 0.066, h, 0.066)
-      for (let k = 0; k < 6; k++) {
-        const size = h * (0.32 - 0.033 * k)
-        for (let j = 0; j < 5; j++) {
-          const a = (j * tau) / 5 + k * 1.63
-          part(
-            spray,
-            'spruce',
-            x,
-            h * (0.28 + 0.13 * k),
-            z,
-            size * 1.19,
-            size,
-            size * 0.72,
-            1.14 + random() * 0.49 - k * 0.12,
-            a,
-          )
-        }
+  const shapes = Array.from({ length: 7 }, (_, i) => floeShapes(i))
+  const spear = new T.CylinderGeometry(0.47, 1, 1, 6)
+  const tip = new T.ConeGeometry(1, 1, 6)
+  const drop = new T.ConeGeometry(1, 1, 7).rotateX(Math.PI)
+  const branchSnow = sculpt(new T.SphereGeometry(1, 8, 4), (x, y, z) => [x, y * 0.85 + 0.15 * cos(5 * z), z])
+  function shelf(x, z, w, d, h, snow, angle = 0) {
+    const { plate, cap } = shapes[Math.floor(random() * shapes.length)]
+    part(plate, 'ice', x, -0.038, z, w, h + 0.038, d, 0, angle, 0, 0x9cecff)
+    if (snow) part(cap, 'snow', x, h - 0.015, z, w * 1.16, snow, d * 1.16, 0, angle, 0, 0xdfdcff)
+  }
+  function outcrop(x, z, y, scale) {
+    for (let i = 0; i < 7; i++) {
+      const a = i * 2.4,
+        h = scale * (i === 0 ? 1.29 : 0.34 + random() * 0.51)
+      const lean = i === 0 ? 0.06 : 0.27 + random() * 0.53
+      const r = 0.18 * h
+      const px = x + 0.17 * scale * sin(a),
+        pz = z + 0.17 * scale * cos(a)
+      function crystal(shape, size, length, offset, tint) {
+        const offsetZ = sin(lean) * offset * h
+        part(
+          shape,
+          'ice',
+          px + offsetZ * sin(a),
+          y + cos(lean) * offset * h,
+          pz + offsetZ * cos(a),
+          size,
+          h * length,
+          size,
+          lean,
+          a,
+          0,
+          tint,
+        )
       }
+      crystal(spear, r, 0.72, 0.36, 0x73dfff)
+      crystal(tip, r * 0.47, 0.28, 0.86, 0xd3ffff)
+    }
+  }
+  function fir(x, z, y, h) {
+    part(branch, 'bark', x, y + 0.42 * h, z, 0.056 * h, 0.94 * h, 0.056 * h)
+    for (let k = 0; k < 6; k++) {
+      const size = h * (0.32 - 0.037 * k)
+      const base = y + h * (0.24 + 0.124 * k)
+      for (let j = 0; j < 5; j++) {
+        const a = (j * tau) / 5 + k * 1.63
+        part(
+          spray,
+          'spruce',
+          x,
+          base,
+          z,
+          size * 1.25,
+          size,
+          size * 0.84,
+          1.29 + random() * 0.33 - k * 0.1,
+          a,
+          0,
+          0x70abd4,
+        )
+        const r = size * 0.48
+        part(
+          branchSnow,
+          'snow',
+          x + r * sin(a),
+          base + size * 0.025,
+          z + r * cos(a),
+          size * 0.235,
+          size * 0.17,
+          size * 0.52,
+          0.45 - k * 0.069,
+          a,
+        )
+      }
+    }
+    part(tip, 'snow', x, y + h * 0.969, z, h * 0.046, h * 0.144, h * 0.046)
+  }
+
+  for (const side of [-1, 1]) {
+    // Interrupted shelves leave a meandering blue channel between them.
+    for (let i = 0; i < 23; i++) {
+      const z = -7.48 + i * 0.68
+      const crack = 11.69 + 0.34 * sin(z * 1.35 + side)
+      const edge = 13.05 + 0.15 * cos(i * 7.8)
+      const high = 0.43 + 0.36 * random() + 0.22 * cos(i * 0.7)
+      const inner = 10.05 + 0.36 * random()
+      const nearPatch = side === 1 && Math.abs(z - snowPatch.z) < 1.31
+      const nearDrop = side === -1 && Math.abs(z - overhang.z - 0.81) < 1.37
+      if (!nearPatch && !nearDrop) {
+        const h = 0.15 + 0.28 * random()
+        shelf(
+          (side * (inner + crack - 0.18)) / 2,
+          z,
+          (crack - inner - 0.18) * 0.5,
+          0.49,
+          h,
+          i % 4 ? 0 : 0.106,
+          0.34 * sin(i),
+        )
+        if (i % 2 === 0) shelf(side * (inner + 0.19), z + 0.24, 0.26, 0.32, 0.09 + random() * 0.07, 0, i)
+      }
+      const outer = nearPatch ? 12.27 : nearDrop ? 12.16 : crack + 0.16
+      shelf(
+        (side * (outer + edge)) / 2,
+        z,
+        (edge - outer) * 0.58,
+        0.74,
+        high,
+        0.26 + 0.26 * random(),
+        0.18 * sin(4 * i),
+      )
+      for (let j = 0; j < 4; j++) {
+        const h = (0.22 + 0.58 * random()) * high
+        const px = outer + 0.12 - 0.13 * random()
+        part(drop, 'ice', side * px, high - h / 2, z + 0.17 * (j - 1.5), 0.064, h, 0.064, 0, i, 0.11 * side)
+      }
+    }
+    // Low plates under the far hand leave the backs of the cards clear.
+    for (let x = -10.53; x < 11;) {
+      const hand = side < 0 && x > -10 && x < -1.15
+      const w = 0.42 + random() * 0.71
+      const h = hand ? 0.074 : 0.16 + random() * 0.32
+      const z = side * (7.92 + 0.14 * sin(x * 2))
+      const bank = 0.5 + 0.21 * cos(x * 2.1)
+      shelf(x, z, w, bank, h, hand ? 0.048 : 0.19 + 0.18 * random(), 0.22 * cos(x))
+      for (let j = 0; j < 5; j++) {
+        const r = 0.082 + 0.23 * random()
+        shelf(
+          x + w * (random() - 0.5) * 2,
+          side * (7.16 + 0.36 * random()),
+          r * 1.4,
+          r,
+          h * random() * 0.62 + 0.026,
+          0,
+          random() * tau,
+        )
+      }
+      if (!hand && random() < 0.38) outcrop(x, z, h + 0.06, 0.46 + 0.25 * random())
+      if (!hand && Math.abs(x) > 5.6 && random() < 0.46) fir(x, z, h + 0.085, 0.78 + 0.44 * random())
+      x += 1.24 * w
     }
     for (let i = 0; i < 5; i++) {
       const x = side * (10.96 + 0.41 * i),
@@ -770,7 +923,62 @@ function glacier(part, parent, random) {
       part(rock, 'granite', x, 0, z, 1, h, 0.94, 0, i, 0, 0x91b9ef)
       part(snow, 'snow', x, 0, z, 1, h, 0.94, 0, i)
     }
+    for (const [x, z, h] of [
+      [10.54, 4.85, 1.27],
+      [11.24, 5.49, 1.88],
+      [10.7, 6.29, 1.04],
+      [12.29, 6.46, 1.49],
+      [12.56, 4.47, 1.1],
+      [11.14, 7.22, 0.69],
+      [12.33, -3.74, 1.19],
+      [12.68, -2.95, 0.78],
+    ]) {
+      const base = x > 12 ? 0.63 : 0.36
+      shelf(x * side, z * side, 0.58, 0.55, base, 0.19)
+      fir(x * side, z * side, base, h)
+    }
+    for (const [x, z, size] of [
+      [12.43, 0.16, 0.72],
+      [11.44, 3.89, 0.65],
+      [10.51, -4.2, 0.66],
+      [11.94, 7.4, 0.48],
+      [12.22, -7.19, 0.85],
+    ])
+      outcrop(side * x, side * z, 0.32, size)
   }
+  shelf(snowPatch.x, snowPatch.z, 1.08, 1.31, 0.298, 0.116)
+  for (let i = 0; i < 18; i++) {
+    const a = (i * tau) / 18,
+      r = 0.13 + 0.12 * random()
+    shelf(
+      snowPatch.x + 0.96 * sin(a),
+      snowPatch.z + 1.09 * cos(a),
+      r,
+      r * 1.37,
+      0.15 + 0.1 * random(),
+      0.13,
+      a,
+    )
+  }
+  // Cantilever a shelf over a dark pool, with smaller pendant icicles
+  // framing the large one without obscuring its swing or landing.
+  const { x, z } = overhang
+  shelf(x - 1.02, z - 0.35, 0.66, 0.86, 1.95, 0.25)
+  shelf(x - 0.5, z - 0.32, 0.48, 0.54, 2.19, 0.13)
+  for (let i = 0; i < 15; i++) {
+    const r = 0.14 + 0.19 * random()
+    shelf(x - 0.57 + random() * 1.41, z + 2.01 + random() * 0.48, r, r * 1.38, random() * 0.17 + 0.09, 0, i)
+  }
+  outcrop(x - 0.53, z + 1.34, 0, 0.63)
+  outcrop(x - 0.91, z + 0.94, 0, 0.94)
+  const { plate, cap } = shapes[2]
+  part(plate, 'ice', x - 0.22, 2.01, z - 0.15, 1.14, 0.38, 0.56, 0, 0.11)
+  part(cap, 'snow', x - 0.21, 2.39, z - 0.14, 1.21, 0.27, 0.61)
+  for (const dx of [-0.99, -0.76, -0.58, 0.42, 0.59]) {
+    const h = 0.47 + 0.29 * cos(dx * 14)
+    part(drop, 'ice', x + dx, 2.07 - h * 0.5, z + 0.14, 0.103, h, 0.103, -0.25, 0, 0.18)
+  }
+  outcrop(x - 0.56, z - 0.17, 2.46, 0.4)
 }
 
 function ivy(part) {
@@ -791,7 +999,7 @@ const regions = {
   meadow: [orchard],
   tides: [islands],
   caldera: [caldera, 'basalt', 'lava'],
-  frost: [glacier, 'ice', 'snow'],
+  frost: [glacier],
 }
 
 export function terrain(parent, id, maps, effects) {
@@ -806,21 +1014,7 @@ export function terrain(parent, id, maps, effects) {
           z = -7.18 + 14.36 * random()
         const size = 0.11 + 0.52 * random()
         const height = size * (0.37 + random())
-        if (id === 'frost')
-          part(
-            column,
-            i % 4 ? low : high,
-            x,
-            0.06,
-            z,
-            size,
-            height,
-            size * 0.73,
-            0.4 * sin(i),
-            i,
-            0.49 * cos(i),
-          )
-        else part(rocks[i % 6], i % 4 ? low : high, x, 0.045, z, size, height * 0.85, size, 0, i)
+        part(rocks[i % 6], i % 4 ? low : high, x, 0.045, z, size, height * 0.85, size, 0, i)
         if (id === 'hollow') part(spray, 'ivy', x, 0.19, z, size * 1.45, size * 1.2, size, 1.04, i)
       }
     }
