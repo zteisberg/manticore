@@ -535,6 +535,33 @@ test('Caldera summits charge separately, erupt on tap three and cool before rear
   assert.ok(east.getObjectByName('Eruption').visible)
 })
 
+test('Caldera’s western lake has two independent splash points that pause with the scene', async (t) => {
+  const { room, mat, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'caldera'))
+  const lake = mat.getObjectByName('Western lava lake')
+  const { clock, vents } = lake.material.uniforms
+  assert.equal(clock, mat.getObjectByName('Magma lake').material.uniforms.clock)
+  const [north, south] = vents.value
+  const splash = pickAt(room, mat, -11.55, 0.58)
+  const other = pickAt(room, mat, -11.06, 3.21)
+  assert.notEqual(splash, other)
+  splash()
+  room.update(0.25)
+  assert.equal(north.z, 0.25)
+  assert.equal(south.z, 2)
+  other()
+  room.update(0.125)
+  assert.equal(south.z, 0.125)
+  motion.matches = true
+  room.update(1)
+  assert.equal(north.z, 0.375)
+  assert.equal(south.z, 0.125)
+  motion.matches = false
+  room.update(2)
+  assert.equal(north.z, 2)
+  assert.equal(south.z, 2)
+})
+
 test('Caldera lava clears all four outlets, pauses with the pits and releases the basalt rim', async (t) => {
   const { room, mat, motion, surface } = setup(t)
   const rim = surface.children[0]
@@ -698,6 +725,8 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
           for (const tap of [pickAt(room, mat, -11.84, -5.56), pickAt(room, mat, 11.84, -5.14)]) {
             for (let i = 0; i < 3; i++) tap()
           }
+          pickAt(room, mat, -11.55, 0.58)()
+          pickAt(room, mat, -11.06, 3.21)()
           room.update(step === 0 ? 0.49 : 0.93)
         }
         if (theme.id === 'tides') {

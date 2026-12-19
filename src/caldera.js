@@ -238,5 +238,5 @@ export function caldera(parent, maps, effects, random) {
   for (const side of [-1, 1])
     vent(parent, maps, effects, clock, random, side, side * 11.16, side * 2.46, false)
   vent(parent, maps, effects, clock, random, 1, 11.29, 6.41, false)
-  lavaFlows(parent, maps, clock, west, east)
+  lavaFlows(parent, maps, clock, west, east, effects)
 }

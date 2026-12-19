@@ -51,10 +51,11 @@ export function basalt(maps, clock, pressure) {
 
 // Shared molten color ramp. Flow coordinates are measured along the actual
 // stream bed. In a crater, shear the flow around the center of the pool.
-export function molten(clock, pressure, seed, stream = false) {
+export function molten(clock, pressure, seed, kind = 'crater') {
+  const stream = kind === 'stream'
   return new T.ShaderMaterial({
     uniforms: { clock, pressure, seed: { value: seed } },
-    defines: stream ? { STREAM: 1 } : {},
+    defines: stream ? { STREAM: 1 } : kind === 'lake' ? { LAKE: 1 } : {},
     side: T.DoubleSide,
     transparent: stream,
     forceSinglePass: true,
@@ -62,15 +63,36 @@ export function molten(clock, pressure, seed, stream = false) {
     vertexShader: `
       varying vec2 coord;
       varying float elevation;
+      #ifdef LAKE
+        uniform float clock;
+        uniform vec3 vents[2];
+        varying float upwelling;
+      #endif
       void main(){
         coord=uv;
         elevation=position.y;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+        vec3 pos=position;
+        #ifdef LAKE
+          upwelling=0.0;
+          for(int i=0;i<2;i++){
+            float d=distance(pos.xz,vents[i].xy);
+            float age=vents[i].z;
+            float wave=d-age*1.52;
+            float crest=exp(-wave*wave*39.0)*(1.0-smoothstep(0.0,1.38,age));
+            float plume=exp(-d*d*3.2)*(0.82+0.18*sin(3.4*clock+float(i)*3.1));
+            pos.y+=0.086*crest+0.041*plume;
+            upwelling+=crest+plume;
+          }
+        #endif
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.0);
       }`,
     fragmentShader: `
       uniform float clock,pressure,seed;
       varying vec2 coord;
       varying float elevation;
+      #ifdef LAKE
+        varying float upwelling;
+      #endif
       float hash(vec2 p){
         vec3 h=fract(p.xyx*vec3(0.1031,0.103,0.0973));
         h+=dot(h,h.yzx+33.33);
@@ -82,6 +104,23 @@ export function molten(clock, pressure, seed, stream = false) {
         return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
                    mix(hash(i+vec2(0,1)),hash(i+1.0),f.x),f.y);
       }
+      #ifdef LAKE
+        // Distance between the nearest two cooling plates. Only a narrow
+        // strip between them remains incandescent when the surface chills.
+        float fissure(vec2 p){
+          vec2 cell=floor(p);
+          vec2 nearest=vec2(4.0);
+          for(int y=-1;y<=1;y++){
+            for(int x=-1;x<=1;x++){
+              vec2 id=cell+vec2(x,y);
+              vec2 point=id+0.14+0.72*vec2(hash(id),hash(id+7.32))-p;
+              float d=dot(point,point);
+              nearest=vec2(min(d,nearest.x),min(nearest.y,max(d,nearest.x)));
+            }
+          }
+          return 1.0-smoothstep(0.0,0.063,nearest.y-nearest.x);
+        }
+      #endif
       void main(){
         float t=clock+seed;
         float alpha=1.0;
@@ -97,6 +136,12 @@ export function molten(clock, pressure, seed, stream = false) {
           float beads=rockNoise(vec2(coord.x*8.1,coord.y*5.1-clock*10.1));
           float breakup=smoothstep(0.28,0.58,0.64*fingers+0.54*beads+elevation*0.16);
           alpha=(1.0-smoothstep(0.87,1.0,r))*smoothstep(-1.96,-0.58,elevation)*mix(1.0,breakup,falling);
+        #elif defined(LAKE)
+          // Slow convection rolls distort the crust independently of the falls.
+          vec2 p=coord;
+          vec2 q=1.72*p+0.36*vec2(sin(p.y*2.1+t*0.38),cos(p.x*3.0-t*0.31));
+          float edge=smoothstep(0.13,0.29,elevation);
+          float core=0.056+0.37*upwelling+0.072*pressure;
         #else
           vec2 p=coord*2.0-1.0;
           float r=length(p);
@@ -105,12 +150,14 @@ export function molten(clock, pressure, seed, stream = false) {
           float edge=1.0-smoothstep(0.63,1.03,r);
           float core=0.16+0.24*(1.0-smoothstep(0.0,0.59,r))+0.2*pressure;
         #endif
+        #ifdef LAKE
+          t*=0.41;
+        #endif
         q+=0.34*sin(2.1*q.yx+0.65*t)+0.072*sin(q*7.4+1.2*t);
         float crust=rockNoise(q)+0.39*rockNoise(q*2.71+0.29*t)+0.18*rockNoise(q*6.6-0.42*t);
         #ifdef STREAM
           crust+=0.3*(rockNoise(vec2(coord.x*14.0,coord.y*2.6-t*3.25))-0.5);
-        #endif
-        #ifndef STREAM
+        #else
           // Small domes open into hot rings, then sink back into the crust.
           vec2 cells=p*3.4+0.135*sin(p.yx*12.0+t);
           float phase=hash(floor(cells)+seed);
@@ -125,6 +172,15 @@ export function molten(clock, pressure, seed, stream = false) {
         vec3 color=mix(vec3(0.044,0.004,0.012),vec3(1.06,0.027,0.001),smoothstep(0.09,0.44,temp));
         color+=vec3(2.57,0.33,0.003)*smoothstep(0.38,0.69,temp);
         color+=vec3(4.3,2.61,0.23)*smoothstep(0.66,1.0,temp);
+        #ifdef LAKE
+          vec2 drift=p*2.3+0.16*vec2(sin(2.5*p.y+t),cos(3.1*p.x-t));
+          float flakes=rockNoise(drift*5.6+0.44*q);
+          float crack=fissure(drift+0.18*flakes+0.11*q);
+          float cold=1.0-smoothstep(0.16,0.55,temp+0.17*upwelling);
+          vec3 rock=vec3(0.09,0.017,0.017)*(0.31+flakes*flakes*1.4);
+          vec3 seams=vec3(2.38,0.12,0.001)*crack*crack;
+          color=mix(color,rock+seams,cold*0.97);
+        #endif
         gl_FragColor=vec4(color,alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
