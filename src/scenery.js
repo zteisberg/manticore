@@ -43,13 +43,18 @@ const lighting = {
     // Water-stained vellum, paired rules and alternating scale marks.
     float grain = clamp((ink.b-0.061)*6.0,-0.36,0.32);
     float d = min(13.59-a.x,8.79-a.y);
-    float stain = d + 0.15*grain + 0.05*sin(5.4*p.x+3.1*p.y) + 0.023*sin(21.0*p.y+17.0*p.x);
-    vec3 paper = mix(vec3(0.38,0.16,0.046),vec3(0.98,0.69,0.32),smoothstep(-0.89,-0.22,stain))*(0.91+grain);
+    float fiber = fract(sin(dot(floor(p*vec2(47.0,131.0)),vec2(33.17,73.19)))*13373.79);
+    float stain = d + 0.25*grain + 0.05*sin(5.4*p.x+3.1*p.y) + 0.023*sin(21.0*p.y+17.0*p.x)+0.045*fiber;
+    vec3 paper = mix(vec3(0.32,0.112,0.035),vec3(1.0,0.74,0.37),smoothstep(-1.01,-0.29,stain))*(0.77+grain+fiber*0.32);
     vec3 col = mix(paper,sea,smoothstep(-0.13,0.17,stain));
     float along = 13.59-a.x < 8.79-a.y ? p.y : p.x;
-    float line = min(abs(d+0.28),abs(d+0.49));
-    if (fract(along*1.8)>0.5) line = min(line, max(0.0,abs(d+0.385)-0.09));
-    diffuseColor.rgb = mix(col,vec3(0.19,0.065,0.02),0.82*(1.0-smoothstep(0.014,0.04,line)));
+    float line = min(abs(d+0.19),abs(d+0.41));
+    float tick = abs(fract(along*4.0+0.5)-0.5);
+    float lengthMark = abs(fract(along+0.5)-0.5)<0.05 ? 0.22 : 0.084;
+    if(d< -0.19 && d> -0.19-lengthMark) line = min(line,0.25*tick);
+    float mark = abs(fract(along*0.5+0.5)-0.5);
+    line = min(line,abs(abs(d+0.30)+mark-0.11));
+    diffuseColor.rgb = mix(col,vec3(0.19,0.065,0.02),0.79*(1.0-smoothstep(0.007,0.027,line)));
   `,
   meadow: `
     // Continue the painted clearing under the modeled banks, fading out

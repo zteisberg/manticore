@@ -7,18 +7,19 @@ const halfWidth = 13.8,
   halfHeight = 8.9
 const tau = 2 * Math.PI
 
-function outline(radius, extra = 0) {
+function outline(radius, extra = 0, detail = 1) {
   const w = halfWidth + extra - radius,
     h = halfHeight + extra - radius
   const path = []
   for (let i = 0; i < 4; i++) {
     const x = i === 0 || i === 3 ? w : -w
     const y = i < 2 ? h : -h
-    for (let j = 0; j < 16; j++) {
-      const a = ((i + j / 16) * tau) / 4
+    const corner = 16 * detail
+    for (let j = 0; j < corner; j++) {
+      const a = ((i + j / corner) * tau) / 4
       path.push([x, y, Math.cos(a), Math.sin(a)])
     }
-    const segments = i % 2 ? 54 : 92
+    const segments = (i % 2 ? 54 : 92) * detail
     for (let j = 0; j < segments; j++) {
       const f = 1 - (2 * j) / segments
       path.push(i % 2 ? [x, y * f, Math.sign(x), 0] : [x * f, y, 0, Math.sign(y)])
@@ -37,6 +38,10 @@ function strip() {
       position.push(x, y, z)
       color.push(tint.r, tint.g, tint.b)
       uv.push(x / (halfWidth * 2) + 0.5, y / (halfHeight * 2) + 0.5)
+    },
+    sliver(i, x, y, z, tint) {
+      index.push(i, position.length / 3, i + 1)
+      this.vertex(x, y, z, tint)
     },
     ring(count) {
       const start = position.length / 3 - count
@@ -83,23 +88,45 @@ function mountainFootprint(x, ny) {
   return depth * ny ** 3
 }
 
-// The Frostfall shoreline follows the same outline as the edge of the lake.
+// The deckle includes long worn patches and narrower tears with unequal
+// shoulders. Generate it once around a closed path so the seam is invisible.
+function tornPaper(count) {
+  let seed = 764
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const wear = Array.from({ length: count }, () => 0.08 * random() + 0.08 * random() ** 5)
+  for (let i = 0; i < count / 16; i++) {
+    const center = Math.floor(random() * count)
+    const depth = 0.065 + 0.62 * random() ** 3
+    const width = 1 + Math.floor(random() ** 2 * 14)
+    for (let j = -width; j <= width; j++) {
+      const f = Math.abs(j) / width
+      wear[(center + j + count) % count] += depth * (1 - f) ** (j < 0 ? 1.1 : 2.7)
+    }
+  }
+  return wear
+}
+
 export function playmatContour({ id, color }) {
   const tailored = Boolean(color) || id === 'classic'
   const chart = id === 'tides'
   const radius = tailored ? 1.26 : chart ? 1.55 : 2.12
-  const path = outline(radius, chart ? 1 : 0)
+  const path = outline(radius, chart ? 1 : 0, chart ? 10 : 1)
+  const wear = chart && tornPaper(path.length)
   // Periodic detail meets cleanly at the seam and stays put on reload.
   const contour = path.map(([cx, cy, nx, ny], i) => {
     const a = (i * tau) / path.length
     const ripple = (k) => Math.sin(k * a)
     const swell = 0.55 * ripple(9) + 0.26 * ripple(17) + 0.19 * ripple(31)
     const chip = 0.5 * ripple(44) + 0.3 * ripple(83) + 0.2 * ripple(113)
-    const inset = tailored ? 0.02 : chart ? 0.15 * (1 + swell + chip) : 0.42 * (1 + swell + chip * 0.38)
+    const inset = tailored
+      ? 0.02
+      : chart
+        ? 0.105 * (1 + swell + chip) + wear[i]
+        : 0.42 * (1 + swell + chip * 0.38)
     const hand = ny > 0 && cx < 0 && cx > -10
     // Water must stay at lake level even under the lowest banks.
     const rise = chart
-      ? ny * ny * Math.max(0, 0.21 + 0.18 * swell + 0.09 * chip)
+      ? Math.max(0, 0.086 + 0.13 * swell + 0.037 * chip + 0.21 * Math.abs(nx * ny))
       : (hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
     const lift = id === 'frost' ? 0 : tailored ? 0.025 : rise
     // Leave a little width between rows even in the deepest notch.
@@ -114,7 +141,8 @@ export function playmatGeometry(theme) {
   const { id, color } = theme
   const { contour, radius, rocky } = playmatContour(theme)
   const [base, accent] = (edges[id] ?? [color, color]).map((c) => new T.Color(c))
-  const depth = color ? 0.29 : rocky ? 1.04 : id === 'tides' ? 0.095 : 0.62
+  const chart = id === 'tides'
+  const depth = color ? 0.29 : rocky ? 1.04 : chart ? 0.042 : 0.62
   const face = strip(),
     wall = strip()
   const white = new T.Color()
@@ -147,9 +175,37 @@ export function playmatGeometry(theme) {
       const d = radius - inset - (radius - r) * Math.max(0, (0.96 - inset) / 0.92)
       const x = cx + nx * d,
         y = cy + ny * d
-      face.vertex(x, y, meadow ? meadowHeight(x, -y) : lift * rise, white.clone().multiplyScalar(shade))
+      const tint = white.clone().multiplyScalar(shade)
+      if (chart && inset < 0.23) tint.lerp(base, inset < 0.09 ? 0.89 : 0.24)
+      const curl = Math.max(0, (0.96 - inset) / 0.92)
+      face.vertex(x, y, meadow ? meadowHeight(x, -y) : lift * (chart ? curl * curl : rise), tint)
     }
     face.ring(contour.length)
+  }
+  if (chart) {
+    // A thin cross section follows every nick. A few longer individual
+    // fibers project beyond the cut edge, sharing its first row of vertices.
+    for (const level of [0, 1]) {
+      for (const { cx, cy, nx, ny, r, lift, chip } of contour) {
+        const tint = base.clone().lerp(accent, 0.46 + 0.34 * chip)
+        wall.vertex(cx + nx * (r - 0.04), cy + ny * (r - 0.04), lift - level * depth, tint)
+      }
+      wall.ring(contour.length)
+    }
+    for (let i = 0; i < contour.length - 1; i++) {
+      const { cx, cy, nx, ny, r, lift, chip } = contour[i]
+      const strand = 0.5 + 0.5 * Math.sin(i * 17.74 + chip)
+      if (strand < 0.83) continue
+      const d = r + 0.115 * strand ** 6
+      wall.sliver(
+        i,
+        cx + nx * d - ny * chip * 0.12,
+        cy + ny * d + nx * chip * 0.12,
+        lift - 0.012 + 0.025 * chip,
+        accent,
+      )
+    }
+    return { face: face.finish(), wall: wall.finish(), depth }
   }
   // Continue from the exact last row of the face. The lower rows narrow
   // toward the foot, leaving a dark undercut and a separate binding.
@@ -167,9 +223,9 @@ export function playmatGeometry(theme) {
   ]) {
     for (const { cx, cy, nx, ny, r, lift, chip, swell } of contour) {
       const rough = rocky ? chip * 0.15 * Math.sin(Math.PI * level) : 0
-      const d = r + (id === 'tides' ? -0.04 + (out + 0.04) * 0.15 : out + rough)
+      const d = r + out + rough
       const top = meadow ? meadowHeight(cx + nx * (r - 0.04), -cy - ny * (r - 0.04)) : lift * 0.76
-      const z = top * (id === 'tides' ? 1 : 1 - level) - depth * level
+      const z = top * (1 - level) - depth * level
       const tint = base.clone().lerp(accent, trim * (rocky ? 0.65 + 0.35 * swell : 1))
       wall.vertex(cx + nx * d, cy + ny * d, z, tint.multiplyScalar(light * (rocky ? 1 + chip * 0.45 : 1)))
     }
