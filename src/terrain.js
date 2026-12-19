@@ -5,6 +5,7 @@ import { mesh, radiance } from './paint.js'
 import { landscape } from './model-materials.js'
 import { bridgeZ, channel, meadowHeight, millStream } from './mill-stream.js'
 import { millPlants } from './mill-plants.js'
+import { frostShore } from './frost-shore.js'
 import { snowPatch, overhang } from './frostfall.js'
 import { lavaBurst } from './playmat-effects.js'
 
@@ -667,38 +668,23 @@ function orchard(part, parent, random, { tick }, maps) {
   sunbeams(parent, time)
 }
 
-// Wind-scoured ridges and strata. Build snow from the very same vertices
-// as the crags, letting exposed rock break through the steeper slopes.
-const noise = new ImprovedNoise()
-function peak(seed, crater = false) {
-  const rock = sculpt(new T.CylinderGeometry(1, 1, 1, 60, 28, true), (x, y, z) => {
+function crater(seed) {
+  const noise = new ImprovedNoise()
+  return sculpt(new T.CylinderGeometry(1, 1, 1, 60, 28, true), (x, y, z) => {
     const t = y + 0.5,
       a = Math.atan2(x, z)
     const ridge =
       0.12 * sin(a * 7 + seed + t) + 0.08 * sin(a * 17 - t * 3) + 0.06 * sin(29 * a + t * 9 + seed)
-    const r = (crater ? 0.32 + 0.68 * (1 - t) ** 1.52 : (1 - t) ** 0.91) * (1 + ridge)
+    const r = (0.32 + 0.68 * (1 - t) ** 1.52) * (1 + ridge)
     const px = r * x + 0.25 * t * sin(seed * 4),
       pz = r * z + 0.19 * t * cos(seed)
     const fractures =
       0.24 * noise.noise(px * 4, pz * 4, t * 3 + seed) + 0.08 * noise.noise(px * 13, t * 14, pz * 13 + seed)
-    const elevation = t + fractures * Math.min(1, 5 * t) * (crater ? 0.43 : 1)
+    const elevation = t + fractures * Math.min(1, 5 * t) * 0.43
     return [px, elevation, pz]
   })
-  if (crater) return rock
-  const snow = rock.clone()
-  const { position, normal } = snow.attributes
-  for (let i = 0; i < position.count; i++) {
-    const x = position.getX(i),
-      y = position.getY(i),
-      z = position.getZ(i)
-    const frost = 0.29 * (y - 0.66) + 0.19 * (normal.getY(i) - 0.53) + 0.07 * noise.noise(x * 9, z * 9, y * 6)
-    position.setY(i, y + T.MathUtils.clamp(frost, -0.08, 0.027))
-  }
-  snow.computeVertexNormals()
-  return [rock, snow]
 }
-const volcano = peak(3, true)
-const mountains = []
+const volcano = crater(3)
 
 function caldera(part, parent, random, effects) {
   for (const side of [-1, 1]) {
@@ -773,18 +759,7 @@ function floeShapes(seed) {
   return { plate, cap }
 }
 
-// Angular granite buttresses under the snow. The ridges run from crown to
-// foot, with short horizontal breaks where the rock has sheared away.
-function bluffShape(seed) {
-  return sculpt(new T.CylinderGeometry(0.84, 1, 1, 26, 10), (x, y, z) => {
-    const ridge = noise.noise(x * 4, z * 4 + seed, y * 0.74)
-    const seam = noise.noise(x * 2, z * 2, y * 6 + seed)
-    const r = 1 + 0.27 * ridge + 0.11 * seam - (y < -0.28 ? 0.08 : 0)
-    return [x * r, (y + 0.5) * (1 + 0.11 * ridge + 0.05 * z), z * r]
-  })
-}
-
-function glacier(part, parent, random) {
+function glacier(part, parent, random, effects, maps) {
   const shapes = Array.from({ length: 7 }, (_, i) => floeShapes(i))
   const spear = new T.CylinderGeometry(0.47, 1, 1, 6)
   const tip = new T.ConeGeometry(1, 1, 6)
@@ -868,12 +843,10 @@ function glacier(part, parent, random) {
     for (let i = 0; i < 23; i++) {
       const z = -7.48 + i * 0.68
       const crack = 11.69 + 0.34 * sin(z * 1.35 + side)
-      const edge = 13.05 + 0.15 * cos(i * 7.8)
-      const high = 0.43 + 0.36 * random() + 0.22 * cos(i * 0.7)
       const inner = 10.05 + 0.36 * random()
       const nearPatch = side === 1 && Math.abs(z - snowPatch.z) < 1.31
       const nearDrop = side === -1 && Math.abs(z - overhang.z - 0.81) < 1.37
-      if (!nearPatch && !nearDrop) {
+      if (!nearPatch && !nearDrop && Math.abs(z) < 4.6) {
         const h = 0.15 + 0.28 * random()
         shelf(
           (side * (inner + crack - 0.18)) / 2,
@@ -886,30 +859,13 @@ function glacier(part, parent, random) {
         )
         if (i % 2 === 0) shelf(side * (inner + 0.19), z + 0.24, 0.26, 0.32, 0.09 + random() * 0.07, 0, i)
       }
-      const outer = nearPatch ? 12.27 : nearDrop ? 12.16 : crack + 0.16
-      shelf(
-        (side * (outer + edge)) / 2,
-        z,
-        (edge - outer) * 0.58,
-        0.74,
-        high,
-        0.26 + 0.26 * random(),
-        0.18 * sin(4 * i),
-      )
-      for (let j = 0; j < 4; j++) {
-        const h = (0.22 + 0.58 * random()) * high
-        const px = outer + 0.12 - 0.13 * random()
-        part(drop, 'ice', side * px, high - h / 2, z + 0.17 * (j - 1.5), 0.064, h, 0.064, 0, i, 0.11 * side)
-      }
     }
     // Low plates under the far hand leave the backs of the cards clear.
     for (let x = -10.53; x < 11;) {
       const hand = side < 0 && x > -10 && x < -1.15
       const w = 0.42 + random() * 0.71
       const h = hand ? 0.074 : 0.16 + random() * 0.32
-      const z = side * (7.92 + 0.14 * sin(x * 2))
-      const bank = 0.5 + 0.21 * cos(x * 2.1)
-      shelf(x, z, w, bank, h, hand ? 0.048 : 0.19 + 0.18 * random(), 0.22 * cos(x))
+
       for (let j = 0; j < 5; j++) {
         const r = 0.082 + 0.23 * random()
         shelf(
@@ -922,39 +878,8 @@ function glacier(part, parent, random) {
           random() * tau,
         )
       }
-      if (side > 0 && Math.abs(x) < 7) {
-        if (random() < 0.38) outcrop(x, z, h + 0.06, 0.46 + 0.25 * random())
-        if (Math.abs(x) > 5.6) fir(x, z, h + 0.085, 0.78 + 0.44 * random())
-      }
       x += 1.24 * w
     }
-    for (let i = 0; i < 5; i++) {
-      const x = side * (11.14 + 0.37 * i),
-        z = -side * (5.85 + sin(i * 2))
-      const h = 1.46 + random() * 1.98
-      const [rock, snow] = (mountains[i] ??= peak(i))
-      part(rock, 'granite', x, 0, z, 1, h, 0.94, 0, i, 0, 0x91b9ef)
-      part(snow, 'snow', x, 0, z, 1, h, 0.94, 0, i)
-    }
-    for (const [x, z, h] of [
-      [10.54, 4.85, 1.27],
-      [11.24, 5.49, 1.88],
-      [10.7, 6.29, 1.04],
-      [12.29, 6.46, 1.49],
-      [11.14, 7.22, 0.69],
-    ]) {
-      const base = x > 12 ? 1.19 : 0.49
-      shelf(x * side, z * side, 0.58, 0.55, base, 0.19)
-      fir(x * side, z * side, base, h)
-    }
-    for (const [x, z, size] of [
-      [12.43, 0.16, 0.72],
-      [11.44, 3.89, 0.65],
-      [10.51, -4.2, 0.66],
-      [11.94, 7.4, 0.48],
-      [12.22, -7.19, 0.85],
-    ])
-      outcrop(side * x, side * z, 0.32, size)
   }
   shelf(snowPatch.x, snowPatch.z, 1.08, 1.31, 0.298, 0.116)
   for (let i = 0; i < 18; i++) {
@@ -973,8 +898,6 @@ function glacier(part, parent, random) {
   // Cantilever a shelf over a dark pool, with smaller pendant icicles
   // framing the large one without obscuring its swing or landing.
   const { x, z } = overhang
-  shelf(x - 1.02, z - 0.35, 0.66, 0.86, 1.95, 0.25)
-  shelf(x - 0.5, z - 0.32, 0.48, 0.54, 2.19, 0.13)
   for (let i = 0; i < 15; i++) {
     const r = 0.14 + 0.19 * random()
     shelf(x - 0.57 + random() * 1.41, z + 2.01 + random() * 0.48, r, r * 1.38, random() * 0.17 + 0.09, 0, i)
@@ -982,75 +905,89 @@ function glacier(part, parent, random) {
   outcrop(x - 0.53, z + 1.34, 0, 0.63)
   outcrop(x - 0.91, z + 0.94, 0, 0.94)
   const { plate, cap } = shapes[2]
-  part(plate, 'ice', x - 0.22, 2.01, z - 0.15, 1.14, 0.38, 0.56, 0, 0.11)
-  part(cap, 'snow', x - 0.21, 2.39, z - 0.14, 1.21, 0.27, 0.61)
+  part(plate, 'ice', x - 0.32, 2.01, z - 0.15, 1.03, 0.35, 0.56, 0, 0.11)
+  part(cap, 'snow', x - 0.35, 2.35, z - 0.14, 1.04, 0.29, 0.57, 0, 0.11, -0.16)
   for (const dx of [-0.99, -0.76, -0.58, 0.42, 0.59]) {
     const h = 0.47 + 0.29 * cos(dx * 14)
     part(drop, 'ice', x + dx, 2.07 - h * 0.5, z + 0.14, 0.103, h, 0.103, -0.25, 0, 0.18)
   }
-  outcrop(x - 0.56, z - 0.17, 2.46, 0.4)
 
-  // Place the high, broken skyline behind the lake and along the flanks.
-  // The gap at the back left is for the opponent's hand. On the near shore
-  // only the corners rise, so the silhouette stays below the cards.
-  const crags = [bluffShape(1), bluffShape(4), bluffShape(7)]
-  function cliff(x, z, width, depth, height, yaw, tree = 0) {
-    const index = Math.floor(random() * shapes.length)
-    const { plate, cap } = shapes[index]
-    const lip = Math.min(0.32, height * 0.21)
-    const roof = Math.min(0.34, width * 0.33)
-    part(crags[index % 3], 'granite', x, -0.04, z, width, height - lip * 0.52, depth, 0, yaw, 0, 0x8eaddc)
-    part(plate, 'ice', x, height - lip, z, width, lip, depth, 0, yaw, 0, 0xa1ddff)
-    part(cap, 'snow', x, height, z, width * 1.12, roof, depth * 1.14, 0, yaw, 0, 0xe1e5ff)
-    if (tree) fir(x, z, height + roof * 0.56, tree)
-    // Torn ribbons of ice on the lake-facing side of each ledge.
-    for (let i = 0; i < 7; i++) {
-      const along = (i - 3) * 0.19 * width
-      const forward = depth * (0.97 - 0.027 * (i - 3) ** 2)
-      const px = x + along * cos(yaw) + forward * sin(yaw)
-      const pz = z - along * sin(yaw) + forward * cos(yaw)
-      const h = height * (0.22 + 0.63 * random())
-      const r = 0.045 + 0.098 * random()
-      part(drop, 'ice', px, height - h / 2, pz, r, h, r, 0.09, yaw, 0.055 * sin(i))
+  const shore = frostShore(parent, maps)
+  // Scatter loose rock and ice at the base of the slopes, following the
+  // actual waterline even where it curves around the corner peaks.
+  const points = shore.geometry.attributes.position
+  for (let i = 0; i < points.count; i++) {
+    if (points.getY(i) >= 0 || random() > 0.17) continue
+    const px = points.getX(i),
+      pz = points.getZ(i)
+    if (Math.abs(pz) < 4.6) continue
+    const height = pz < -6.5 && px < -1 && px > -10 ? 0.09 : 0.14 + 0.15 * random()
+    for (let j = 0; j < 3; j++) {
+      const size = height * (1.25 - j * 0.39)
+      const a = random() * tau
+      const offset = j * height * 0.8
+      part(
+        rocks[i % 6],
+        j === 1 ? 'ice' : 'granite',
+        px + offset * cos(a),
+        0.014,
+        pz + offset * sin(a),
+        size * 1.22,
+        size,
+        size * 0.87,
+        0,
+        a,
+        0,
+        0x86b3dd,
+      )
     }
   }
-  for (const [x, width, height, tree] of [
-    [-10.81, 0.76, 1.39, 0.99],
-    [-9.98, 0.49, 0.64],
-    [-0.48, 0.76, 0.85],
-    [0.52, 0.83, 1.43, 0.86],
-    [1.63, 0.86, 1.04],
-    [3.36, 1.06, 1.18],
-    [4.25, 0.75, 1.86],
-    [5.31, 1.03, 2.33, 1.08],
-    [6.35, 0.63, 2.01, 0.76],
-    [7.26, 0.96, 1.43],
-    [8.64, 0.78, 0.91],
-    [9.83, 1.06, 1.62, 0.83],
-  ]) {
-    cliff(x, -7.94 + 0.14 * sin(x * 3), width, 0.68, height, 0.18 * sin(x), tree)
-  }
-  // Lower steps break up the waterline beneath the longest stretch of rock.
-  for (const [x, h] of [
-    [0.93, 0.49],
-    [3.81, 0.73],
-    [4.48, 0.48],
-    [6.92, 0.62],
-    [9.34, 0.46],
-  ]) {
-    shelf(x, -7.25, 0.58, 0.4, h, 0.16, x)
-    outcrop(x + 0.17, -7.21, h + 0.04, 0.49)
-  }
   for (const side of [-1, 1]) {
-    const yaw = -side * Math.PI * 0.5
-    cliff(side * 12.52, side * 5.51, 1.13, 0.78, 1.73, yaw, 1.1)
-    cliff(side * 12.53, side * 4.29, 0.56, 0.62, 2.12, yaw + 0.22)
-    cliff(side * 12.61, side * 3.42, 0.63, 0.56, 1.64, yaw - 0.17, 0.98)
-    cliff(side * 12.55, -side * 3.87, 0.86, 0.68, 1.67, yaw, 1.02)
-    cliff(side * 12.46, -side * 4.84, 0.72, 0.64, 2.19, yaw - 0.26)
-    cliff(side * 10.29, 7.81, 0.93, 0.67, 1.47, Math.PI + side * 0.21, 0.79)
-    cliff(side * 8.95, 7.93, 0.82, 0.56, 1.13, Math.PI - side * 0.15)
-    cliff(side * 7.81, 8.06, 0.78, 0.53, 0.84, Math.PI)
+    outcrop(side * 10.38, side * 4.74, 0, 0.62)
+    outcrop(side * 10.56, -side * 5.37, 0, 0.81)
+    outcrop(side * 7.28, 6.98, 0, 0.56)
+    outcrop(side * 4.33, 6.98, 0, 0.39)
+  }
+  // Sink roots into the nearest terrain vertex, in sheltered groups
+  // around the saddles. Leave the main summits exposed.
+  for (const [px, pz, h] of [
+    [-10.74, -5.46, 1.52],
+    [-11.24, -5.93, 1.13],
+    [-11.03, -4.9, 0.78],
+    [10.77, 5.24, 1.16],
+    [11.31, 5.93, 1.64],
+    [10.83, 6.26, 0.86],
+    [10.88, 4.82, 0.79],
+    [11.04, 7.17, 0.99],
+    [-10.89, -7.52, 1.03],
+    [-10.51, -7.58, 0.69],
+    [0.04, -7.55, 0.78],
+    [0.37, -7.42, 0.49],
+    [2.38, -7.65, 0.87],
+    [2.14, -7.51, 0.57],
+    [2.79, -7.42, 0.66],
+    [7.96, -7.44, 0.69],
+    [8.48, -7.68, 1.05],
+    [8.83, -7.55, 0.74],
+    [-12.59, -3.37, 1.04],
+    [-12.53, -3.76, 0.72],
+    [12.55, 3.19, 0.85],
+    [12.49, 3.61, 0.68],
+    [12.52, -3.44, 1.12],
+    [-12.53, 4.03, 0.92],
+    [9.12, 7.61, 0.72],
+    [-9.76, 7.68, 0.81],
+  ]) {
+    let nearest = 0,
+      distance = Infinity
+    for (let i = 0; i < points.count; i++) {
+      const d = (px - points.getX(i)) ** 2 + (pz - points.getZ(i)) ** 2
+      if (d < distance) {
+        nearest = i
+        distance = d
+      }
+    }
+    fir(points.getX(nearest), points.getZ(nearest), points.getY(nearest) - 0.06, h)
   }
 }
 
