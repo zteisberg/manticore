@@ -2,7 +2,7 @@
 
 > **For agents:** Read this file at the start of a run and update it before finishing whenever code, plans, or builds change. Keep it high-level and scannable: track what changed, why, verification status, and what is planned next.
 
-**Last Updated:** 2026-12-14
+**Last Updated:** 2026-12-18
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
 **Integration branch:** `master` (package `manticore@0.5.1`). Use a separate [worktree and branch per task](AGENTS.md#start-each-task-in-its-own-worktree).
 **Latest Packaged Build:** `builds/Manticore-0.5.1/Manticore.exe` in the `t3/manticore-logo-concepts` worktree. The shared 0.5.0 build is unchanged.
@@ -10,6 +10,12 @@
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-18 — Fix z-fighting on stacked and overlapping battlefield cards
+
+- Fixed battlefield grid stacking in `src/layout.js` where out-of-order subposition arrivals (`sub = 1` before `sub = 0`, triggered when earlier `Feed.move()` splices shift cards in `zones.table`) produced identical `(sub + level)` heights and severe z-fighting across stacked tapped lands and permanents; grid cells now sort deterministically by `(sub, ownerId, cardId)` and assign strictly monotonic `level` heights (`0.085 * s` step).
+- Added a post-placement `separateBattlefield()` pass in `src/layout.js` that enforces minimum physical vertical clearance (`0.082 * maxScale`) between any two battlefield cards (or host+attachment bundles) whose rotated 2D footprints overlap—preventing z-fighting across adjacent columns, adjacent rows, attachments, and tapped Practice cards—and improved depth-buffer precision in `src/table.js` (`camera.near = 0.5`, card face offset `0.031`).
+- Verified `b53341a` integrated with `5567f55` on `0.5.1` with 180/180 tests (`test/board.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and an Electron 4-player Seat 0 capture reproducing out-of-order tapped land stacks and 3-card permanent stacks. No new Windows package.
 
 ### 2026-12-14 — Drag top card of the deck to the field
 

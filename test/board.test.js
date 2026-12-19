@@ -822,3 +822,79 @@ test('liveCardMoves builds deck-to-battlefield and deck-to-zone moves for the to
   const emptyGame = { ...game, players: [{ id: 8, deck: 0 }, ...game.players.slice(1)] }
   assert.deepEqual(liveCardMoves(emptyGame, [ownDeck], { side: 0, zone: 'table' }, ownPoint), [])
 })
+
+test('stacked and overlapping battlefield cards never share colliding heights across arrival orders and seats', () => {
+  const assertNoBattlefieldZFighting = (positions, label) => {
+    const table = positions.filter((p) => p.card.zone === 'table')
+    const boxOf = (p) => {
+      const c = Math.abs(Math.cos(p.yaw || 0))
+      const s = Math.abs(Math.sin(p.yaw || 0))
+      return {
+        halfX: 0.5 * (1.62 * c + 2.265 * s) * p.scale,
+        halfZ: 0.5 * (2.265 * c + 1.62 * s) * p.scale,
+      }
+    }
+    for (let i = 0; i < table.length; i++) {
+      const a = table[i]
+      const ba = boxOf(a)
+      for (let j = i + 1; j < table.length; j++) {
+        const b = table[j]
+        const bb = boxOf(b)
+        const overlaps =
+          Math.abs(a.x - b.x) < ba.halfX + bb.halfX && Math.abs(a.z - b.z) < ba.halfZ + bb.halfZ
+        if (!overlaps) continue
+        const minPhysicalGap = 0.0585 * Math.max(a.scale, b.scale)
+        assert.ok(
+          Math.abs(a.y - b.y) > minPhysicalGap,
+          `${label}: overlapping cards ${a.card.uid} (y=${a.y}) and ${b.card.uid} (y=${b.y}) gap ${Math.abs(a.y - b.y)} <= ${minPhysicalGap}`,
+        )
+      }
+    }
+  }
+
+  // Exact regression: sub 1 arriving before sub 0 (and reverse 2, 1, 0) previously produced identical y = sub + level.
+  for (const total of [2, 4, 8]) {
+    const players = Array.from({ length: total }, () => ({ deck: 60 }))
+    const cards = [
+      { uid: 'col1-sub1', side: 0, zone: 'table', gx: 4, gy: 2, tapped: true },
+      { uid: 'col1-sub0', side: 0, zone: 'table', gx: 3, gy: 2, tapped: true },
+      { uid: 'col2-sub2', side: 0, zone: 'table', gx: 8, gy: 2, tapped: true },
+      { uid: 'col2-sub1', side: 0, zone: 'table', gx: 7, gy: 2, tapped: true },
+      { uid: 'col2-sub0', side: 0, zone: 'table', gx: 6, gy: 2, tapped: true },
+      // Duplicate subposition in the same cell
+      { uid: 'col3-a', side: 0, zone: 'table', gx: 9, gy: 2, cardId: 10, tapped: true },
+      { uid: 'col3-b', side: 0, zone: 'table', gx: 9, gy: 2, cardId: 20, tapped: true },
+      // Cross-column tapped overlap (col 0 sub 2 next to col 1 sub 0)
+      { uid: 'cross-left', side: 0, zone: 'table', gx: 2, gy: 1, tapped: true },
+      { uid: 'cross-right', side: 0, zone: 'table', gx: 3, gy: 1, tapped: true },
+      // Cross-row overlap (row 0 sub 2 above row 1 sub 0)
+      { uid: 'row0-sub2', side: 0, zone: 'table', gx: 2, gy: 0, tapped: false },
+      { uid: 'row1-sub0', side: 0, zone: 'table', gx: 0, gy: 1, tapped: false },
+      // Attachment overlapping adjacent row card
+      { uid: 'host', side: 0, zone: 'table', gx: 12, gy: 0, tapped: false },
+      { uid: 'aura1', side: 0, zone: 'table', gx: -1, gy: 0, parent: 'host' },
+      { uid: 'aura2', side: 0, zone: 'table', gx: -1, gy: 0, parent: 'host' },
+      { uid: 'below-host', side: 0, zone: 'table', gx: 12, gy: 1, tapped: false },
+    ]
+    const { positions } = layout({ players, cards })
+    const byUid = new Map(positions.map((p) => [p.card.uid, p]))
+    assert.ok(byUid.get('col1-sub0').y < byUid.get('col1-sub1').y, `${total}p sub 0 sits under sub 1`)
+    assert.ok(
+      byUid.get('col2-sub0').y < byUid.get('col2-sub1').y &&
+        byUid.get('col2-sub1').y < byUid.get('col2-sub2').y,
+      `${total}p sub 0 < sub 1 < sub 2`,
+    )
+    assert.ok(byUid.get('col3-a').y < byUid.get('col3-b').y, `${total}p duplicate sub stacks cleanly`)
+    assertNoBattlefieldZFighting(positions, `${total}p grid`)
+  }
+
+  // Practice/world cards placed side-by-side at equal lift and then tapped stay separated.
+  const practice = {
+    players: [{ deck: 60 }, { deck: 60 }],
+    cards: [
+      { uid: 'w0', side: 0, zone: 'table', world: true, x: 0, z: 2, lift: 0.075, scale: 0.8, tapped: true },
+      { uid: 'w1', side: 0, zone: 'table', world: true, x: 1.5, z: 2, lift: 0.075, scale: 0.8, tapped: true },
+    ],
+  }
+  assertNoBattlefieldZFighting(layout(practice).positions, 'practice tapped overlap')
+})
