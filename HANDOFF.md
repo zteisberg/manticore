@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Share a public table
+
+- Added desktop pop-outs, a public view for Apple screen mirroring and QR spectator links for Rooster Ranges and Tetrarch. Private card data is filtered before local sharing. TV login stays separate from player profiles.
+- Verified `29f9579` with a tooltip fix against `34b62ee` on `0.5.1`. All 202 tests, both builds and Electron `Table ready` passed. Checked desktop and web pop-outs, simulated iPad mirroring UI and mock spectator join. No new package.
+
 ### 2026-12-19 — Caldera’s western lava lake
 
 - Opened the western river into an irregular lake with cooling plates, a central basalt outcrop and two tap-responsive vents. Kept the eastern cascades and all four rim spills.
@@ -634,6 +639,8 @@
 
 ## 1. Current State Summary
 
+[Sharing](README.md#sharing-a-table) sends a public table to a local display over BroadcastChannel. The QR viewer signs in to Cockatrice as a separate spectator. Apple screen mirroring starts in Control Center.
+
 [Tabletop card controls](src/table.js) leave single clicks and taps free of popups. Double-click or double-tap to play or tap a card. Use middle-click or choose **Inspect card** from the context menu for details.
 
 [Battlefield layout](src/layout.js) groups attached cards across seats before placing the host. Nested attachments stay below their parent, with exposed edges for inspection and selection.
@@ -707,6 +714,8 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 ---
 
 ## 2. Known Gaps & Things to Verify Live
+
+- Test AirPlay on a physical iPhone or iPad and Apple TV, including switching out of public view. Check QR login, a password-protected game and spectator reconnect against a live server.
 
 - Cross-player control changes have simulated coverage. During the next live Cockatrice match, compare both clients’ stacking order when giving away and returning a permanent with multiple attachments. Check hover and selection on each client.
 - Check prop tap accuracy, frame pacing and battery use on physical phones, especially with Caldera’s falls, the sky visible behind Frostfall’s lake and mountains or Summer Mill’s vegetation in eight-seat games.

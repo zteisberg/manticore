@@ -43,6 +43,41 @@ app.whenReady().then(async () => {
   win.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false))
   require('./bridge.cjs').install(win, ipcMain, dialog, qa, app.getPath('userData'), safeStorage, shell)
   ipcMain.on('fullscreen', () => win.setFullScreen(!win.isFullScreen()))
+  let display
+  ipcMain.handle('open-display', async (event, id) => {
+    if (event.sender !== win.webContents || !/^[a-f0-9-]{36}$/.test(id)) return false
+    display?.close()
+    const child = new BrowserWindow({
+      width: 1280,
+      height: 720,
+      show: !qa,
+      backgroundColor: '#080e12',
+      webPreferences: {
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        preload: path.join(__dirname, 'display-preload.cjs'),
+        backgroundThrottling: !qa,
+      },
+    })
+    display = child
+    child.removeMenu()
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    child.webContents.on('will-navigate', (e) => e.preventDefault())
+    child.on('closed', () => {
+      if (display === child) display = null
+      if (!win.isDestroyed()) win.webContents.send('display-closed', id)
+    })
+    await child.loadFile(path.join(__dirname, '../dist/index.html'), { query: { display: id } })
+    return true
+  })
+  ipcMain.on('close-display', (event) => {
+    if (event.sender === win.webContents) display?.close()
+  })
+  ipcMain.on('display-fullscreen', (event) => {
+    if (event.sender === display?.webContents) display.setFullScreen(!display.isFullScreen())
+  })
+  win.on('closed', () => display?.close())
   if (qa) {
     win.webContents.on('console-message', (details) => console.log(details.message))
     win.webContents.on('render-process-gone', (_, details) => console.log(details))

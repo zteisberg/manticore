@@ -66,7 +66,7 @@ export async function buildWeb(outDir = 'dist-web') {
       path.join(outDir, file + '.woff2'),
     )
   }
-  for (const dep of ['three', 'lucide', '@fontsource/cinzel', '@fontsource-variable/dm-sans']) {
+  for (const dep of ['three', 'lucide', 'uqr', '@fontsource/cinzel', '@fontsource-variable/dm-sans']) {
     fs.copyFileSync(
       'node_modules/' + dep + '/LICENSE',
       path.join(outDir, dep.split('/').pop() + '-LICENSE.txt'),

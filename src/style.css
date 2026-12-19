@@ -190,6 +190,137 @@ nav span {
 #lobbyBtn {
   color: #93edd8;
 }
+#sharingBtn.sharing {
+  color: #93edd8;
+  background: #66fbd51a;
+}
+@media (min-width: 1500px) {
+  #sharingBtn span {
+    display: inline;
+  }
+}
+#sharingDialog,
+#watchDialog {
+  width: min(94vw, 31rem);
+  max-height: 92dvh;
+  overflow: auto;
+}
+#sharingDialog section {
+  border-top: 1px solid var(--edge);
+  padding-top: 1rem;
+  margin-top: 1rem;
+}
+#sharingDialog .action,
+#watchForm .action {
+  width: 100%;
+  min-height: 3rem;
+}
+#pairQr {
+  display: block;
+  margin: 1rem auto;
+  background: white;
+  width: min(100%, 15rem);
+  aspect-ratio: 1;
+}
+#watchForm .check {
+  margin-bottom: 1rem;
+}
+#pairLink,
+#watchForm input:not([type='checkbox']) {
+  display: block;
+  width: 100%;
+  font-size: 16px;
+}
+#sharingStatus,
+#watchStatus {
+  color: var(--gold);
+}
+#mirrorDialog {
+  outline: none;
+  padding: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  background: #08131c;
+  border-radius: 0;
+}
+/* Keep even late-arriving reveal dialogs off a mirrored screen. */
+body:has(#mirrorDialog[open]) > :not(#mirrorDialog) {
+  display: none !important;
+}
+#mirrorFrame,
+#mirrorFrame iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+#endMirror {
+  position: absolute;
+  bottom: max(0.65rem, env(safe-area-inset-bottom));
+  right: max(0.65rem, env(safe-area-inset-right));
+  background: #07141fd9;
+}
+#mirrorWarning {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(94vw, 32rem);
+  height: fit-content;
+  padding: 1.5rem;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  box-shadow: 0 0 0 100vmax #020610ad;
+}
+body.tv {
+  --top: clamp(36px, 6vh, 64px);
+  --bottom: 0px;
+}
+#tvBar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 2vw;
+  height: var(--top);
+  background: var(--panel);
+  border-bottom: 1px solid var(--edge);
+}
+#tvBar strong {
+  font: 600 1rem Cinzel;
+  color: var(--gold);
+}
+#tvBar span {
+  flex: 1;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv .player .portrait {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(#18384b, #05111c);
+  font: 650 calc(var(--size) * 0.45) DM;
+  pointer-events: none;
+}
+.tv .player.active .portrait {
+  color: var(--tint);
+}
+.tv #loading {
+  padding: 2rem;
+  text-align: center;
+}
+@media (max-width: 570px) {
+  #tvBar strong {
+    display: none;
+  }
+  .tv .numbers {
+    display: none;
+  }
+}
 #turn,
 small,
 .overline {

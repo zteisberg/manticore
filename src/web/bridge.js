@@ -271,6 +271,7 @@ function pickDeckFile() {
 export function createWebBridge(options = {}) {
   const store = new WebServerStore(options.storage)
   const standalone = new WebStandaloneClient({
+    autoJoinRooms: options.autoJoinRooms,
     baseClientId: store.baseClientId(),
     WebSocket: options.WebSocket,
   })
@@ -519,6 +520,7 @@ export function createWebBridge(options = {}) {
       sayGame: (gameId, message) => guard(() => standalone.sayGame(gameId, message)),
       onState(cb) {
         serverStateListeners.add(cb)
+        return () => serverStateListeners.delete(cb)
       },
     },
     game: {

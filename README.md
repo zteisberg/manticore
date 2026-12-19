@@ -28,6 +28,14 @@ In live games and Practice, the opening hand stays on screen until you choose **
 - **Practice with a deck** opens a Cockatrice .cod file directly. Click the library to draw or use **Redeal** to start over.
 - **Watch Cockatrice** — Close the regular Cockatrice window before starting. Choose **Connect**, select **Include online games** only if needed, then **Launch Cockatrice**. Start a local game or join a game in the newly launched client. Continue playing in Cockatrice. The viewer is read-only. Use the source menu to switch between open games, practice, and the demo.
 
+### Sharing a table
+
+Open **Sharing** in the table header. The public view shows the battlefield, life totals, hand counts and turn. It hides hand faces, private library tops, face-down peeks, chat and player dialogs. Use **Camera** to change the viewing angle independently.
+
+- **Pop out table** on desktop opens a second window for the same game. Move it to a second display or share only that window. Keep playing in the original window. This works in Practice and Demo and needs no spectator account.
+- **AirPlay** on iPhone, iPad or Mac opens a read-only public view on this device. Once it appears, choose **Control Center → Screen Mirroring → Apple TV**. Both screens show the same view. Stop mirroring before leaving the view, switching apps or returning to your hand.
+- **AirPlay from another device** lets you keep playing privately. In a live Rooster Ranges or Tetrarch match, enable **Allow spectators** and leave **Spectators see all hands** off. Scan the QR code with another iPhone or iPad. Sign in with a separate spectator account and enter the game password if required. The link includes only the server preset, room and game IDs. The viewer joins as a spectator and can remember its login separately. Once the public table appears, start Screen Mirroring on that device.
+
 ### Live capture and privacy
 
 Capture works from the start of the client session launched by the viewer. It cannot attach retroactively to an ordinary client that is already running. Local games use the first local player's perspective. Other hands are shown as counts or backs, including in the zone browser. Use **P** to conceal your own hand when sharing the screen.
