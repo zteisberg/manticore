@@ -130,11 +130,12 @@ export function finishMaterial(maps, name, options = {}) {
 export function alpineMaterial(maps) {
   const material = finishMaterial(maps, 'snow', { vertexColors: true, bumpScale: 0.28 })
   const [u, v, span] = cell('granite')
+  const [snowU, snowV] = cell('snow')
   const light = material.onBeforeCompile
   material.customProgramCacheKey = () => 'frost-shore'
   material.onBeforeCompile = (shader) => {
     light(shader)
-    // Project the granite from three axes to keep its grain equally fine
+    // Project rock and snow from three axes to keep the grain equally fine
     // on sheer walls, sloping spurs and the rounded corners.
     const varyings = 'varying vec3 ridgePosition, ridgeWeight;\n'
     shader.vertexShader =
@@ -147,20 +148,26 @@ export function alpineMaterial(maps) {
       )
     shader.fragmentShader =
       varyings +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `{
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `{
         vec3 p = abs(fract(ridgePosition*0.5)*2.0 - 1.0) * ${span};
         vec2 tile = vec2(${u},${v});
         vec3 weights = ridgeWeight / dot(ridgeWeight, vec3(1.0));
         vec3 rock = texture2D(map, tile + p.zy).rgb * weights.x
                   + texture2D(map, tile + p.xz).rgb * weights.y
                   + texture2D(map, tile + p.xy).rgb * weights.z;
-        float depth = vColor.r + 0.27 * (diffuseColor.r - 0.5) + 0.32 * rock.r;
+        tile = vec2(${snowU},${snowV});
+        vec3 snow = texture2D(map, tile + p.zy).rgb * weights.x
+                  + texture2D(map, tile + p.xz).rgb * weights.y
+                  + texture2D(map, tile + p.xy).rgb * weights.z;
+        float depth = vColor.r + 0.27 * (snow.r - 0.5) + 0.32 * rock.r;
         rock *= vec3(0.5,0.66,0.94);
-        diffuseColor.rgb = mix(rock, diffuseColor.rgb, smoothstep(0.39,0.64,depth)) * vColor.g;
+        diffuseColor.rgb = mix(rock, snow, smoothstep(0.39,0.64,depth)) * vColor.g;
       }`,
-      )
+        )
+        .replace('#include <color_fragment>', '')
   }
   return material
 }

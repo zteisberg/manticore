@@ -258,12 +258,18 @@ test('Frostfall keeps the lake level and joins the continuous shore to the entir
   for (let i = face.count - segments; i < face.count; i++) {
     assert.ok(seam.has(face.getX(i) + ',' + -face.getY(i)))
   }
-  // Even the shallow snowbank underneath the far hand covers the water.
   const ray = new T.Raycaster(new T.Vector3(), new T.Vector3(0, -1, 0))
-  for (let x = -9.5; x < -1.5; x += 0.25) {
-    ray.ray.origin.set(x, 6, -7.85)
-    assert.ok(ray.intersectObject(shore, false)[0]?.point.y > 0)
+  function groundAt(x, z) {
+    ray.ray.origin.set(x, 6, z)
+    return ray.intersectObject(shore, false)[0]?.point.y
   }
+  // Even the shallow snowbank underneath the far hand covers the water.
+  for (let x = -9.5; x < -1.5; x += 0.25) assert.ok(groundAt(x, -7.85) > 0)
+  // The main peak has substantial slopes on both sides, with a deeper
+  // footprint than the low pass behind the far hand.
+  for (let z = -8; z >= -10.25; z -= 0.25) assert.ok(groundAt(5.4, z) > 0.65)
+  assert.ok(groundAt(5.4, -11.45) > 0)
+  assert.equal(groundAt(-5.5, -11.45), undefined)
 })
 
 test('Frostfall animates only the lake shading and pauses the current with reduced motion', async (t) => {
