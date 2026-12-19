@@ -27,9 +27,14 @@ const lighting = {
     float margin = max(smoothstep(6.3,7.9,ground.x), smoothstep(4.6,5.84,ground.y));
     vec3 turf = texture2D(map, vec2(0.5) + (uv - 0.5) * 0.52).rgb;
     diffuseColor.rgb = mix(diffuseColor.rgb, turf * vec3(1.37,1.21,0.86), margin);
-    float leaves = sin(48.0 * uv.x + 1.4 * sin(uv.y * 35.0 + t * 0.65));
-    float sun = sin(25.0 * uv.y + 3.0 * sin(uv.x * 16.0 - t * 0.45) + leaves);
-    diffuseColor.rgb *= 0.82 + 0.22 * edge * sun;
+    float border = max(edge, smoothstep(5.9, 8.6, ground.y));
+    float leaves = sin(36.0 * uv.x + 1.5 * sin(uv.y * 28.0 + t * 0.55));
+    float canopy = sin(21.0 * uv.y + 3.0 * sin(uv.x * 14.0 - t * 0.38) + leaves);
+    float cloud = sin(uv.x * 6.5 - uv.y * 5.2 - t * 0.16) * 0.5 + 0.5;
+    float sunGrad = smoothstep(1.1, -0.1, uv.x * 0.7 + (1.0 - uv.y) * 0.55);
+    float dapple = 0.85 + 0.22 * border * canopy + 0.1 * border * (cloud - 0.5);
+    vec3 borderGrade = mix(vec3(0.84, 0.91, 0.98), vec3(1.13, 1.03, 0.87), sunGrad);
+    diffuseColor.rgb *= mix(vec3(0.95), borderGrade * dapple, border);
   `,
   caldera: `
     float flow = sin(uv.y * 34.0 + 3.0 * sin(uv.x * 28.0 - t) + t * 2.2);
@@ -468,7 +473,7 @@ function orchard(root, { tick, onTap }, maps) {
   const frame = landscape(maps),
     box = new T.BoxGeometry()
   frame.part(box, 'oak', 0, 0.3, 0.64, 0.32, 0.6, 0.12)
-  const glass = luminous(0xffbe56)
+  const glass = new T.MeshBasicMaterial({ color: 0xffd062, toneMapped: false })
   for (let i = 0; i < 8; i++) {
     const a = (tau * i) / 8
     const x = 0.55 * sin(a),
@@ -480,6 +485,11 @@ function orchard(root, { tick, onTap }, maps) {
     frame.part(box, 'oak', 1.11 * x, 1.1, 1.11 * z, 0.18, 0.022, 0.024, -0.13, a)
   }
   frame.finish(mill)
+  const millLamp = new T.PointLight(0xff9e38, 4.4, 5.0, 1.65)
+  millLamp.position.set(0, 1.02, 1.04)
+  mill.add(millLamp)
+  radiance(mill, 0xffb536, 1.18, 0, 1.12, 0.72, 0.54)
+  tick.push((t) => (millLamp.intensity = 4.2 + 0.4 * sin(t * 4.8 + 1.3) + 0.25 * cos(t * 9.7)))
   mesh(mill, new T.BoxGeometry(0.11, 0.11, 0.72), oak, 0, 1.64, 0.73)
   const hub = group(mill, 0, 1.64, 1.07)
   hub.rotation.x = -0.51

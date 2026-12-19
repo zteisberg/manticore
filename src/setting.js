@@ -144,6 +144,44 @@ function felt() {
   return map
 }
 
+const themeLighting = {
+  meadow: {
+    hemi: [0xbddbff, 0x243844, 0.62],
+    key: [0xffcd82, 3.15, [-13.5, 9.4, -7.8]],
+    rim: [0x8cc4f4, 0.56, [12, 5.2, 9.5]],
+  },
+  classic: {
+    hemi: [0xdbe5f4, 0x36465c, 0.96],
+    key: [0xffe2b6, 2.35, [-7.5, 11.8, -5.5]],
+    rim: [0x84b6dc, 0.42, [10, 6, 8]],
+  },
+  tides: {
+    hemi: [0xd6eeff, 0x265c74, 0.8],
+    key: [0xffe0ad, 2.85, [-11.5, 10.2, -6.8]],
+    rim: [0x8ad8f0, 0.52, [11, 5.5, 8.5]],
+  },
+  hollow: {
+    hemi: [0x9ab8d8, 0x184438, 0.68],
+    key: [0xc6ddff, 2.25, [-11, 10.2, -7.2]],
+    rim: [0x46e6b0, 0.58, [10.5, 5.2, 8]],
+  },
+  caldera: {
+    hemi: [0x8d8398, 0x6b220c, 0.7],
+    key: [0xffc896, 2.35, [-11, 10, -6.8]],
+    rim: [0xff6828, 0.68, [10.5, 4.6, 8]],
+  },
+  frost: {
+    hemi: [0xc8ebff, 0x204d78, 0.74],
+    key: [0xffeed9, 2.75, [-12, 9.5, -7.2]],
+    rim: [0x7ce6ff, 0.68, [10.5, 5.5, 8.5]],
+  },
+  felt: {
+    hemi: [0xf6f6fa, 0x5c7288, 1.24],
+    key: [0xffebcf, 2.15, [-6, 12, -5]],
+    rim: [0x9bb6d0, 0.22, [8, 6, 7]],
+  },
+}
+
 export function sceneSetting(scene, centerZ) {
   const playmat = new T.Group()
   playmat.position.z = centerZ - PLAYMAT_LINE_Z
@@ -168,16 +206,32 @@ export function sceneSetting(scene, centerZ) {
     0,
   )
   under.receiveShadow = true
-  scene.add(new T.HemisphereLight(0xfff9fa, 0x7499bb, 1.54))
+  const hemi = new T.HemisphereLight(0xfff9fa, 0x7499bb, 1.54)
+  scene.add(hemi)
   const key = new T.DirectionalLight(0xffebcf, 1.94)
   key.position.set(-6, 12, -5)
   key.castShadow = true
   key.shadow.mapSize.set(2048, 2048)
-  Object.assign(key.shadow.camera, { left: -15, right: 15, bottom: -12, top: 12, near: 0.1, far: 42 })
-  key.shadow.normalBias = 0.015
-  key.shadow.bias = -0.00018
-  key.shadow.radius = 3
+  Object.assign(key.shadow.camera, { left: -17, right: 17, bottom: -14, top: 14, near: 0.5, far: 48 })
+  key.shadow.normalBias = 0.018
+  key.shadow.bias = -0.00022
+  key.shadow.radius = 3.2
   scene.add(key)
+  const rimLight = new T.DirectionalLight(0x8cc4f4, 0.42)
+  rimLight.position.set(10, 5.5, 8.5)
+  scene.add(rimLight)
+  function applyLights(id) {
+    const profile = themeLighting[id] ?? themeLighting.felt
+    hemi.color.setHex(profile.hemi[0])
+    hemi.groundColor.setHex(profile.hemi[1])
+    hemi.intensity = profile.hemi[2]
+    key.color.setHex(profile.key[0])
+    key.intensity = profile.key[1]
+    key.position.set(...profile.key[2])
+    rimLight.color.setHex(profile.rim[0])
+    rimLight.intensity = profile.rim[1]
+    rimLight.position.set(...profile.rim[2])
+  }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const time = { value: 0 }
   let props,
@@ -211,6 +265,7 @@ export function sceneSetting(scene, centerZ) {
     mat.map?.dispose()
     mat.map = art ? texture(art) : felt()
     mat.color.set(theme.color ?? 0xffffff)
+    applyLights(theme.image ? theme.id : 'felt')
     surfaceLighting(mat, theme.id, time)
     props = new T.Group()
     playmat.add(props)
@@ -351,12 +406,17 @@ export function targeting(scene, from, to, color) {
       opacity: alpha,
       blending: T.AdditiveBlending,
       depthWrite: false,
+      toneMapped: false,
     })
     mesh(group, new T.TubeGeometry(curve, 40, r, 8, false), mat)
     layers.push(mat)
   }
   const tangent = curve.getTangent(1)
-  const arrow = mesh(group, new T.ConeGeometry(0.19, 0.53, 10), new T.MeshBasicMaterial({ color }))
+  const arrow = mesh(
+    group,
+    new T.ConeGeometry(0.19, 0.53, 10),
+    new T.MeshBasicMaterial({ color, toneMapped: false }),
+  )
   arrow.position.copy(b)
   arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), tangent)
   const startGlow = radiance(group, color, 1.25)

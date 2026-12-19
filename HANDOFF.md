@@ -11,6 +11,13 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-18 — Diorama scenery lighting, rim highlights, foliage translucency, and filmic tone mapping
+
+- Enabled `ACESFilmicToneMapping` in `src/table.js` while keeping all unlit card faces, card backs, badges, seat frames, grid, and targeting arrows `toneMapped: false` so cards stay crisp and color-accurate.
+- Replaced the single global light rig in `src/setting.js` with per-theme key/hemisphere/rim directional lighting profiles and an expanded `2048×2048` shadow frustum (e.g., low-angle golden-hour raking sun against cool shadow fill for Summer Mill, moonlit emerald fill for Ghostlight, volcanic under-bounce for Caldera, and balanced neutral lighting for felt).
+- Upgraded scenery shaders and Summer Mill props (`src/model-materials.js`, `src/terrain.js`, `src/scenery.js`, `src/mill-plants.js`, `src/mill-stream.js`): added key-synced silhouette Fresnel rim highlights, backlit foliage/plant translucency with spherical apple-tree crown normals, HDR stream reflections with golden sun glints and a shaded water pocket beneath the wooden footbridge, warm flickering hearth/lantern point lights on the cottage and windmill, batched perimeter contact AO decals, refined dappled meadow border grading, and overhead-fading golden-hour corner sunbeams.
+- Verified `cb09fc5` integrated with `752c28a` on `0.5.1`: 182/182 tests (`test/playmats.test.js` covering per-theme lighting, practical lights, contact AO/sunbeam disposal, reduced-motion freeze, and 3-camera card-slot clearance), desktop and web builds, Electron `Table ready` (exit 0), and Electron visual captures across Summer Mill (Table & Cinematic), Astrolabe, Ghostlight, Corsair’s Chart, Caldera, Frostfall, and Slate felt. No new Windows package.
+
 ### 2026-12-18 — Model the Summer Mill perimeter
 
 - Replaced Summer Mill’s painted border with sculpted banks, a flowing stream, a timber footbridge, orchard fruit, a cottage garden and windblown flowers and grass on all four edges. Kept the card plane flat and the other themes unchanged.

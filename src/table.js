@@ -72,6 +72,8 @@ export async function tabletop(canvas, events) {
   })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.06
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)
@@ -140,7 +142,12 @@ export async function tabletop(canvas, events) {
     const m = mesh(
       scene,
       new T.PlaneGeometry(1, 1),
-      new T.MeshBasicMaterial({ color: accents[i % accents.length], transparent: true, depthWrite: false }),
+      new T.MeshBasicMaterial({
+        color: accents[i % accents.length],
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
     )
     m.rotation.x = -pi / 2
     tiles[i] = m
@@ -183,6 +190,7 @@ export async function tabletop(canvas, events) {
         transparent: true,
         opacity: 0.72,
         depthWrite: false,
+        toneMapped: false,
       }),
       0,
       0.022,
@@ -253,6 +261,7 @@ export async function tabletop(canvas, events) {
         transparent: true,
         opacity: 0.9,
         depthWrite: false,
+        toneMapped: false,
       }),
       0,
       0.028,
@@ -303,6 +312,7 @@ export async function tabletop(canvas, events) {
         transparent: true,
         opacity: 0.95,
         depthWrite: false,
+        toneMapped: false,
       }),
       0,
       0.031,
@@ -375,9 +385,9 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: back }), 0, 0.031)
+    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: back, toneMapped: false }), 0, 0.031)
     front.rotation.x = -pi / 2
-    const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffdda0 }))
+    const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffdda0, toneMapped: false }))
     aura.rotation.x = -pi / 2
     aura.scale.set(1.047, 1.034, 1)
     const shadow = mesh(
@@ -389,6 +399,7 @@ export async function tabletop(canvas, events) {
         transparent: true,
         opacity: 0.91,
         depthWrite: false,
+        toneMapped: false,
       }),
     )
     shadow.rotation.x = -pi / 2
@@ -856,7 +867,13 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: getMap(card) }), 0, 0.031)
+    const front = mesh(
+      group,
+      faceGeo,
+      new T.MeshBasicMaterial({ map: getMap(card), toneMapped: false }),
+      0,
+      0.031,
+    )
     front.rotation.x = -pi / 2
     const shadow = mesh(
       scene,
@@ -867,10 +884,11 @@ export async function tabletop(canvas, events) {
         transparent: true,
         opacity: 0.91,
         depthWrite: false,
+        toneMapped: false,
       }),
     )
     shadow.rotation.x = -pi / 2
-    const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffe3a6 }))
+    const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffe3a6, toneMapped: false }))
     aura.rotation.x = -pi / 2
     aura.scale.set(1.047, 1.034, 1)
     aura.visible = false
@@ -906,7 +924,7 @@ export async function tabletop(canvas, events) {
       const m = mesh(
         group,
         new T.PlaneGeometry(width, height),
-        new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false }),
+        new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
         x,
         0.074,
         z,
@@ -1171,7 +1189,7 @@ export async function tabletop(canvas, events) {
       playmatMesh = mesh(
         scene,
         new T.PlaneGeometry(WORLD_W, WORLD_H),
-        new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+        new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }),
         0,
         0.01,
         0,

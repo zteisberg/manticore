@@ -126,15 +126,18 @@ function blossom(pink) {
 
 // Move both the lit surface and its shadow in the same wind field. Instances
 // are upright with a random yaw, so project the breeze onto their local axes.
-function sway(material, time) {
+function sway(material, time, lit = false) {
+  material.customProgramCacheKey = () => (lit ? 'mill-plant-lit' : 'mill-plant-depth')
   material.onBeforeCompile = (shader) => {
     shader.uniforms.breeze = time
     shader.vertexShader =
       'uniform float breeze;\n' +
+      (lit ? 'varying float vPlantHeight;\n' : '') +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         `
       #include <begin_vertex>
+      ${lit ? 'vPlantHeight = clamp(position.y, 0.0, 1.2);' : ''}
       vec2 root = instanceMatrix[3].xz;
       float phase = dot(root, vec2(1.7, 0.57)) - breeze * 2.2;
       float gust = 0.084 * sin(phase) + 0.047 * sin(phase * 2.1 + root.y * 3.0);
@@ -142,6 +145,30 @@ function sway(material, time) {
       transformed.xz += normalize(dir) * gust * position.y * position.y;
     `,
       )
+    if (lit) {
+      shader.fragmentShader =
+        'varying float vPlantHeight;\n' +
+        shader.fragmentShader.replace(
+          '#include <opaque_fragment>',
+          `
+        #if NUM_DIR_LIGHTS > 0
+        {
+          vec3 keyDir = directionalLights[0].direction;
+          float tip = smoothstep(0.08, 0.95, vPlantHeight);
+          float back = pow(saturate(dot(geometryViewDir, -keyDir)), 2.0);
+          float wrap = saturate((dot(geometryNormal, keyDir) + 0.65) / 1.65);
+          float fresnel = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 2.5);
+          // Warm backlit translucency at sunlit grass tips and flower petals,
+          // with grounded root darkening so tufts anchor naturally into the bank.
+          outgoingLight *= 0.64 + 0.36 * smoothstep(0.0, 0.42, vPlantHeight);
+          outgoingLight += diffuseColor.rgb * directionalLights[0].color * vec3(0.45, 0.48, 0.16) * tip * (0.14 * wrap + 0.32 * back);
+          outgoingLight += normalize(directionalLights[0].color + vec3(0.001)) * fresnel * tip * 0.14;
+        }
+        #endif
+        #include <opaque_fragment>
+        `,
+        )
+    }
   }
   return material
 }
@@ -240,8 +267,9 @@ export function millPlants(parent, random, time) {
     ['Field daisies', blossom(false), daisies],
   ]) {
     const material = sway(
-      new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.86 }),
+      new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide, roughness: 0.8 }),
       time,
+      true,
     )
     const patch = new T.InstancedMesh(shape, material, plants.length)
     patch.name = name

@@ -33,9 +33,9 @@ export async function loadDetails(id) {
 }
 
 // A small HDR reflection probe for the scenery only. Soft sky, dark ground,
-// a warm window and cool strip of rim light in the polished metal and ice.
+// a warm window and cool strip of rim light in the polished metal, water and ice.
 let probe
-function reflections() {
+export function reflections() {
   if (probe) return probe
   const w = 256,
     h = 128,
@@ -44,13 +44,13 @@ function reflections() {
     for (let x = 0; x < w; x++) {
       const u = x / w,
         v = y / h
-      const sky = T.MathUtils.smoothstep(v, 0.43, 0.73)
-      const key = 8 * Math.exp(-((u - 0.32) ** 2 * 480 + (v - 0.7) ** 2 * 70))
-      const rim = 6 * Math.exp(-((u - 0.87) ** 2 * 2200 + (v - 0.58) ** 2 * 32))
+      const sky = T.MathUtils.smoothstep(v, 0.42, 0.74)
+      const key = 10 * Math.exp(-((u - 0.3) ** 2 * 420 + (v - 0.68) ** 2 * 64))
+      const rim = 7.5 * Math.exp(-((u - 0.87) ** 2 * 1800 + (v - 0.58) ** 2 * 30))
       const values = [
-        0.07 + sky * 0.55 + key + rim * 0.55,
-        0.05 + sky * 0.68 + key * 0.85 + rim * 0.8,
-        0.04 + sky * 0.88 + key * 0.62 + rim,
+        0.06 + sky * 0.52 + key * 1.08 + rim * 0.52,
+        0.05 + sky * 0.68 + key * 0.86 + rim * 0.82,
+        0.05 + sky * 0.94 + key * 0.54 + rim * 1.05,
         1,
       ]
       data.set(values.map(T.DataUtils.toHalfFloat), (y * w + x) * 4)
@@ -77,14 +77,50 @@ export function finishMaterial(maps, name, options = {}) {
   const material = new T.MeshStandardMaterial({
     map,
     envMap: reflections(),
-    envMapIntensity: metal ? 0.87 : 0.31,
-    roughness: metal ? 0.32 : 0.83,
+    envMapIntensity: metal ? 0.92 : leaves ? 0.28 : 0.34,
+    roughness: metal ? 0.3 : leaves ? 0.74 : 0.82,
     metalness: metal ? 0.78 : 0,
     ...(leaves
       ? { alphaTest: 0.4, alphaToCoverage: true, side: T.DoubleSide }
       : { bumpMap: map, bumpScale: metal ? 0.3 : 0.84 }),
     ...options,
   })
+  // Silhouette Fresnel rim against the dark void, plus warm backlit
+  // translucency on foliage canopies that automatically follows the active key light.
+  material.customProgramCacheKey = () => (leaves ? 'scenery-foliage' : 'scenery-rim')
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `
+      #if NUM_DIR_LIGHTS > 0
+      {
+        vec3 keyDir = directionalLights[0].direction;
+        vec3 keyNorm = normalize(directionalLights[0].color + vec3(0.001));
+        float ndv = saturate(dot(geometryNormal, geometryViewDir));
+        float fresnel = pow(1.0 - ndv, ${leaves ? '2.6' : '3.2'});
+        float sunSide = smoothstep(-0.25, 0.7, dot(geometryNormal, keyDir));
+        ${
+          leaves
+            ? `
+        float back = pow(saturate(dot(geometryViewDir, -keyDir)), 2.2);
+        float wrap = saturate((dot(geometryNormal, keyDir) + 0.72) / 1.72);
+        vec3 translucency = diffuseColor.rgb * directionalLights[0].color * vec3(0.48, 0.56, 0.14);
+        outgoingLight += translucency * (0.24 * wrap + 0.42 * back);
+        vec3 leafRim = diffuseColor.rgb * mix(vec3(0.18, 0.3, 0.24), keyNorm * 1.45, sunSide);
+        outgoingLight += leafRim * fresnel * (0.14 + 0.42 * sunSide);
+        `
+            : `
+        vec3 baseTint = mix(vec3(0.32), diffuseColor.rgb, 0.55);
+        vec3 rimTint = mix(vec3(0.32, 0.52, 0.78), keyNorm * 1.18, sunSide);
+        outgoingLight += baseTint * rimTint * fresnel * (0.12 + 0.34 * sunSide);
+        `
+        }
+      }
+      #endif
+      #include <opaque_fragment>
+      `,
+    )
+  }
   material.userData.cell = cell(name)
   return material
 }
@@ -115,8 +151,23 @@ export function landscape(maps) {
   const rotation = new T.Quaternion(),
     euler = new T.Euler(),
     v = new T.Vector3(),
+    out = new T.Vector3(),
     tint = new T.Color()
-  function part(shape, name, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, color = 0xffffff) {
+  function part(
+    shape,
+    name,
+    x,
+    y,
+    z,
+    w,
+    h,
+    d,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    color = 0xffffff,
+    normalOrigin = null,
+  ) {
     const layer = foliage.includes(name)
       ? 'ivy'
       : name === 'lava' || name === 'brass' || name === 'ice'
@@ -132,15 +183,22 @@ export function landscape(maps) {
     for (let i = 0; i < a.position.count; i++) {
       v.fromBufferAttribute(a.position, i)
       v.set(v.x * w, v.y * h, v.z * d).applyQuaternion(rotation)
-      xyz.push(x + v.x, y + v.y, z + v.z)
+      const wx = x + v.x,
+        wy = y + v.y,
+        wz = z + v.z
+      xyz.push(wx, wy, wz)
       const shade =
-        (0.86 + 0.26 * T.MathUtils.clamp((v.y / h) * 1.75, -1, 1)) *
-        (0.58 + 0.42 * T.MathUtils.smoothstep(y + v.y, 0, 0.42))
+        (0.84 + 0.28 * T.MathUtils.clamp((v.y / h) * 1.75, -1, 1)) *
+        (0.42 + 0.58 * T.MathUtils.smoothstep(wy, 0, 0.48))
       colors.push(tint.r * shade, tint.g * shade, tint.b * shade)
       v.fromBufferAttribute(a.normal, i)
       v.set(v.x / w, v.y / h, v.z / d)
         .normalize()
         .applyQuaternion(rotation)
+      if (normalOrigin) {
+        out.set(wx - normalOrigin[0], wy - normalOrigin[1], wz - normalOrigin[2])
+        if (out.lengthSq() > 1e-5) v.lerp(out.normalize(), 0.72).normalize()
+      }
       normals.push(v.x, v.y, v.z)
       uv.push(
         u0 + span * T.MathUtils.clamp(a.uv.getX(i), 0, 1),
