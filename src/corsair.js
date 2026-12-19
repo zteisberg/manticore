@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { mesh, radiance } from './paint.js'
-import { finishMaterial } from './model-materials.js'
+import { radiance } from './paint.js'
+
 import { lavaBurst } from './playmat-effects.js'
 import { chartWater, coastline } from './chart-water.js'
 
@@ -29,39 +29,6 @@ for (const g of [stalk, frond]) {
     else p.setXYZ(i, x, 0.34 * sin(PI * t) - 0.22 * t * t - 0.32 * x * x, t)
   }
   g.computeVertexNormals()
-}
-
-// The rolled ends follow an open spiral, leaving a visible hollow and
-// layers of shaded paper at either end. The first tangent lies on the mat.
-function scrolls(parent, maps) {
-  for (const side of [-1, 1]) {
-    const g = new T.PlaneGeometry(1, 1, 84, 104)
-    const { position: p, uv } = g.attributes
-    const colors = []
-    for (let i = 0; i < p.count; i++) {
-      const u = uv.getX(i),
-        v = uv.getY(i)
-      const a = u * PI * 3.73
-      const z = (v - 0.5) * 19.22 + 0.067 * sin(3 * a + side) + 0.057 * sin(7 * a + v)
-      const radius = 0.52 - 0.31 * u + 0.032 * sin(z * 1.4 + side) + 0.014 * sin(z * 4.1)
-      p.setXYZ(
-        i,
-        side * (14.18 + radius * sin(a) + 0.081 * sin(z * 0.72)),
-        0.5 - radius * cos(a) - 0.016 * cos(z * 1.4),
-        z,
-      )
-      const border = Math.min(v, 1 - v)
-      const band = border < 0.01 || Math.abs(border - 0.039) < 0.006 || u > 0.98
-      const shade = (1 - 0.59 * u) * (0.94 + 0.06 * sin(z * 6.5 + sin(a)))
-      const c = new T.Color(band ? 0x9e4921 : 0xffdc94).multiplyScalar(shade)
-      colors.push(c.r, c.g, c.b)
-      uv.setXY(i, u, T.MathUtils.pingpong(v * 5))
-    }
-    g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-    g.computeVertexNormals()
-    const paper = finishMaterial(maps, 'linen', { side: T.DoubleSide, vertexColors: true, bumpScale: 0.19 })
-    mesh(parent, g, paper).name = 'Rolled parchment'
-  }
 }
 
 function harbor(part, x, z, side) {
@@ -317,13 +284,13 @@ function eruption(part, parent, volcano, effects) {
   })
 }
 
-export function archipelago(part, parent, random, effects, maps, rocks, volcano) {
+export function archipelago(part, parent, random, effects, rocks, volcano) {
   const time = { value: 0 }
   const { tick } = effects
   tick.push((t) => (time.value = t))
   const { foam, waterfall, spray, finish } = chartWater(parent, time)
   const spots = []
-  scrolls(parent, maps)
+
   for (const yaw of [-0.81, 0.81])
     part(box, 'linen', 10.18, 0.03, 0.65, 0.09, 0.024, 0.56, 0, yaw, 0, 0xff3820)
   function palm(x, y, z, s) {

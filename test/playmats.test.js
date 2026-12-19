@@ -183,7 +183,10 @@ test('Corsair’s Chart animates the breakers and responds to taps on the kraken
   const reef = mat.getObjectByName('Reef breakers')
   const clock = falls.material.uniforms.time
   assert.equal(clock, reef.material.uniforms.time)
-  assert.equal(mat.getObjectsByProperty('name', 'Rolled parchment').length, 2)
+  const sheet = mat.children.find((o) => o.isMesh).geometry
+  sheet.computeBoundingBox()
+  assert.ok(sheet.boundingBox.max.z > 0.08 && sheet.boundingBox.max.z < 0.35)
+  assert.ok(sheet.boundingBox.max.x > 14 && sheet.boundingBox.max.y > 9)
   assert.ok(pickAt(room, mat, -11.91, -5.95))
   assert.ok(pickAt(room, mat, 10.81, -2.13))
   const positions = arms.geometry.attributes.position.array

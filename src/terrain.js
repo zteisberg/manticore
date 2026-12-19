@@ -97,8 +97,8 @@ function ruins(part, parent) {
   }
 }
 
-function islands(part, parent, random, effects, maps) {
-  const { spots, time } = archipelago(part, parent, random, effects, maps, rocks, volcano)
+function islands(part, parent, random, effects) {
+  const { spots, time } = archipelago(part, parent, random, effects, rocks, volcano)
   contactShadows(parent, spots, () => 0)
   sunbeams(parent, time)
 }
