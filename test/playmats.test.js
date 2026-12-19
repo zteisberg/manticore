@@ -146,6 +146,46 @@ test('only animated scenery responds, including after the corner moves or the th
   assert.equal(pickAt(room, mat, -10.9, -1.4), undefined)
 })
 
+test('Summer Mill plants all four edges and freezes wind and current with reduced motion', async (t) => {
+  const { room, mat, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'meadow'))
+  const river = mat.getObjectByName('Mill stream')
+  const grass = mat.getObjectByName('Meadow grass')
+  const flowers = mat.getObjectByName('Pink cosmos')
+  const edges = new Set()
+  const matrix = new T.Matrix4()
+  const point = new T.Vector3()
+  for (let i = 0; i < grass.count; i++) {
+    grass.getMatrixAt(i, matrix)
+    point.setFromMatrixPosition(matrix)
+    if (Math.abs(point.x) < 9) edges.add(point.z < 0 ? 'top' : 'bottom')
+    if (Math.abs(point.z) < 6) edges.add(point.x < 0 ? 'left' : 'right')
+  }
+  assert.equal(edges.size, 4)
+  river.geometry.computeBoundingBox()
+  const bounds = river.geometry.boundingBox
+  assert.ok(bounds.max.x < -9.85 && bounds.min.z < -7 && bounds.max.z > 7)
+  assert.ok(bounds.max.y - bounds.min.y > 0.4)
+  function clock(material) {
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' }
+    material.onBeforeCompile(shader)
+    return shader.uniforms.breeze
+  }
+  const time = clock(river.material)
+  assert.equal(clock(grass.material), time)
+  assert.equal(clock(flowers.customDepthMaterial), time)
+  room.update(0.125)
+  assert.equal(time.value, 0.125)
+  motion.matches = true
+  room.update(1)
+  assert.equal(time.value, 0.125)
+  let released = 0
+  for (const obj of [river.geometry, grass, flowers.customDepthMaterial])
+    obj.addEventListener('dispose', () => released++)
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(released, 3)
+})
+
 test('windmill taps accelerate continuously, cap repeated boosts and coast back to idle', async (t) => {
   const { room, mat } = setup(t)
   await room.select(playmats.find((m) => m.id === 'meadow'))
@@ -284,6 +324,7 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
     new T.Vector3().setFromSphericalCoords(27.6, pitch, yaw).add(new T.Vector3(0, 0, 0.32)),
   )
   const p = new T.Vector3()
+  const instance = new T.Matrix4()
   for (const theme of playmats.filter((m) => m.image)) {
     await room.select(theme)
     const props = mat.children.find((obj) => obj.isGroup)
@@ -293,10 +334,24 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
         room.update(1.25)
         mat.updateMatrixWorld()
         props.traverse((obj) => {
-          if (!obj.isMesh) return
+          if (!obj.isMesh || !obj.visible) return
           const vertices = obj.geometry.attributes.position
-          for (let i = 0; i < vertices.count; i++) {
-            p.fromBufferAttribute(vertices, i).applyMatrix4(obj.matrixWorld)
+          // Check the transformed bounds of every instance, including room
+          // for the GPU wind displacement on either side of the stem.
+          if (obj.isInstancedMesh) obj.geometry.computeBoundingBox()
+          const count = obj.isInstancedMesh ? obj.count * 8 : vertices.count
+          for (let i = 0; i < count; i++) {
+            if (obj.isInstancedMesh) {
+              if (!(i % 8)) obj.getMatrixAt(i / 8, instance)
+              const { min, max } = obj.geometry.boundingBox
+              p.set(
+                i & 1 ? max.x + 0.2 : min.x - 0.2,
+                i & 2 ? max.y : min.y,
+                i & 4 ? max.z + 0.2 : min.z - 0.2,
+              )
+              p.applyMatrix4(instance)
+            } else p.fromBufferAttribute(vertices, i)
+            p.applyMatrix4(obj.matrixWorld)
             for (const camera of cameras) {
               const f = p.y / (camera.y - p.y)
               const z = p.z + (p.z - camera.z) * f

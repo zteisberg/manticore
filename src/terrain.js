@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
 import { radiance } from './paint.js'
 import { landscape } from './model-materials.js'
+import { bridgeZ, channel, meadowHeight, millStream } from './mill-stream.js'
+import { millPlants } from './mill-plants.js'
 import { lavaBurst } from './playmat-effects.js'
 
 const tau = Math.PI * 2
@@ -172,7 +174,275 @@ function islands(part, parent, random, effects) {
   }
 }
 
-function orchard(part, parent, random) {
+function streamBanks(part, random) {
+  const pebble = new T.SphereGeometry(1, 6, 4)
+  for (let i = 0; i < 480; i++) {
+    const z = -7.74 + random() * 15.55
+    const { x, width, level } = channel(z)
+    const u = random() * 2 - 1
+    const r = 0.046 + random() * 0.139
+    part(
+      pebble,
+      i % 3 ? 'sand' : 'granite',
+      x + u * width,
+      level - 0.17 + 0.055 * u * u,
+      z,
+      r * 1.26,
+      r * 0.75,
+      r,
+      0,
+      i,
+    )
+  }
+  // Stagger the two banks, breaking up the low shingle with mossy outcrops.
+  for (const side of [-1, 1]) {
+    for (let z = -7.7; z < 7.8;) {
+      const { x, width, level } = channel(z)
+      const r = 0.12 + 0.45 * random() ** 2
+      const px = x + side * (width + r * 0.34)
+      const h = r * (0.52 + random() * 0.39)
+      if (px + r < -9.9 && Math.abs(z - bridgeZ) > 0.53) {
+        const outcrop = rocks[Math.floor(random() * 6)]
+        // Leave the flower bed below the bridge clear of tall boulders.
+        if (side < 0 && z > 6.66) {
+          part(outcrop, 'moss', px, level - 0.08, z, r, 0.19, r, 0, z)
+        } else {
+          part(outcrop, 'granite', px, level + 0.024, z, r, h, r * 1.14, 0, z, 0, 0xffeac2)
+          if (r > 0.33) {
+            part(
+              rocks[1],
+              'moss',
+              px + side * r * 0.31,
+              level + 0.48 * h,
+              z,
+              r * 0.72,
+              h * 0.49,
+              r * 0.89,
+              0,
+              z,
+            )
+            part(spray, 'ivy', px + side * r * 0.47, level + h * 0.54, z, r, r, r, 1.38, z)
+          }
+        }
+      }
+      z += r * 1.54 + random() * 0.32
+    }
+  }
+  for (let i = 0; i < 9; i++) {
+    const z = bridgeZ + 0.46 + i * 0.21
+    const { x, width, level } = channel(z)
+    const r = 0.145 + 0.052 * cos(i * 3.9)
+    part(
+      rocks[i % 6],
+      i % 3 ? 'granite' : 'moss',
+      x + width,
+      level,
+      z,
+      r,
+      r * 0.94,
+      r * 1.4,
+      0,
+      i,
+      0,
+      0xffe7b7,
+    )
+    part(spray, 'ivy', x + width + 0.045, level + 0.06, z, 0.36, 0.26, 0.27, 1.18, i)
+  }
+  for (const end of [-7.78, 7.85]) {
+    const { x, level } = channel(end)
+    for (let i = -2; i <= 2; i++)
+      part(
+        rocks[i + 2],
+        i % 2 ? 'moss' : 'granite',
+        x + i * 0.33,
+        level,
+        end + 0.09 * sin(i),
+        0.39,
+        0.27 + 0.17 * cos(i),
+        0.37,
+        0,
+        i,
+      )
+  }
+  // A cambered footbridge at the old fence crossing.
+  const z = bridgeZ
+  const center = channel(z).x
+  for (let i = -6; i <= 6; i++) {
+    const x = center + i * 0.198
+    const y = 0.42 - 0.005 * i * i
+    part(block, 'oak', x, y, z, 0.189, 0.089, 0.8 + 0.027 * sin(i * 12), 0, 0.012 * sin(i), -0.05 * i)
+    for (const side of [-1, 1]) {
+      part(berry, 'brass', x, y + 0.043, z + side * 0.29, 0.018, 0.012, 0.018)
+      if (i % 3) continue
+      part(block, 'oak', x, y + 0.05, z + side * 0.36, 0.084, 0.84, 0.084)
+      if (i < 6)
+        part(
+          block,
+          'oak',
+          x + 0.297,
+          y + 0.408 - 0.015 * (i + 1.5),
+          z + side * 0.36,
+          0.62,
+          0.068,
+          0.092,
+          0,
+          0,
+          -0.05 * (i + 1.5),
+        )
+    }
+  }
+}
+
+function kitchenGarden(part) {
+  // Water barrel with separate staves, hoops and a recessed water surface.
+  const x = 10.24,
+    z = -4.88
+  for (let i = 0; i < 14; i++) {
+    const a = (i * tau) / 14
+    part(block, 'oak', x + 0.266 * sin(a), 0.39, z + 0.266 * cos(a), 0.117, 0.72, 0.054, 0, a)
+  }
+  for (const y of [0.21, 0.59, 0.71]) part(ring, 'brass', x, y, z, 0.302, 0.302, 0.31, Math.PI / 2)
+  part(pillar, 'jade', x, 0.59, z, 0.249, 0.025, 0.249)
+  for (const side of [-1, 1]) {
+    const px = 10.99 + 0.67 * side
+    part(block, 'oak', px, 0.39, -5.57, 0.72, 0.19, 0.3)
+    for (let i = -2; i <= 2; i++) {
+      part(spray, 'ivy', px + 0.12 * i, 0.49, -5.54, 0.33, 0.28, 0.32, 0.85, i)
+      for (let k = 0; k < 5; k++) {
+        const a = (tau * k) / 5
+        part(
+          petal,
+          'linen',
+          px + 0.12 * i + 0.039 * sin(a),
+          0.59 + 0.04 * sin(i * 3.9) + 0.034 * cos(a),
+          -5.43,
+          0.033,
+          0.048,
+          0.018,
+          -0.34,
+          0,
+          -a,
+          i % 2 ? 0xff719a : 0xfff5d9,
+        )
+      }
+      part(
+        berry,
+        'linen',
+        px + 0.12 * i,
+        0.59 + 0.04 * sin(i * 3.9),
+        -5.41,
+        0.023,
+        0.023,
+        0.021,
+        0,
+        0,
+        0,
+        0xffbd28,
+      )
+    }
+  }
+  // The path curves from the cottage door around the vegetable plot.
+  for (let i = 0; i < 11; i++) {
+    const x = 10.24 + 0.85 * cos(i * 0.61)
+    const z = -5.19 + i * 0.48
+    const px = Math.max(10.21 + 0.048 * sin(i * 8), x)
+    part(rocks[i % 6], 'granite', px, meadowHeight(px, z) + 0.045, z, 0.355, 0.115, 0.29, 0, i, 0, 0xffe1a9)
+  }
+  for (let i = 0; i < 2; i++) {
+    const x = 11.22 + i * 0.9
+    part(block, 'bark', x, 0.16, -3.21, 0.85, 0.15, 2.47)
+    for (const side of [-1, 1]) part(block, 'oak', x + side * 0.43, 0.19, -3.21, 0.058, 0.21, 2.52)
+  }
+  for (let i = 0; i <= 6; i++) {
+    const z = -4.54 + i * 0.455
+    part(block, 'oak', 12.74, 0.49, z, 0.085, 0.93, 0.085, 0.056 * sin(i))
+    if (i < 6) for (const h of [0.45, 0.78]) part(block, 'oak', 12.72, h, z + 0.23, 0.071, 0.092, 0.5)
+    if (i === 6) continue
+    // Staked tomato plants with trusses of varying ripeness.
+    part(branch, 'bark', 12.1, 0.72, z + 0.19, 0.044, 1.13, 0.044)
+    for (let k = 0; k < 6; k++) {
+      const a = k * 2.4 + i
+      part(spray, 'ivy', 12.1, 0.39 + 0.13 * k, z + 0.19, 0.53, 0.42, 0.45, 1.38, a)
+      part(
+        berry,
+        'linen',
+        12.1 + 0.18 * sin(a),
+        0.37 + 0.12 * k,
+        z + 0.19 + 0.18 * cos(a),
+        0.103,
+        0.098,
+        0.103,
+        0,
+        a,
+        0,
+        k === 5 ? 0xff962c : 0xf53416,
+      )
+    }
+  }
+  for (let i = 0; i < 4; i++) {
+    const z = -4.14 + i * 0.63
+    for (let k = 0; k < 14; k++) {
+      const a = k * 2.4,
+        r = 0.23 - k * 0.014
+      part(
+        petal,
+        'linen',
+        11.24 + sin(a) * r,
+        0.33 + k * 0.012,
+        z + cos(a) * r,
+        0.135,
+        0.06,
+        0.19,
+        -0.31 - k * 0.06,
+        a,
+        0,
+        k < 6 ? 0x60994d : 0xbddc64,
+      )
+    }
+  }
+}
+
+function verge(part, random) {
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 42; i++) {
+      const x = -9.02 + random() * 18.72,
+        z = side * (7.56 + random() * 0.43)
+      const low = side < 0 && x < -1.55
+      const r = 0.12 + random() ** 2 * 0.39
+      part(
+        rocks[i % 6],
+        i % 4 ? 'granite' : 'moss',
+        x,
+        meadowHeight(x, z),
+        z,
+        r * 1.35,
+        low ? 0.084 : r * 0.68,
+        r,
+        0,
+        i,
+        0,
+        0xffedcb,
+      )
+      if (!low) part(spray, 'ivy', x, 0.15, z, r * 1.7, r, r, 1.3, i)
+    }
+  }
+  for (let i = 0; i < 32; i++) {
+    const x = 11.02 + random() * 1.71
+    const z = 2.22 + random() * 5.36
+    const r = 0.18 + 0.46 * random()
+    part(rocks[i % 6], i % 3 ? 'granite' : 'moss', x, 0.13, z, r, r * 0.65, r * 0.78, 0, i, 0, 0xffebc4)
+    part(spray, 'ivy', x, 0.21, z, r * 1.3, r, r, 1.32, i)
+  }
+}
+
+function orchard(part, parent, random, { tick }, maps) {
+  const time = { value: 0 }
+  tick.push((t) => (time.value = t))
+  millStream(parent, maps, time)
+  millPlants(parent, random, time)
+  streamBanks(part, random)
+  kitchenGarden(part)
+  verge(part, random)
   const x = 10.99,
     z = -6.51
   part(block, 'plaster', x, 0.62, z, 2.14, 1.23, 1.55)
@@ -194,11 +464,11 @@ function orchard(part, parent, random) {
   part(block, 'masonry', x + 0.68, 1.98, z, 0.28, 0.92, 0.32)
   part(stonework, 'granite', x + 0.68, 2.44, z, 0.37, 0.13, 0.41)
   for (const [px, pz, s] of [
-    [-11.46, -5.95, 1.16],
-    [-12.05, -3.4, 0.81],
-    [-11.84, 4.56, 0.78],
-    [12.12, -3.81, 0.93],
-    [11.62, 6.43, 0.75],
+    [-12.28, -6.89, 1.1],
+    [-12.63, -2.97, 0.63],
+    [-12.32, 4.98, 0.69],
+    [8.26, -7.56, 0.84],
+    [11.67, 6.69, 0.71],
   ]) {
     part(tower, 'bark', px, 0.74 * s, pz, 0.19 * s, 1.52 * s, 0.19 * s)
     for (let i = 0; i < 7; i++) {
@@ -233,12 +503,13 @@ function orchard(part, parent, random) {
       }
     }
     for (let j = 0; j < 9; j++) part(spray, 'apple', px, 1.68 * s, pz, 0.93 * s, s, 0.88 * s, 0.58, j * 2.4)
-  }
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 6; i++) {
-      const px = side * (10.2 + i * 0.43)
-      part(block, 'oak', px, 0.32, 5.72, 0.12, 0.74, 0.12, 0, 0, 0.08 * sin(i * 9))
-      for (const y of [0.24, 0.52]) part(block, 'oak', px - side * 0.21, y, 5.69, 0.46, 0.11, 0.08)
+    for (let i = 0; i < 12; i++) {
+      const a = i * 2.4
+      const x = px + 0.84 * s * sin(a),
+        z = pz + 0.84 * s * cos(a)
+      const y = s * (1.41 + 0.18 * sin(i * 11))
+      part(branch, 'bark', x, y + 0.14 * s, z, 0.018 * s, 0.27 * s, 0.018 * s)
+      part(berry, 'linen', x, y, z, 0.146 * s, 0.15 * s, 0.146 * s, 0, a, 0, i % 3 ? 0xff5130 : 0xffbf42)
     }
   }
 }
@@ -365,7 +636,7 @@ function ivy(part) {
 const regions = {
   classic: [ivy],
   hollow: [ruins, 'granite', 'moss'],
-  meadow: [orchard, 'moss', 'moss'],
+  meadow: [orchard],
   tides: [islands],
   caldera: [caldera, 'basalt', 'lava'],
   frost: [glacier, 'ice', 'snow'],
@@ -398,33 +669,10 @@ export function terrain(parent, id, maps, effects) {
             0.49 * cos(i),
           )
         else part(rocks[i % 6], i % 4 ? low : high, x, 0.045, z, size, height * 0.85, size, 0, i)
-        if (id === 'meadow' || id === 'hollow')
-          part(spray, 'ivy', x, 0.19, z, size * 1.45, size * 1.2, size, 1.04, i)
-        if (id === 'meadow') {
-          const y = size + 0.21
-          part(branch, 'moss', x, y / 2, z, 0.018, y, 0.018)
-          for (let j = 0; j < 7; j++) {
-            const a = (tau * j) / 7
-            part(
-              petal,
-              'linen',
-              x + sin(a) * 0.075,
-              y,
-              z + cos(a) * 0.075,
-              0.041,
-              0.018,
-              0.079,
-              -0.32,
-              a,
-              0,
-              i % 2 ? 0xffa1bc : 0xfff9d6,
-            )
-          }
-          part(berry, 'brass', x, y + 0.02, z, 0.038, 0.035, 0.038)
-        }
+        if (id === 'hollow') part(spray, 'ivy', x, 0.19, z, size * 1.45, size * 1.2, size, 1.04, i)
       }
     }
   }
-  build(part, parent, random, effects)
+  build(part, parent, random, effects, maps)
   finish(parent)
 }

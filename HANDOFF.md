@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-18 — Model the Summer Mill perimeter
+
+- Replaced Summer Mill’s painted border with sculpted banks, a flowing stream, a timber footbridge, orchard fruit, a cottage garden and windblown flowers and grass on all four edges. Kept the card plane flat and the other themes unchanged.
+- Verified `8801522` with `ba65574` on `0.5.1`. All 181 tests passed, including scenery clearance, reduced motion and disposal. Both builds passed and Electron reported `Table ready` with exit 0. Inspected close-ups and two-, four- and eight-seat Demo captures. No physical phone check or new Windows package.
+
 ### 2026-12-18 — Fix z-fighting on stacked and overlapping battlefield cards
 
 - Fixed battlefield grid stacking in `src/layout.js` where out-of-order subposition arrivals (`sub = 1` before `sub = 0`, triggered when earlier `Feed.move()` splices shift cards in `zones.table`) produced identical `(sub + level)` heights and severe z-fighting across stacked tapped lands and permanents; grid cells now sort deterministically by `(sub, ownerId, cardId)` and assign strictly monotonic `level` heights (`0.085 * s` step).
@@ -549,7 +554,7 @@ The [seat frame](src/layout.js) highlights the active player’s board in their 
 
 [Annotations](src/annotation.js) appear in white on black on battlefield and visible command zone or stack cards. Face-down permanents can show public notes. Demo flavor text stays off the labels.
 
-[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. The [prop targets and effects](src/playmat-effects.js) share the scene clock and follow the models. Reduced motion freezes decorative animation and disables prop hits. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
+[Playmats](README.md#playmats) use `manticore:playmat` in local storage. The optional [grid](src/table.js) uses outlined gold guides across all themes and follows the seat layout. The [prop targets and effects](src/playmat-effects.js) share the scene clock and follow the models. Reduced motion freezes decorative animation and disables prop hits. The [rim](src/playmat-geometry.js), [terrain](src/terrain.js) and [animated props](src/scenery.js) surround the same flat card plane. [Scenery materials](src/model-materials.js) share local texture sheets and a reflection map. Summer Mill uses a [shared channel profile](src/mill-stream.js) for the water and banks. Its [instanced plants](src/mill-plants.js) and their shadows sway on the same clock as the stream. Switching to felt releases the sheets. [ART.md](ART.md#playmats) records the original texture prompts.
 
 The camera checks battlefield corners and pile centers against the visible table. A cropped view groups every seat when centered between battlefields. Zoom out or press Home to restore the usual portraits.
 
@@ -614,7 +619,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 ## 2. Known Gaps & Things to Verify Live
 
 - Cross-player control changes have simulated coverage. During the next live Cockatrice match, compare both clients’ stacking order when giving away and returning a permanent with multiple attachments. Check hover and selection on each client.
-- Check prop tap accuracy, frame pacing and battery use on physical phones with the animated playmats, especially in eight-seat games.
+- Check prop tap accuracy, frame pacing and battery use on physical phones with the animated playmats, especially Summer Mill’s instanced vegetation in eight-seat games.
 - Physical iPad Safari still needs a pass with an attached keyboard, with and without a trackpad. Check browser-reserved shortcuts, the system touch callout and fullscreen transitions.
 - Browsers can require interaction before music starts. The menu retries automatically on a click, tap or keypress. Physical mobile devices still need a check.
 - Very large displays still enlarge the 1254 px portrait. Display changes were emulated in Chromium. Check menu motion and portrait sharpness on physical mixed-DPI monitors.
@@ -631,7 +636,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-During the next mobile table check, tap the windmill and a crater, then pan and pinch from the same spots to check gesture handling. Switch between an animated scene and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
+During the next mobile table check, tap the windmill and a crater, then pan and pinch from the same spots to check gesture handling. Switch between Summer Mill and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
 
 Prioritize Commander playtesting with real partner decks, battlefield transfers, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 

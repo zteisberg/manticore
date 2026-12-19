@@ -21,6 +21,12 @@ const lighting = {
     diffuseColor.rgb += vec3(0.04, 0.12, 0.12) * sea * (0.14 + 0.86 * edge) * pow(0.5 + 0.25 * (ripple + wave), 14.0);
   `,
   meadow: `
+    // Continue the painted clearing under the modeled banks, fading out
+    // before any of the original painted props would show through.
+    vec2 ground = abs(uv - 0.5) * vec2(27.6,17.8);
+    float margin = max(smoothstep(6.3,7.9,ground.x), smoothstep(4.6,5.84,ground.y));
+    vec3 turf = texture2D(map, vec2(0.5) + (uv - 0.5) * 0.52).rgb;
+    diffuseColor.rgb = mix(diffuseColor.rgb, turf * vec3(1.37,1.21,0.86), margin);
     float leaves = sin(48.0 * uv.x + 1.4 * sin(uv.y * 35.0 + t * 0.65));
     float sun = sin(25.0 * uv.y + 3.0 * sin(uv.x * 16.0 - t * 0.45) + leaves);
     diffuseColor.rgb *= 0.82 + 0.22 * edge * sun;
