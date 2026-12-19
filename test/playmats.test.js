@@ -535,6 +535,39 @@ test('Caldera summits charge separately, erupt on tap three and cool before rear
   assert.ok(east.getObjectByName('Eruption').visible)
 })
 
+test('Caldera lava clears all four outlets, pauses with the pits and releases the basalt rim', async (t) => {
+  const { room, mat, motion, surface } = setup(t)
+  const rim = surface.children[0]
+  const binding = rim.material
+  await room.select(playmats.find((m) => m.id === 'caldera'))
+  const sides = mat.getObjectsByProperty('name', 'Side spill')
+  const front = mat.getObjectsByProperty('name', 'Front spill')
+  assert.equal(sides.length, 2)
+  assert.equal(front.length, 2)
+  const { clock } = mat.getObjectByName('Magma lake').material.uniforms
+  for (const spill of [...sides, ...front]) {
+    assert.equal(spill.material.uniforms.clock, clock)
+    const { position: p } = spill.geometry.attributes
+    assert.ok(p.getY(0) > 0)
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) < 0) assert.ok(sides.includes(spill) ? Math.abs(p.getX(i)) > 13.6 : p.getZ(i) > 8.7)
+    }
+    assert.ok(p.getY(p.count - 1) < -1.96)
+  }
+  room.update(0.33)
+  assert.equal(clock.value, 0.33)
+  motion.matches = true
+  room.update(1)
+  assert.equal(clock.value, 0.33)
+  let disposed = 0
+  for (const material of [rim.material, ...front.map((s) => s.material), ...sides.map((s) => s.material)]) {
+    material.addEventListener('dispose', () => disposed++)
+  }
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(disposed, 5)
+  assert.equal(rim.material, binding)
+})
+
 test('lava sprays from just the tapped vent in a fresh direction and releases its instances', async (t) => {
   const { room, mat } = setup(t)
   await room.select(playmats.find((m) => m.id === 'caldera'))

@@ -3,6 +3,7 @@ import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
 import { scenery, surfaceLighting } from './scenery.js'
 import { playmatGeometry } from './playmat-geometry.js'
 import { playmatEffects, pulse } from './playmat-effects.js'
+import { basalt } from './caldera-materials.js'
 import { terrain } from './terrain.js'
 import { loadDetails, dressProps, finishMaterial } from './model-materials.js'
 import { skybox } from './skybox.js'
@@ -194,6 +195,7 @@ export function sceneSetting(scene, centerZ) {
     new T.BufferGeometry(),
     new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, side: T.DoubleSide }),
   )
+  const binding = rim.material
   rim.castShadow = table.castShadow = true
   mat.shadowSide = T.DoubleSide
   table.rotation.x = -Math.PI / 2
@@ -272,6 +274,13 @@ export function sceneSetting(scene, centerZ) {
     if (props) discard(props)
     if (maps) for (const map of Object.values(maps)) map.dispose()
     maps = createMaps?.()
+    if (rim.material !== binding) rim.material.dispose()
+    rim.material = binding
+    if (theme.id === 'caldera') {
+      rim.material = basalt(maps, time, { value: 0 })
+      rim.material.side = T.DoubleSide
+      dressProps(rim)
+    }
     mat.map?.dispose()
     mat.map = art ? texture(art) : felt()
     mat.color.set(theme.color ?? 0xffffff)

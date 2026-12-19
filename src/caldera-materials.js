@@ -57,6 +57,7 @@ export function molten(clock, pressure, seed, stream = false) {
     defines: stream ? { STREAM: 1 } : {},
     side: T.DoubleSide,
     transparent: stream,
+    forceSinglePass: true,
     depthWrite: !stream,
     vertexShader: `
       varying vec2 coord;
@@ -86,11 +87,16 @@ export function molten(clock, pressure, seed, stream = false) {
         float alpha=1.0;
         #ifdef STREAM
           float r=abs(coord.x);
-          vec2 q=vec2(coord.x*1.83,(coord.y-1.24*t)*1.3);
+          float falling=1.0-smoothstep(-0.8,0.16,elevation);
+          vec2 q=vec2(coord.x*2.9,(coord.y-1.24*t)*1.63);
+          q.x+=0.18*sin(3.7*coord.y+t*0.23);
           q.y+=0.31*r*r+0.16*sin(coord.x*4.2+t);
           float edge=1.0-smoothstep(0.48,1.12,r);
-          float core=0.35+0.12*edge;
-          alpha=(1.0-smoothstep(0.87,1.0,r))*smoothstep(-1.96,-0.58,elevation);
+          float core=0.117+0.087*edge+0.15*pressure;
+          float fingers=rockNoise(vec2(coord.x*9.0+seed,clock*0.82));
+          float beads=rockNoise(vec2(coord.x*8.1,coord.y*5.1-clock*10.1));
+          float breakup=smoothstep(0.28,0.58,0.64*fingers+0.54*beads+elevation*0.16);
+          alpha=(1.0-smoothstep(0.87,1.0,r))*smoothstep(-1.96,-0.58,elevation)*mix(1.0,breakup,falling);
         #else
           vec2 p=coord*2.0-1.0;
           float r=length(p);
@@ -101,6 +107,19 @@ export function molten(clock, pressure, seed, stream = false) {
         #endif
         q+=0.34*sin(2.1*q.yx+0.65*t)+0.072*sin(q*7.4+1.2*t);
         float crust=rockNoise(q)+0.39*rockNoise(q*2.71+0.29*t)+0.18*rockNoise(q*6.6-0.42*t);
+        #ifdef STREAM
+          crust+=0.3*(rockNoise(vec2(coord.x*14.0,coord.y*2.6-t*3.25))-0.5);
+        #endif
+        #ifndef STREAM
+          // Small domes open into hot rings, then sink back into the crust.
+          vec2 cells=p*3.4+0.135*sin(p.yx*12.0+t);
+          float phase=hash(floor(cells)+seed);
+          float age=fract(0.56*t+phase);
+          float d=length(fract(cells)-0.5+0.11*sin(phase*vec2(65.0,17.0)));
+          float ripple=1.0-smoothstep(0.018,0.115,abs(d-0.38*age));
+          float bubble=(ripple-0.67*(1.0-smoothstep(0.05,0.27,d)))*sin(age*3.14159);
+          crust+=0.53*bubble*smoothstep(0.63,0.95,phase);
+        #endif
         float split=1.0-smoothstep(0.014,0.106,abs(crust-0.72));
         float temp=clamp((core+0.64*crust+split*0.32-0.30)*(0.34+edge*0.71),0.0,1.0);
         vec3 color=mix(vec3(0.044,0.004,0.012),vec3(1.06,0.027,0.001),smoothstep(0.09,0.44,temp));
