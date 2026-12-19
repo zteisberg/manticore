@@ -79,7 +79,7 @@ function setup(t) {
   const room = sceneSetting(scene, -0.55)
   const mat = scene.children.find((o) => o.isGroup)
   const surface = mat.children.find((o) => o.isMesh)
-  return { room, motion, mat, surface }
+  return { scene, room, motion, mat, surface }
 }
 
 test('animated scenes honor reduced motion, switch cleanly and leave felt free of props', async (t) => {
@@ -184,6 +184,52 @@ test('Summer Mill plants all four edges and freezes wind and current with reduce
     obj.addEventListener('dispose', () => released++)
   await room.select(playmats.find((m) => m.color))
   assert.equal(released, 3)
+})
+
+test('themes apply tailored key/fill/rim lighting and Summer Mill builds and disposes practical lights, contact AO and sunbeams', async (t) => {
+  const { scene, room, mat, motion } = setup(t)
+  const hemi = scene.children.find((o) => o.isHemisphereLight)
+  const dirLights = scene.children.filter((o) => o.isDirectionalLight)
+  assert.ok(hemi && dirLights.length === 2)
+  const [key, rim] = dirLights
+
+  await room.select(playmats.find((m) => m.id === 'meadow'))
+  const meadowKey = { color: key.color.getHex(), intensity: key.intensity, y: key.position.y }
+  const meadowHemi = hemi.intensity
+  assert.ok(key.intensity > hemi.intensity * 3)
+
+  const pointLights = []
+  mat.traverse((obj) => {
+    if (obj.isPointLight) pointLights.push(obj)
+  })
+  assert.equal(pointLights.length, 2)
+  const ao = mat.getObjectByName('Contact shadows')
+  const beams = mat.getObjectByName('Corner sunbeams')
+  assert.ok(ao && beams)
+  assert.equal(beams.material.uniforms.uTime.value, 0)
+  room.update(0.25)
+  assert.equal(beams.material.uniforms.uTime.value, 0.25)
+  const lit = pointLights.map((p) => p.intensity)
+  motion.matches = true
+  room.update(0.5)
+  assert.equal(beams.material.uniforms.uTime.value, 0.25)
+  assert.deepEqual(
+    pointLights.map((p) => p.intensity),
+    lit,
+  )
+
+  let released = 0
+  for (const obj of [ao.geometry, ao.material, beams.geometry, beams.material])
+    obj.addEventListener('dispose', () => released++)
+
+  await room.select(playmats.find((m) => m.id === 'hollow'))
+  assert.equal(released, 4)
+  assert.notEqual(key.color.getHex(), meadowKey.color)
+  assert.notEqual(rim.color.getHex(), 0x8cc4f4)
+
+  await room.select(playmats.find((m) => m.color))
+  assert.ok(hemi.intensity > meadowHemi)
+  assert.ok(key.position.y > meadowKey.y)
 })
 
 test('windmill taps accelerate continuously, cap repeated boosts and coast back to idle', async (t) => {

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { mesh } from './paint.js'
+import { reflections } from './model-materials.js'
 
 const { sin, cos, abs } = Math
 const { smoothstep } = T.MathUtils
@@ -50,10 +51,14 @@ export function millStream(parent, maps, time) {
   geometry.computeVertexNormals()
   const material = new T.MeshStandardMaterial({
     map: maps.surfaces,
+    envMap: reflections(),
+    envMapIntensity: 0.96,
     transparent: true,
-    roughness: 0.36,
+    roughness: 0.16,
+    metalness: 0.08,
     depthWrite: false,
   })
+  material.customProgramCacheKey = () => 'mill-stream'
   material.onBeforeCompile = (shader) => {
     shader.uniforms.breeze = time
     shader.vertexShader =
@@ -78,13 +83,15 @@ export function millStream(parent, maps, time) {
         )
     shader.fragmentShader =
       'uniform float breeze;\n' +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
+      shader.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `
       float u = vMapUv.x, z = vMapUv.y;
       float t = breeze;
       float fall = min(abs(z + 3.3), min(abs(z - 1.46), abs(z - 3.75)));
       float rapids = 1.0 - smoothstep(0.04, 0.44, fall);
+      float bridgeShade = 1.0 - 0.72 * (1.0 - smoothstep(0.18, 0.72, abs(z - ${bridgeZ.toFixed(2)})));
       // Advect refracted light downstream. Fold the sample inside the
       // fracture tile of the existing atlas so its edges cannot bleed.
       vec2 p = vec2(u * 0.37, z * 0.51 - t * 0.22);
@@ -92,13 +99,28 @@ export function millStream(parent, maps, time) {
       vec2 tile = abs(fract(p * 0.5) * 2.0 - 1.0);
       float lace = texture2D(map, vec2(0.766) + tile * 0.218).g;
       float ripple = sin(z * 25.0 - 9.0 * t + 4.0 * sin(7.0 * u + p.y * 13.0) + 9.0 * p.x);
-      float glint = smoothstep(0.91, 1.0, ripple) * smoothstep(0.28, 0.92, lace);
+      float sparkle = sin(z * 41.0 - 13.0 * t - 5.0 * u + 3.0 * cos(p.y * 19.0));
+      float glint = (smoothstep(0.89, 1.0, ripple) + 0.85 * smoothstep(0.93, 1.0, sparkle)) * smoothstep(0.24, 0.9, lace) * bridgeShade;
       float foam = rapids * (0.15 + 0.85 * smoothstep(0.12,0.63,lace + ripple * 0.16));
-      vec3 pool = mix(vec3(0.012,0.23,0.245), vec3(0.008,0.071,0.054), u*u);
-      diffuseColor = vec4(pool + vec3(0.57,0.95,0.91) * (lace * lace * 0.33 + foam + glint * 1.6),
-        (0.62 + min(0.38, foam + glint + lace * 0.36)) * (1.0 - smoothstep(0.84,1.0,abs(u))));
+      vec3 pool = mix(vec3(0.012,0.21,0.235), vec3(0.006,0.06,0.052), u*u) * (0.45 + 0.55 * bridgeShade);
+      vec3 causticTint = vec3(0.58, 0.94, 0.88) * (lace * lace * 0.36 * bridgeShade + foam * (0.55 + 0.45 * bridgeShade));
+      vec3 sunGlint = vec3(1.0, 0.92, 0.68) * glint * 1.85;
+      diffuseColor = vec4(pool + causticTint + sunGlint,
+        (0.64 + min(0.36, foam + glint * 0.7 + lace * 0.34)) * (1.0 - smoothstep(0.84,1.0,abs(u))));
     `,
-      )
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `
+      {
+        float fresnel = pow(1.0 - saturate(dot(geometryNormal, geometryViewDir)), 3.2);
+        float underBridge = 1.0 - 0.78 * (1.0 - smoothstep(0.18, 0.72, abs(vMapUv.y - ${bridgeZ.toFixed(2)})));
+        outgoingLight *= 0.46 + 0.54 * underBridge;
+        outgoingLight += vec3(0.45, 0.72, 0.92) * fresnel * 0.38 * underBridge;
+      }
+      #include <opaque_fragment>
+      `,
+        )
   }
   const river = mesh(parent, geometry, material)
   river.name = 'Mill stream'

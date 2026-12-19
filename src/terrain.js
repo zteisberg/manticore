@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
-import { radiance } from './paint.js'
+import { mesh, radiance } from './paint.js'
 import { landscape } from './model-materials.js'
 import { bridgeZ, channel, meadowHeight, millStream } from './mill-stream.js'
 import { millPlants } from './mill-plants.js'
@@ -435,6 +435,141 @@ function verge(part, random) {
   }
 }
 
+// Ground 3D perimeter props into the meadow with a single batched contact AO
+// decal mesh. All footprints sit strictly outside the battlefield and columns.
+function contactShadows(parent, spots) {
+  const positions = [],
+    uvs = [],
+    strengths = [],
+    indices = []
+  for (const [cx, cz, rx, rz, alpha] of spots) {
+    const start = positions.length / 3
+    for (const [du, dv] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ]) {
+      const px = cx + du * rx,
+        pz = cz + dv * rz
+      positions.push(px, meadowHeight(px, pz) + 0.02, pz)
+      uvs.push(du, dv)
+      strengths.push(alpha)
+    }
+    indices.push(start, start + 3, start + 2, start, start + 2, start + 1)
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+  geo.setAttribute('aStrength', new T.Float32BufferAttribute(strengths, 1))
+  geo.setIndex(indices)
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    vertexShader: `
+      attribute float aStrength;
+      varying vec2 vQuad;
+      varying float vStrength;
+      void main() {
+        vQuad = uv;
+        vStrength = aStrength;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec2 vQuad;
+      varying float vStrength;
+      void main() {
+        float d = dot(vQuad, vQuad);
+        if (d > 1.0) discard;
+        float falloff = pow(1.0 - d, 1.85);
+        gl_FragColor = vec4(0.02, 0.045, 0.055, falloff * vStrength);
+      }
+    `,
+  })
+  const decals = mesh(parent, geo, mat)
+  decals.name = 'Contact shadows'
+}
+
+// Soft diagonal golden-hour shafts confined to the outer scenery corners.
+// Fades automatically as the camera pitches toward Overhead view.
+function sunbeams(parent, time) {
+  const positions = [],
+    uvs = [],
+    seeds = [],
+    indices = []
+  const shafts = [
+    // [x, y, z, width, length, yaw, tilt, seed]
+    [-12.05, 1.75, -6.25, 2.35, 3.6, 0.52, -0.58, 0.7],
+    [-11.85, 1.45, 4.75, 2.05, 3.05, 0.48, -0.56, 2.4],
+    [11.35, 1.75, -5.55, 2.25, 3.35, 0.54, -0.58, 4.1],
+  ]
+  const q = new T.Quaternion(),
+    e = new T.Euler(),
+    v = new T.Vector3()
+  for (const [cx, cy, cz, w, h, yaw, tilt, seed] of shafts) {
+    q.setFromEuler(e.set(0, yaw, tilt, 'YXZ'))
+    const start = positions.length / 3
+    for (const [u, s] of [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ]) {
+      v.set((u - 0.5) * w, (s - 0.5) * h, 0).applyQuaternion(q)
+      positions.push(cx + v.x, cy + v.y, cz + v.z)
+      uvs.push(u, s)
+      seeds.push(seed)
+    }
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3)
+  }
+  const geo = new T.BufferGeometry()
+  geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geo.setAttribute('uv', new T.Float32BufferAttribute(uvs, 2))
+  geo.setAttribute('aSeed', new T.Float32BufferAttribute(seeds, 1))
+  geo.setIndex(indices)
+  const mat = new T.ShaderMaterial({
+    uniforms: { uTime: time },
+    transparent: true,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+    side: T.DoubleSide,
+    toneMapped: false,
+    vertexShader: `
+      attribute float aSeed;
+      varying vec2 vUv;
+      varying float vSeed;
+      varying float vPitch;
+      void main() {
+        vUv = uv;
+        vSeed = aSeed;
+        vec4 worldPos = modelMatrix * vec4(position, 1.0);
+        vec3 toCam = normalize(cameraPosition - worldPos.xyz);
+        vPitch = smoothstep(0.14, 0.52, length(toCam.xz));
+        gl_Position = projectionMatrix * viewMatrix * worldPos;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      varying vec2 vUv;
+      varying float vSeed;
+      varying float vPitch;
+      void main() {
+        float across = sin(vUv.x * 3.14159265);
+        float along = smoothstep(0.0, 0.34, vUv.y) * smoothstep(1.0, 0.14, vUv.y);
+        float streaks = 0.62 + 0.38 * sin(vUv.x * 16.0 + vSeed + uTime * 0.35) * cos(vUv.x * 9.0 - vSeed * 1.7 - uTime * 0.22);
+        float alpha = pow(across, 2.0) * along * streaks * vPitch * 0.185;
+        vec3 col = mix(vec3(1.0, 0.78, 0.36), vec3(1.0, 0.94, 0.72), vUv.y);
+        gl_FragColor = vec4(col * alpha, alpha);
+      }
+    `,
+  })
+  const beams = mesh(parent, geo, mat)
+  beams.name = 'Corner sunbeams'
+}
+
 function orchard(part, parent, random, { tick }, maps) {
   const time = { value: 0 }
   tick.push((t) => (time.value = t))
@@ -447,29 +582,36 @@ function orchard(part, parent, random, { tick }, maps) {
     z = -6.51
   part(block, 'plaster', x, 0.62, z, 2.14, 1.23, 1.55)
   part(stonework, 'masonry', x, 0.17, z, 2.25, 0.39, 1.68)
+  const windowGlass = new T.MeshBasicMaterial({ color: 0xffd268, toneMapped: false })
   for (const side of [-1, 1]) {
     part(block, 'tile', x, 1.44, z + side * 0.48, 2.56, 0.15, 1.25, side * 0.62)
     part(block, 'oak', x, 1.09, z + side * 0.92, 2.57, 0.12, 0.1)
     part(block, 'oak', x + side * 1.04, 0.6, z, 0.105, 1.19, 1.68)
     part(block, 'oak', x + 0.67 * side, 0.71, z + 0.78, 0.46, 0.53, 0.06)
-    part(block, 'linen', x + 0.67 * side, 0.71, z + 0.82, 0.34, 0.42, 0.06, 0, 0, 0, 0xffb337)
+    mesh(parent, new T.BoxGeometry(0.34, 0.42, 0.05), windowGlass, x + 0.67 * side, 0.71, z + 0.82)
     part(block, 'oak', x + 0.67 * side, 0.71, z + 0.86, 0.045, 0.46, 0.06)
     part(block, 'oak', x + 0.67 * side, 0.71, z + 0.86, 0.36, 0.036, 0.06)
-    radiance(parent, 0xffb536, 0.89, x + 0.67 * side, 0.72, z + 0.92, 0.89)
+    radiance(parent, 0xffb536, 1.18, x + 0.67 * side, 0.72, z + 0.94, 0.94)
     for (let i = 0; i < 5; i++)
       part(block, 'oak', x + side * 1.074, 1.24 + 0.1 * i, z, 0.08, 0.11, 1.52 - i * 0.28)
   }
+  const hearth = new T.PointLight(0xff9b32, 6.0, 6.0, 1.65)
+  hearth.position.set(x, 0.9, z + 1.32)
+  parent.add(hearth)
+  tick.push((t) => (hearth.intensity = 5.6 + 0.55 * sin(t * 5.4) + 0.35 * cos(t * 11.2)))
   part(block, 'oak', x, 0.47, z + 0.78, 0.43, 0.94, 0.11)
   part(berry, 'brass', x + 0.14, 0.46, z + 0.86, 0.042, 0.042, 0.042)
   part(block, 'masonry', x + 0.68, 1.98, z, 0.28, 0.92, 0.32)
   part(stonework, 'granite', x + 0.68, 2.44, z, 0.37, 0.13, 0.41)
-  for (const [px, pz, s] of [
+  const trees = [
     [-12.28, -6.89, 1.1],
     [-12.63, -2.97, 0.63],
     [-12.32, 4.98, 0.69],
     [8.26, -7.56, 0.84],
     [11.67, 6.69, 0.71],
-  ]) {
+  ]
+  for (const [px, pz, s] of trees) {
+    const crown = [px, 1.08 * s, pz]
     part(tower, 'bark', px, 0.74 * s, pz, 0.19 * s, 1.52 * s, 0.19 * s)
     for (let i = 0; i < 7; i++) {
       const a = i * 2.4
@@ -499,10 +641,13 @@ function orchard(part, parent, random, { tick }, maps) {
           random() * 1.42,
           b,
           random() * 0.38,
+          0xffffff,
+          crown,
         )
       }
     }
-    for (let j = 0; j < 9; j++) part(spray, 'apple', px, 1.68 * s, pz, 0.93 * s, s, 0.88 * s, 0.58, j * 2.4)
+    for (let j = 0; j < 9; j++)
+      part(spray, 'apple', px, 1.68 * s, pz, 0.93 * s, s, 0.88 * s, 0.58, j * 2.4, 0, 0xffffff, crown)
     for (let i = 0; i < 12; i++) {
       const a = i * 2.4
       const x = px + 0.84 * s * sin(a),
@@ -512,6 +657,13 @@ function orchard(part, parent, random, { tick }, maps) {
       part(berry, 'linen', x, y, z, 0.146 * s, 0.15 * s, 0.146 * s, 0, a, 0, i % 3 ? 0xff5130 : 0xffbf42)
     }
   }
+  contactShadows(parent, [
+    [x, z, 1.24, 0.96, 0.62],
+    [10.24, -4.88, 0.44, 0.44, 0.5],
+    [11.14, 1.27, 1.02, 1.02, 0.58],
+    ...trees.map(([px, pz, s]) => [px, pz, 0.72 * s, 0.72 * s, 0.52]),
+  ])
+  sunbeams(parent, time)
 }
 
 // Wind-scoured ridges and strata. Build snow from the very same vertices
