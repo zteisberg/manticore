@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { meadowHeight } from './mill-stream.js'
 
 // The playing plane is XY here, with +Z up. The tabletop rotates it into
 // world space. Keep the original UV scale even where the corners turn.
@@ -95,6 +96,20 @@ export function playmatGeometry(theme) {
     return { cx, cy, nx, ny, r, lift, chip, swell }
   })
   // Flat center, gently rising shoulder, then a rounded lip.
+  const meadow = id === 'meadow'
+  if (meadow) {
+    // Subdivide just the perimeter. Nested scaled copies keep all triangles
+    // facing up through the bends of the stream and around the corners.
+    for (let i = 0; i < 32; i++) {
+      const scale = 0.74 + (0.26 * i) / 32
+      for (const { cx, cy, nx, ny } of contour) {
+        const x = (cx + nx * (radius - 0.96)) * scale
+        const y = (cy + ny * (radius - 0.96)) * scale
+        face.vertex(x, y, meadowHeight(x, -y), white)
+      }
+      face.ring(path.length)
+    }
+  }
   for (const [inset, rise, shade] of [
     [1.22, 0, 1],
     [0.96, 0, 1],
@@ -103,9 +118,12 @@ export function playmatGeometry(theme) {
     [0.095, 0.96, 1.09],
     [0.04, 0.76, 0.81],
   ]) {
+    if (meadow && inset > 0.96) continue
     for (const { cx, cy, nx, ny, r, lift } of contour) {
       const d = radius - inset - (radius - r) * Math.max(0, (0.96 - inset) / 0.92)
-      face.vertex(cx + nx * d, cy + ny * d, lift * rise, white.clone().multiplyScalar(shade))
+      const x = cx + nx * d,
+        y = cy + ny * d
+      face.vertex(x, y, meadow ? meadowHeight(x, -y) : lift * rise, white.clone().multiplyScalar(shade))
     }
     face.ring(path.length)
   }
@@ -126,7 +144,8 @@ export function playmatGeometry(theme) {
     for (const { cx, cy, nx, ny, r, lift, chip, swell } of contour) {
       const rough = rocky ? chip * 0.15 * Math.sin(Math.PI * level) : 0
       const d = r + out + rough
-      const z = lift * 0.76 * (1 - level) - depth * level
+      const top = meadow ? meadowHeight(cx + nx * (r - 0.04), -cy - ny * (r - 0.04)) : lift * 0.76
+      const z = top * (1 - level) - depth * level
       const tint = base.clone().lerp(accent, trim * (rocky ? 0.65 + 0.35 * swell : 1))
       wall.vertex(cx + nx * d, cy + ny * d, z, tint.multiplyScalar(light * (rocky ? 1 + chip * 0.45 : 1)))
     }
