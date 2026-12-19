@@ -110,7 +110,7 @@ export function playmatContour({ id, color }) {
   const tailored = Boolean(color) || id === 'classic'
   const chart = id === 'tides'
   const radius = tailored ? 1.26 : chart ? 1.55 : 2.12
-  const path = outline(radius, chart ? 1 : 0, chart ? 10 : 1)
+  const path = outline(radius, chart ? 1 : 0, chart ? 10 : id === 'caldera' ? 3 : 1)
   const wear = chart && tornPaper(path.length)
   // Periodic detail meets cleanly at the seam and stays put on reload.
   const contour = path.map(([cx, cy, nx, ny], i) => {
@@ -118,7 +118,7 @@ export function playmatContour({ id, color }) {
     const ripple = (k) => Math.sin(k * a)
     const swell = 0.55 * ripple(9) + 0.26 * ripple(17) + 0.19 * ripple(31)
     const chip = 0.5 * ripple(44) + 0.3 * ripple(83) + 0.2 * ripple(113)
-    const inset = tailored
+    let inset = tailored
       ? 0.02
       : chart
         ? 0.105 * (1 + swell + chip) + wear[i]
@@ -128,7 +128,20 @@ export function playmatContour({ id, color }) {
     const rise = chart
       ? Math.max(0, 0.086 + 0.13 * swell + 0.037 * chip + 0.21 * Math.abs(nx * ny))
       : (hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
-    const lift = id === 'frost' ? 0 : tailored ? 0.025 : rise
+    let lift = id === 'frost' ? 0 : tailored ? 0.025 : rise
+    // The same low sill carries the lava sheet over the face and down
+    // the wall. Keep the broken outline between the four outlets.
+    if (id === 'caldera') {
+      const distance =
+        ny === -1
+          ? Math.min(Math.abs(cx + 10.98), Math.abs(cx - 10.37))
+          : Math.abs(nx) === 1
+            ? Math.abs(cy + nx * 2.46)
+            : Infinity
+      const spill = 1 - T.MathUtils.smoothstep(distance, 0.56, 1.21)
+      inset = T.MathUtils.lerp(inset, 0.26 + chip * 0.05, spill)
+      lift = T.MathUtils.lerp(lift, 0.058, spill)
+    }
     // Leave a little width between rows even in the deepest notch.
     const extension = id === 'frost' ? mountainFootprint(cx, ny) : 0
     const r = radius - T.MathUtils.clamp(inset, 0, 0.84) + extension
@@ -207,6 +220,7 @@ export function playmatGeometry(theme) {
     }
     return { face: face.finish(), wall: wall.finish(), depth }
   }
+  const geology = []
   // Continue from the exact last row of the face. The lower rows narrow
   // toward the foot, leaving a dark undercut and a separate binding.
   for (const [out, level, light, trim] of [
@@ -223,7 +237,14 @@ export function playmatGeometry(theme) {
   ]) {
     for (const { cx, cy, nx, ny, r, lift, chip, swell } of contour) {
       const rough = rocky ? chip * 0.15 * Math.sin(Math.PI * level) : 0
-      const d = r + out + rough
+      let d = r + out + rough
+      if (id === 'caldera') {
+        const phase = 3.7 * (cx + nx * r) + 5.3 * (cy + ny * r) + 2.8 * chip
+        const fault = Math.abs(Math.sin(phase + level * 1.47))
+        const glow = 1 - T.MathUtils.smoothstep(fault, 0, 0.33)
+        d += Math.sin(Math.PI * level) * (0.08 * Math.sin(phase * 2.5 + level) - 0.11 * glow)
+        geology.push(glow * (0.44 + 0.21 * swell), level, 0.11 + glow * 0.67)
+      }
       const top = meadow ? meadowHeight(cx + nx * (r - 0.04), -cy - ny * (r - 0.04)) : lift * 0.76
       const z = top * (1 - level) - depth * level
       const tint = base.clone().lerp(accent, trim * (rocky ? 0.65 + 0.35 * swell : 1))
@@ -231,5 +252,16 @@ export function playmatGeometry(theme) {
     }
     wall.ring(contour.length)
   }
-  return { face: face.finish(), wall: wall.finish(), depth }
+  const rock = wall.finish()
+  if (geology.length) {
+    rock.setAttribute('geology', new T.Float32BufferAttribute(geology, 3))
+    const { position, uv } = rock.attributes
+    for (let i = 0; i < position.count; i++)
+      uv.setXY(
+        i,
+        T.MathUtils.pingpong(0.68 * (position.getX(i) + position.getY(i))),
+        T.MathUtils.pingpong(position.getZ(i)),
+      )
+  }
+  return { face: face.finish(), wall: rock, depth }
 }

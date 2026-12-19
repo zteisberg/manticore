@@ -2,6 +2,7 @@ import * as T from 'three'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
 import { mesh, radiance } from './paint.js'
 import { lavaBurst, pulse } from './playmat-effects.js'
+import { lavaFlows } from './caldera-flows.js'
 import { basalt, molten } from './caldera-materials.js'
 
 const { abs, cos, sin, PI } = Math
@@ -11,7 +12,7 @@ const noise = new ImprovedNoise()
 
 // A radial section descends into the mouth, rises to a broken lip, then
 // follows the lava gullies out onto the apron. The notch faces the spillway.
-function crater(side, summit, seed) {
+function crater(side, summit, seed, drainsSide) {
   const columns = summit ? 160 : 96,
     rows = summit ? 54 : 28
   const g = new T.PlaneGeometry(1, 1, columns, rows)
@@ -32,13 +33,15 @@ function crater(side, summit, seed) {
       const ridge = 0.12 * sin(7 * a + seed) + 0.065 * sin(13 * a + seed) + 0.33 * u + 0.13 * fracture
       const seam = abs(sin(a * 4 + seed + u * 1.1 + 0.31 * fracture + 0.57 * t))
       const ravine = 1 - smoothstep(seam, 0.02, 0.39)
-      const spill = smoothstep(dz, 0.9, 0.988)
+      const outlet = drainsSide ? smoothstep(dx * side, 0.87, 0.982) : 0
+      const inlet = summit ? 0 : smoothstep(-dz, 0.85, 0.992)
+      const spill = Math.max(smoothstep(dz, 0.87, 0.99), inlet, outlet)
       const crown =
         level +
         (summit ? 0.31 : 0.16) +
         ridge * (summit ? 0.48 : 0.36) +
         (summit ? 0.127 * sin(2 * a + seed) - 0.094 * dz : 0)
-      const lip = lerp(crown, level - 0.035, spill)
+      const lip = lerp(crown, level - 0.105 - 0.054 * inlet, spill)
       const shape = 1 + 0.052 * sin(3 * a + seed) + 0.034 * cos(a * 5) + 0.053 * u
       const rim = summit ? 0.72 : 0.93
       const radius = lerp(summit ? 0.41 : 0.63, rim, wall) + slope * (summit ? 1.08 : 0.39)
@@ -54,8 +57,7 @@ function crater(side, summit, seed) {
       p.setXYZ(k, x, y, z)
       uv.setXY(k, T.MathUtils.pingpong(0.66 * x + 0.41 * z), T.MathUtils.pingpong(0.72 * y + 0.34 * z))
       const vein = (1 - smoothstep(seam, 0.038, 0.208)) * (1 - smoothstep(slope, 0.36, 0.99))
-      const stream = smoothstep(dz, 0.978, 0.999)
-      const heat = Math.max(vein, stream, 1 - smoothstep(t, 0.1, 0.23))
+      const heat = Math.max(vein, 1 - smoothstep(t, 0.1, 0.23))
       vents.push(heat, t, 1.4 * (1 - smoothstep(t, 0.18, 0.48)) + ravine * 0.64 + spill * 0.8)
     }
   }
@@ -73,8 +75,8 @@ function fountain(parent, random) {
     return {
       delay: random() ** 1.63 * 1.08,
       dx: cos(a) * speed * 0.78,
-      dz: sin(a) * speed,
-      vy: 4.6 + random() * 5.9,
+      dz: 0.94 + sin(a) * speed,
+      vy: 4.6 + random() * 5.24,
       r: 0.016 + 0.069 * random(),
     }
   })
@@ -141,7 +143,7 @@ function plume(parent, clock, pressure, side) {
         float r=0.1+0.36*life;
         vec3 p=vec3(r*cos(angle)-0.59*life*life,life*(1.86+pressure*1.74),r*sin(angle)-life*0.39);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
-        gl_PointSize=(0.5+position.y)*(150.0+life*1250.0)/gl_Position.w;
+        gl_PointSize=(0.5+position.y)*(480.0+life*1850.0)/gl_Position.w;
       }`,
       fragmentShader: `
       varying float life,angle,power;
@@ -150,7 +152,7 @@ function plume(parent, clock, pressure, side) {
         float r=length(q)+0.084*sin(8.0*q.x+angle)*sin(q.y*11.0-angle);
         float opacity=(1.0-smoothstep(0.03,0.97,r))*sin(life*3.14159);
         vec3 color=mix(vec3(1.0,0.35,0.049),vec3(0.21,0.15,0.18),smoothstep(0.06,0.55,life));
-        gl_FragColor=vec4(color,opacity*(0.26+0.13*power));
+        gl_FragColor=vec4(color,opacity*(0.29+0.12*power));
       }`,
     }),
   )
@@ -164,7 +166,7 @@ function vent(parent, maps, effects, clock, random, side, x, z, summit) {
   root.position.set(x, 0, z)
   parent.add(root)
   const pressure = { value: 0 }
-  const { g, level } = crater(side, summit, summit ? (side > 0 ? 1.7 : 4.62) : x + z)
+  const { g, level } = crater(side, summit, summit ? (side > 0 ? 1.7 : 4.62) : x + z, !summit && z < 5)
   const rock = mesh(root, g, basalt(maps, clock, pressure))
   rock.name = 'Crater wall'
   const cx = summit ? side * 0.16 : 0
@@ -225,14 +227,16 @@ function vent(parent, maps, effects, clock, random, side, x, z, summit) {
     light.intensity = 4.1 + 0.82 * sin(t * 4 + side) + 10 * heat + 18 * burst
     erupt(age)
   })
+  return pressure
 }
 
 export function caldera(parent, maps, effects, random) {
   const clock = { value: 0 }
   effects.tick.push((t) => (clock.value = t))
-  for (const side of [-1, 1]) {
-    vent(parent, maps, effects, clock, random, side, side * 11.68, side === 1 ? -5.14 : -5.56, true)
+  const west = vent(parent, maps, effects, clock, random, -1, -11.68, -5.56, true)
+  const east = vent(parent, maps, effects, clock, random, 1, 11.68, -5.14, true)
+  for (const side of [-1, 1])
     vent(parent, maps, effects, clock, random, side, side * 11.16, side * 2.46, false)
-  }
   vent(parent, maps, effects, clock, random, 1, 11.29, 6.41, false)
+  lavaFlows(parent, maps, clock, west, east)
 }
