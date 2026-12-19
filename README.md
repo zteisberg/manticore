@@ -40,7 +40,9 @@ Cockatrice diagnostics apply to that launched client until it exits, even if you
 
 Open **Settings** from the main menu or table and pick a playmat. The choice takes effect immediately for your view and is saved in the current browser or desktop profile. Astrolabe is the original candlelit table.
 
-Choose Ghostlight for haunted ruins, Corsair’s Chart for a pirate voyage, Summer Mill for a sunny orchard, Caldera for lava pools or Frostfall for glacial ice. Press **C** to cycle to Cinematic for a closer look at the raised scenery and sculpted edges. The scenery pauses when your system requests reduced motion. For a simpler table, choose Slate, Navy, Pine or Wine felt. The playmat grid and board layout work with every option.
+Each illustrated playmat has an animated sky. Watch the stars twinkle over Astrolabe, mist drift through Ghostlight’s ruins or sunlight glint on the sea around Corsair’s Chart. Summer Mill has shifting afternoon light, Caldera has rising embers and Frostfall has a shimmering aurora.
+
+Press **C** to cycle to Cinematic and zoom out to see more of the horizon. The sky and scenery pause when your system requests reduced motion. For a simpler table, choose Slate, Navy, Pine or Wine felt. The playmat grid and board layout work with every option.
 
 Click or tap the scenery around the edges. Tap the windmill again to build speed, coax a spray of lava from a crater, rock the ship or spin its compass. Try the butterflies, candles, coins, floating gems and ice crystals too. These effects stay local to your view and leave your selected cards alone.
 
