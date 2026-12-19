@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
 import { mesh, radiance } from './paint.js'
+import { lavaLake, lakeVents } from './caldera-lake.js'
 import { basalt, molten } from './caldera-materials.js'
 
 const { smoothstep, lerp, pingpong } = T.MathUtils
@@ -87,7 +88,7 @@ function channel(parent, stone, clock, pressure, sections, outlet = false) {
   bank.setAttribute('geology', new T.Float32BufferAttribute(geology, 3))
   bank.computeVertexNormals()
   mesh(parent, bank, stone).name = 'Basalt gorge'
-  const current = mesh(parent, flow, molten(clock, pressure, seed, true))
+  const current = mesh(parent, flow, molten(clock, pressure, seed, 'stream'))
   current.name = outlet ? 'Side spill' : sections.at(-1)[1] < 0 ? 'Front spill' : 'Lava fall'
   current.renderOrder = 1
 }
@@ -146,13 +147,14 @@ function spray(parent, clock, sources) {
   parent.add(sparks)
 }
 
-export function lavaFlows(parent, maps, clock, west, east) {
+export function lavaFlows(parent, maps, clock, west, east, effects) {
   spray(parent, clock, [
     [-13.96, -0.51, -2.46, -1, 0],
     [13.96, -0.51, 2.46, 1, 0],
     [-10.98, -0.51, 8.99, 0, 1],
     [10.36, -0.51, 8.99, 0, 1],
     [-11.29, 0.47, -3, 0, 0],
+    ...lakeVents.map(([x, z]) => [x, 0.31, z, 0, 0]),
     [11.82, 0.76, -2.19, 0, 0],
     [11.22, 0.42, 1.94, 0, 0],
     [11.3, 0.43, 5.97, 0, 0],
@@ -218,24 +220,16 @@ export function lavaFlows(parent, maps, clock, west, east) {
   run([
     [-11.16, 0.4, -2.31, 0.16],
     [-11.18, 0.48, -1.62, 0.29],
-    [-11.39, 0.45, -1.19, 0.42],
-    [-11.89, 0.41, -0.78, 0.43],
-    [-12.12, 0.39, -0.24, 0.29],
-    [-12.07, 0.38, 0.13, 0.3],
-    [-11.53, 0.36, 0.58, 0.54],
-    [-11.04, 0.34, 1.11, 0.41],
-    [-10.89, 0.33, 1.54, 0.33],
-    [-11.22, 0.31, 2.06, 0.4],
-    [-11.94, 0.28, 2.75, 0.56],
-    [-12.08, 0.26, 3.37, 0.39],
-    [-11.86, 0.25, 3.87, 0.29],
-    [-11.47, 0.24, 4.31, 0.31],
-    [-11.59, 0.23, 4.91, 0.54],
-    [-11.98, 0.22, 5.5, 0.46],
-    [-11.73, 0.21, 6.03, 0.49],
-    [-11.11, 0.2, 6.76, 0.31],
-    [-10.79, 0.19, 7.42, 0.53],
-    [-10.94, 0.17, 8.06, 0.42],
+    [-11.39, 0.41, -1.23, 0.36],
+    [-11.46, 0.31, -1.05, 0.42],
+    [-11.53, 0.21, -0.78, 0.4],
+  ])
+  lavaLake(parent, stone, clock, west, effects)
+  run([
+    [-11.14, 0.22, 6.52, 0.19],
+    [-11.04, 0.304, 6.96, 0.33],
+    [-10.97, 0.282, 7.43, 0.43],
+    [-10.94, 0.21, 8.06, 0.42],
     [-10.98, 0.188, 8.55, 0.31],
     [-10.98, 0.107, 8.78, 0.29],
     [-10.98, -0.31, 8.97, 0.26],

@@ -132,6 +132,12 @@ export function playmatContour({ id, color }) {
     // The same low sill carries the lava sheet over the face and down
     // the wall. Keep the broken outline between the four outlets.
     if (id === 'caldera') {
+      // Support the broad western basin beyond the old riverbank.
+      if (nx === -1) {
+        const lake = T.MathUtils.smoothstep(-cy, -1.6, 0) * (1 - T.MathUtils.smoothstep(-cy, 5.4, 6.78))
+        inset = T.MathUtils.lerp(inset, 0.13 + 0.08 * chip, lake)
+        lift = T.MathUtils.lerp(lift, rise * 0.32, lake)
+      }
       const distance =
         ny === -1
           ? Math.min(Math.abs(cx + 10.98), Math.abs(cx - 10.37))
