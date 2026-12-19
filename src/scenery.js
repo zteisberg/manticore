@@ -35,6 +35,8 @@ const lighting = {
     vec2 patchUv = abs(fract(p*vec2(0.041,0.052)+0.5)*2.0-1.0);
     vec3 ink = texture2D(map, vec2(0.592,0.226) + patchUv * vec2(0.115,0.246)).rgb;
     vec3 sea = mix(painted, ink, bay);
+    float harbor = length((p-vec2(-11.78,-1.03))/vec2(1.17,0.75));
+    sea = mix(sea,ink*vec3(1.0,2.45,1.91),1.0-smoothstep(0.78,1.16,harbor));
     // Continue the dotted course through the opening in the rock.
     float channel = 1.0-smoothstep(0.63,1.09,passage);
     float course = abs(p.x+11.98-0.26*sin(2.4*p.y+2.2));

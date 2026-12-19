@@ -1,7 +1,6 @@
 import * as T from 'three'
 import { chartCliffs } from './chart-cliffs.js'
 import { mesh, radiance } from './paint.js'
-
 import { lavaBurst } from './playmat-effects.js'
 import { chartWater, coastline } from './chart-water.js'
 
@@ -16,8 +15,48 @@ const stalk = new T.CylinderGeometry(0.52, 1, 1, 8, 6)
 const frond = new T.PlaneGeometry(1, 1, 4, 8)
 const roof = new T.CylinderGeometry(0.36, 1, 1, 4).rotateY(PI / 4)
 const portal = new T.TorusGeometry(1, 0.18, 6, 18, PI)
+const rib = new T.TorusGeometry(1, 0.023, 5, 18, PI)
+const hibiscus = new T.SphereGeometry(1, 12, 7)
+const blade = new T.SphereGeometry(1, 8, 5)
+for (const g of [hibiscus, blade]) {
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      t = (p.getZ(i) + 1) / 2
+    const fold =
+      g === blade
+        ? 0.22 * sin(PI * t) - 0.18 * Math.abs(x)
+        : 0.38 * t + 0.16 * x * x + 0.059 * sin(9 * x + 2 * t)
+    p.setXYZ(i, x * (g === blade ? 0.24 : 0.57 * t ** 0.6), fold + p.getY(i) * 0.044, t)
+  }
+  g.computeVertexNormals()
+}
 const lantern = new T.CylinderGeometry(0.65, 1, 1, 20)
 const coin = new T.CylinderGeometry(1, 1, 1, 12)
+// Cut straight through the quayside arcade. Looking down the street
+// reveals the water and the shaded entrances behind the colonnade.
+const arcade = new T.Shape()
+arcade.moveTo(-0.51, 0)
+arcade.lineTo(-0.51, 1)
+arcade.lineTo(0.51, 1)
+arcade.lineTo(0.51, 0)
+arcade.lineTo(0.41, 0)
+arcade.absarc(0, 0.44, 0.41, 0, PI, false)
+arcade.lineTo(-0.41, 0)
+arcade.closePath()
+const vault = new T.ExtrudeGeometry(arcade, { depth: 1, bevelEnabled: false, curveSegments: 9 }).translate(
+  0,
+  0,
+  -0.5,
+)
+const canvasRoof = new T.PlaneGeometry(1, 1, 4, 10)
+const cloth = canvasRoof.attributes.position
+for (let i = 0; i < cloth.count; i++) {
+  const u = cloth.getX(i),
+    v = 0.5 - cloth.getY(i)
+  cloth.setXYZ(i, u, 0.25 - 0.57 * v - 0.13 * sin(PI * v) - 0.12 * (1 - 4 * u * u) * v ** 12, v - 0.5)
+}
+canvasRoof.computeVertexNormals()
 
 // Bend trunks and fold the fronds along their midribs. The leaf atlas has
 // clear space between pinnae, letting the sun through the crown.
@@ -32,60 +71,122 @@ for (const g of [stalk, frond]) {
   g.computeVertexNormals()
 }
 
-function harbor(part, x, z, side) {
+function harbor(build, x, z, side) {
   // The harbors face the near player. Stagger their streets on either side
   // of a domed customs house and an arcaded waterfront.
-  function house(dx, dz, w, h, d, paint, cupola = false) {
+  function house(dx, dz, w, h, d, paint, style = 'shop', yaw = 0) {
     const px = x + side * dx,
       pz = z + dz,
       top = 0.32 + h
+    const cupola = style === 'dome'
+    // Keep facade details registered as individual houses turn to face the bay.
+    function part(g, finish, u, y, v, w, h, d, rx = 0, ry = 0, rz = 0, color) {
+      const a = yaw * side
+      build(
+        g,
+        finish,
+        px + cos(a) * (u - px) + sin(a) * (v - pz),
+        y,
+        pz + cos(a) * (v - pz) - sin(a) * (u - px),
+        w,
+        h,
+        d,
+        rx,
+        ry + a,
+        rz,
+        color,
+      )
+    }
     part(box, 'plaster', px, 0.32 + h / 2, pz, w, h, d)
     part(box, 'masonry', px, 0.36, pz, w + 0.055, 0.1, d + 0.05)
     part(box, 'sand', px, top - 0.024, pz, w + 0.063, 0.08, d + 0.067)
     if (cupola) {
       part(dome, 'tile', px, top, pz, w * 0.57, w * 0.49, w * 0.57, 0, 0, 0, paint)
+      for (let i = 0; i < 5; i++) {
+        part(rib, 'brass', px, top, pz, w * 0.58, w * 0.51, w * 0.58, 0, (PI * i) / 5)
+      }
+      part(box, 'sand', px, top - 0.36, pz, w + 0.067, 0.047, d + 0.067)
+      part(box, 'oak', px, top - 0.39, pz, w + 0.037, 0.032, d + 0.037)
       part(post, 'brass', px, top + w * 0.5, pz, 0.018, 0.22, 0.018)
       part(round, 'brass', px, top + w * 0.61, pz, 0.042, 0.052, 0.042)
     } else {
       part(roof, 'tile', px, top + 0.103, pz, (w + 0.13) * 0.71, 0.24, (d + 0.13) * 0.71, 0, 0, 0, paint)
       part(box, 'tile', px, top + 0.222, pz, w * 0.48, 0.036, 0.065)
       part(box, 'masonry', px + w * 0.29, top + 0.2, pz - 0.08, 0.093, 0.29, 0.1)
+      part(box, 'tile', px + w * 0.29, top + 0.351, pz - 0.08, 0.124, 0.031, 0.126)
     }
     const front = pz + d / 2
     for (const s of [-1, 1]) {
       const wx = px + s * w * 0.25
-      part(box, 'oak', wx, top - 0.19, front, 0.111, 0.182, 0.026, 0, 0, 0, 0x4e4137)
+      part(box, 'oak', wx, top - 0.19, front, 0.109, 0.166, 0.026, 0, 0, 0, 0x342023)
+      part(round, 'oak', wx, top - 0.116, front, 0.055, 0.064, 0.018, 0, 0, 0, 0x342023)
+      part(portal, 'sand', wx, top - 0.119, front + 0.007, 0.062, 0.067, 0.098)
       part(box, 'linen', wx, top - 0.19, front + 0.015, 0.073, 0.13, 0.012, 0, 0, 0, 0xffc465)
       part(box, 'oak', px + (s * w) / 2, top - 0.19, pz, 0.03, 0.16, 0.115, 0, 0, 0, 0x34201b)
       part(box, 'oak', wx, top - 0.285, front + 0.02, 0.143, 0.03, 0.058)
     }
     part(box, 'oak', px, 0.49, front, 0.185, 0.32, 0.044, 0, 0, 0, 0x694832)
     part(portal, 'sand', px, 0.61, front + 0.03, 0.111, 0.128, 0.14)
-    if (!cupola) {
+    if (style === 'shop') {
       for (let j = -3; j <= 3; j++)
         part(
-          box,
+          canvasRoof,
           'linen',
           px + (j * w) / 8,
           0.74,
           front + 0.115,
           w / 8,
-          0.025,
+          0.15,
           0.28,
-          0.34,
           0,
           0,
-          j % 2 ? 0xffefd0 : 0xd83e22,
+          0,
+          j % 2 ? 0xffefd0 : side < 0 ? 0xd83e22 : 0xf5ba64,
         )
       for (const s of [-1, 1]) part(post, 'oak', px + s * w * 0.414, 0.5, front + 0.23, 0.015, 0.4, 0.015)
+    } else if (style === 'balcony') {
+      part(box, 'oak', px, top - 0.32, front + 0.064, w + 0.039, 0.035, 0.18)
+      part(box, 'oak', px, top - 0.19, front + 0.143, w + 0.039, 0.018, 0.025)
+      for (let i = -4; i <= 4; i++)
+        part(post, 'brass', px + (i * w) / 8, top - 0.25, front + 0.142, 0.009, 0.13, 0.009)
     }
   }
-  house(0.67, -0.36, 0.61, 0.89, 0.6, 0xffad72)
-  house(-0.56, -0.37, 0.58, 0.73, 0.53, 0xf46246)
-  house(0, -0.27, 0.54, 1.24, 0.57, side === 1 ? 0xcc493c : 0xffba64, true)
-  house(0.48, 0.29, 0.69, 0.67, 0.47, 0xff8062)
-  house(-0.32, 0.32, 0.71, 0.69, 0.56, 0xffc57a)
-  part(box, 'masonry', x, 0.224, z + 0.8, 1.91, 0.27, 0.36)
+  if (side < 0) {
+    house(0.61, -0.24, 0.425, 1.27, 0.45, 0xffc361, 'dome', -0.12)
+    house(0.031, -0.43, 0.636, 1.04, 0.48, 0xffbe75, 'balcony')
+    house(-0.59, -0.36, 0.47, 0.727, 0.39, 0xba6454, 'shop', 0.2)
+    house(-0.45, 0.238, 0.51, 0.764, 0.402, 0xff976e, 'shop', 0.14)
+    house(0.753, 0.32, 0.389, 0.599, 0.34, 0xff925f, 'shop', -0.247)
+  } else {
+    house(0.29, -0.184, 0.39, 1.205, 0.442, 0xb03735, 'dome')
+    house(-0.392, -0.53, 0.49, 0.944, 0.487, 0xea564a, 'balcony', 0.15)
+    house(-0.658, 0.105, 0.47, 0.785, 0.437, 0xe06252, 'balcony', 0.24)
+    house(0.784, -0.14, 0.38, 0.74, 0.41, 0xffbe6c, 'balcony', -0.16)
+    house(0.589, 0.39, 0.58, 0.654, 0.35, 0xf2593e, 'shop', -0.17)
+  }
+  const part = build
+  const plaza = x + (side < 0 ? -0.155 : 0.019)
+  for (let i = -1; i <= 1; i++) {
+    const u = plaza + i * 0.24
+    part(vault, 'plaster', u, 0.31, z + 0.314, 0.24, 0.348, 0.29)
+    part(portal, 'sand', u, 0.461, z + 0.464, 0.103, 0.143, 0.071)
+  }
+  part(box, 'tile', plaza, 0.682, z + 0.314, 0.781, 0.052, 0.369)
+  part(box, 'plaster', plaza, 0.74, z + 0.483, 0.78, 0.079, 0.048)
+  part(box, 'masonry', x, 0.183, z + 0.818, 1.91, 0.306, 0.374)
+  part(box, 'sand', x, 0.334, z + 0.816, 1.968, 0.041, 0.418)
+  for (let i = 0; i < 5; i++)
+    part(box, 'sand', x - side * 0.155, 0.295 - i * 0.052, z + 1.046 + 0.057 * i, 0.32, 0.087, 0.102)
+  for (const [offset, distance] of [
+    [-0.82, 0.71],
+    [-0.72, 0.81],
+    [0.47, 0.832],
+    [0.59, 0.75],
+  ]) {
+    const px = x + offset * side
+    part(post, 'oak', px, 0.419, z + distance, 0.052, 0.143, 0.052)
+    for (const y of [0.377, 0.46]) part(post, 'brass', px, y, z + distance, 0.057, 0.016, 0.057)
+  }
   for (const [offset, length] of [
     [-0.62, 9],
     [0.28, 13],
@@ -97,7 +198,7 @@ function harbor(part, x, z, side) {
         box,
         'oak',
         px,
-        0.275,
+        0.309,
         pz,
         0.33 + 0.025 * sin(j * 6),
         0.051,
@@ -155,7 +256,7 @@ function pennant(part, parent, tick) {
   const flag = mesh(
     parent,
     cloth,
-    new T.MeshStandardMaterial({ color: 0xd22618, side: T.DoubleSide }),
+    new T.MeshStandardMaterial({ color: 0xd22618, emissive: 0x700a02, side: T.DoubleSide }),
     -11.99,
     2.32,
     3.27,
@@ -346,34 +447,80 @@ export function archipelago(part, parent, random, effects, rocks, volcano, maps)
   }
   function flowers(x, y, z, s) {
     if (y > 0.4) y = ground(x, z)
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4,
-        r = s * random() * 0.28
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.4
+      const len = s * (0.31 + 0.26 * random())
+      part(
+        blade,
+        'linen',
+        x,
+        y - 0.029,
+        z,
+        len,
+        len,
+        len,
+        -0.08 - 0.47 * random(),
+        a,
+        0.22 * cos(a),
+        [0x508027, 0x95b329, 0x386523, 0x729d2c][i % 4],
+      )
+    }
+    for (let i = 0; i < 5; i++) {
+      const a = i * 2.4
+      const r = i === 0 ? 0 : s * (0.17 + random() * 0.153)
       const u = x + r * cos(a),
         v = z + r * sin(a)
-      part(round, 'moss', u, y, v, s * 0.16, s * 0.16, s * 0.16)
-      const size = s * (0.05 + random() * 0.062)
+      const h = s * (i ? 0.19 : 0.28)
+      const size = s * (i ? 0.118 + random() * 0.058 : 0.208)
+      part(post, 'bark', u, y + h / 2 - 0.066, v, 0.012, h + 0.18, 0.012)
       for (let j = 0; j < 5; j++) {
-        const b = (j * tau) / 5
+        const b = a + (j * tau) / 5
         part(
-          round,
+          hibiscus,
           'linen',
-          u + size * cos(b),
-          y + 0.17 * s,
-          v + size * sin(b),
-          size * 0.79,
-          size * 0.39,
+          u,
+          y + h,
+          v,
           size,
-          0.41,
-          -b + PI / 2,
-          0,
-          i % 3 ? 0xff492d : 0xff7297,
+          size,
+          size,
+          0.23 * sin(a + b),
+          b,
+          0.3,
+          i % 3 ? 0xff4828 : 0xff2f57,
         )
       }
-      part(round, 'linen', u, y + 0.193 * s, v, size * 0.62, size * 0.6, size * 0.62, 0, 0, 0, 0xffc031)
+      part(
+        post,
+        'linen',
+        u,
+        y + h + size * 0.36,
+        v,
+        size * 0.049,
+        size * 0.84,
+        size * 0.049,
+        0.2,
+        a,
+        0,
+        0xffb224,
+      )
+      part(
+        round,
+        'linen',
+        u + size * 0.08 * sin(a),
+        y + h + size * 0.79,
+        v + size * 0.08 * cos(a),
+        size * 0.126,
+        size * 0.092,
+        size * 0.126,
+        0,
+        0,
+        0,
+        0xffb313,
+      )
     }
   }
-  function island(x, z, w, d, h = 0.32) {
+  function island(x, z, w, d, h = 0.32, quay = false) {
     const seed = random() * tau
     const g = new T.CylinderGeometry(1, 1, 1, 56, 8)
     const { position: p, uv } = g.attributes
@@ -383,18 +530,20 @@ export function archipelago(part, parent, random, effects, rocks, volcano, maps)
         t = p.getY(i) + 0.5
       const a = Math.atan2(v, u)
       const r = coastline(a, seed) * (1.12 - 0.41 * t ** 1.41)
-      p.setXYZ(i, u * r, t + 0.054 * sin(a * 11) * sin(t * PI), v * r)
+      const shore = quay ? Math.min(v * r, 0.87 / d) : v * r
+      p.setXYZ(i, u * r, t + 0.054 * sin(a * 11) * sin(t * PI), shore)
       // Project across the sloping beach to avoid cylindrical texture streaks.
       uv.setXY(i, 0.5 + 0.34 * u * r, 0.5 + 0.34 * v * r)
     }
     g.computeVertexNormals()
     part(g, 'sand', x, -0.072, z, w, h + 0.072, d, 0, 0, 0, 0xffe4aa)
-    foam(x, z, w * 1.09, d * 1.09, seed)
+    foam(x, z, w * 1.09, d * 1.09, seed, 0.015, quay)
     spots.push([x, z, w * 1.22, d * 1.22, 0.32])
     for (let j = 0; j < Math.ceil(8 * (w + d)); j++) {
       const a = j * 2.4
       const r = coastline(a, seed)
       const size = (0.037 + 0.147 * random()) * Math.min(1, w + d)
+      if ((quay && sin(a) > 0.32) || sin(a * 3 + seed) < 0.12) continue
       part(
         rocks[j % 6],
         j % 5 ? 'granite' : 'moss',
@@ -422,14 +571,19 @@ export function archipelago(part, parent, random, effects, rocks, volcano, maps)
   palm(-11.18, 0.77, -3.07, 0.72)
   palm(-12.92, 0.36, -5.64, 1.12)
   flowers(-12.52, 1.23, -3.89, 0.82)
+  palm(-12.64, 0.32, -2.91, 0.72)
+  palm(-12.83, 0.31, -3.1, 0.43)
+  flowers(-11.26, 0.32, -3.42, 0.67)
 
-  island(-11.96, -0.38, 1.39, 1.46)
+  island(-11.96, -0.38, 1.39, 1.46, 0.32, true)
   island(-10.58, -0.78, 0.56, 0.65, 0.43)
   harbor(part, -11.99, -0.51, -1)
   lighthouse(part, parent, tick)
-  palm(-13, 0.3, -0.16, 1.17)
+  palm(-13.16, 0.24, -0.16, 0.89)
   palm(-12.8, 0.31, -1.42, 0.89)
   flowers(-12.95, 0.34, 0.34, 0.92)
+  palm(-11.08, 0.31, -0.94, 0.41)
+  flowers(-10.72, 0.36, -0.52, 0.39)
 
   for (const x of [-13.05, -10.82]) {
     foam(x, 3.34, 0.61, 0.72, x)
@@ -443,6 +597,8 @@ export function archipelago(part, parent, random, effects, rocks, volcano, maps)
   palm(-12.06, 0.54, 5.76, 0.91)
   flowers(-12.15, 0.59, 7.13, 1.21)
   flowers(-12.92, 0.42, 5.42, 0.85)
+  flowers(-12.84, 0.26, 7.51, 1.51)
+  palm(-11.96, 0.29, 6.82, 0.63)
 
   // Leave a bay for the brass compass between the kraken and the cave.
   island(12.28, 0.41, 1.23, 1.53)
@@ -453,7 +609,7 @@ export function archipelago(part, parent, random, effects, rocks, volcano, maps)
   palm(13.11, 0.71, -0.69, 1.04)
   flowers(13.08, 1.32, 0.23, 0.81)
   flowers(11.68, 1.45, 0.24, 0.78)
-  island(12.13, 3.98, 1.36, 1.57)
+  island(12.13, 3.98, 1.36, 1.57, 0.32, true)
   cliffs(12.65, 2.93, 0.79, 0.77, 1.18)
   waterfall(12.29, 1.37, 2.9, 0.48, -2.11, 1.36)
   harbor(part, 11.96, 4.04, 1)
@@ -468,6 +624,9 @@ export function archipelago(part, parent, random, effects, rocks, volcano, maps)
   palm(13.14, 0.35, 4.47, 1.14)
   palm(12.98, 1.18, 2.82, 0.79)
   flowers(13.02, 0.48, 4.95, 0.93)
+  palm(11.22, 0.31, 3.51, 0.63)
+  palm(11.02, 0.29, 3.82, 0.43)
+  flowers(11.18, 0.34, 3.76, 0.48)
 
   // A tiny stilt landing on the northern route.
   for (const dx of [-0.32, 0.32]) {
