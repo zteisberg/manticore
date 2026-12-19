@@ -3,6 +3,7 @@ import { mesh, radiance, sharedGlow } from './paint.js'
 import { finishMaterial, landscape } from './model-materials.js'
 import { lavaBurst, pulse } from './playmat-effects.js'
 import { frostfallProps } from './frostfall.js'
+import { kraken } from './kraken.js'
 
 const { sin, cos, PI } = Math
 const tau = 2 * PI
@@ -16,10 +17,30 @@ const lighting = {
     diffuseColor.rgb += vec3(0.0, 0.1, 0.065) * edge * pow(veil * 0.5 + 0.5, 5.0);
   `,
   tides: `
-    float sea = smoothstep(0.0, 0.065, diffuseColor.b - diffuseColor.r);
-    float ripple = sin(uv.y * 124.0 + 5.0 * sin(uv.x * 53.0 + t) + 1.7 * t);
-    float wave = sin(uv.x * 32.0 - t + 3.0 * cos(uv.y * 36.0));
-    diffuseColor.rgb += vec3(0.04, 0.12, 0.12) * sea * (0.14 + 0.86 * edge) * pow(0.5 + 0.25 * (ripple + wave), 14.0);
+    // Continue the open sea out past the printed islands. Preserve the original
+    // scale of the rose and rhumb lines through the middle of the chart.
+    vec2 p = (uv - 0.5) * vec2(27.6,17.8);
+    vec2 a = abs(p);
+    float border = max(smoothstep(4.8,6.35,a.x), smoothstep(4.1,6.34,a.y));
+    vec2 patchUv = abs(fract(p*vec2(0.041,0.052)+0.5)*2.0-1.0);
+    vec3 ink = texture2D(map, vec2(0.592,0.226) + patchUv * vec2(0.115,0.246)).rgb;
+    vec3 sea = mix(diffuseColor.rgb, ink, border);
+    float coast = max(smoothstep(8.7,11.9,a.x),smoothstep(6.1,8.55,a.y));
+    vec2 q = p + 0.22*sin(p.yx*2.4+t*0.46) + 0.06*cos(p*6.8-t);
+    float swell = sin(q.y*6.7 + 2.8*sin(q.x*2.1+t) + 1.7*t);
+    float wave = cos(q.x*4.3 - t + 2.0*cos(q.y*2.6));
+    float sun = pow(max(0.0,0.5+0.25*(swell+wave)), 11.0);
+    sea += vec3(0.12,0.32,0.28)*sun*(0.035+coast) + vec3(0.002,0.084,0.065)*coast;
+    // Water-stained vellum, paired rules and alternating scale marks.
+    float grain = clamp((ink.b-0.061)*6.0,-0.36,0.32);
+    float d = min(13.59-a.x,8.79-a.y);
+    float stain = d + 0.15*grain + 0.05*sin(5.4*p.x+3.1*p.y) + 0.023*sin(21.0*p.y+17.0*p.x);
+    vec3 paper = mix(vec3(0.38,0.16,0.046),vec3(0.98,0.69,0.32),smoothstep(-0.89,-0.22,stain))*(0.91+grain);
+    vec3 col = mix(paper,sea,smoothstep(-0.13,0.17,stain));
+    float along = 13.59-a.x < 8.79-a.y ? p.y : p.x;
+    float line = min(abs(d+0.28),abs(d+0.49));
+    if (fract(along*1.8)>0.5) line = min(line, max(0.0,abs(d+0.385)-0.09));
+    diffuseColor.rgb = mix(col,vec3(0.19,0.065,0.02),0.82*(1.0-smoothstep(0.014,0.04,line)));
   `,
   meadow: `
     // Continue the painted clearing under the modeled banks, fading out
@@ -315,7 +336,9 @@ function ghostlight(root, { tick, onTap }, maps) {
   tick.push(drift(root, 0x68ffce, 0.23, 0.12))
 }
 
-function voyage(root, { tick, onTap }, maps) {
+function voyage(root, effects, maps) {
+  const { tick, onTap } = effects
+  kraken(root, effects)
   const wood = finishMaterial(maps, 'oak', { color: 0xa67958 }),
     brass = finishMaterial(maps, 'brass')
   const sail = finishMaterial(maps, 'linen'),
