@@ -773,6 +773,17 @@ function floeShapes(seed) {
   return { plate, cap }
 }
 
+// Angular granite buttresses under the snow. The ridges run from crown to
+// foot, with short horizontal breaks where the rock has sheared away.
+function bluffShape(seed) {
+  return sculpt(new T.CylinderGeometry(0.84, 1, 1, 26, 10), (x, y, z) => {
+    const ridge = noise.noise(x * 4, z * 4 + seed, y * 0.74)
+    const seam = noise.noise(x * 2, z * 2, y * 6 + seed)
+    const r = 1 + 0.27 * ridge + 0.11 * seam - (y < -0.28 ? 0.08 : 0)
+    return [x * r, (y + 0.5) * (1 + 0.11 * ridge + 0.05 * z), z * r]
+  })
+}
+
 function glacier(part, parent, random) {
   const shapes = Array.from({ length: 7 }, (_, i) => floeShapes(i))
   const spear = new T.CylinderGeometry(0.47, 1, 1, 6)
@@ -911,14 +922,16 @@ function glacier(part, parent, random) {
           random() * tau,
         )
       }
-      if (!hand && random() < 0.38) outcrop(x, z, h + 0.06, 0.46 + 0.25 * random())
-      if (!hand && Math.abs(x) > 5.6 && random() < 0.46) fir(x, z, h + 0.085, 0.78 + 0.44 * random())
+      if (side > 0 && Math.abs(x) < 7) {
+        if (random() < 0.38) outcrop(x, z, h + 0.06, 0.46 + 0.25 * random())
+        if (Math.abs(x) > 5.6) fir(x, z, h + 0.085, 0.78 + 0.44 * random())
+      }
       x += 1.24 * w
     }
     for (let i = 0; i < 5; i++) {
-      const x = side * (10.96 + 0.41 * i),
+      const x = side * (11.14 + 0.37 * i),
         z = -side * (5.85 + sin(i * 2))
-      const h = 1.27 + random() * 1.56
+      const h = 1.46 + random() * 1.98
       const [rock, snow] = (mountains[i] ??= peak(i))
       part(rock, 'granite', x, 0, z, 1, h, 0.94, 0, i, 0, 0x91b9ef)
       part(snow, 'snow', x, 0, z, 1, h, 0.94, 0, i)
@@ -928,12 +941,9 @@ function glacier(part, parent, random) {
       [11.24, 5.49, 1.88],
       [10.7, 6.29, 1.04],
       [12.29, 6.46, 1.49],
-      [12.56, 4.47, 1.1],
       [11.14, 7.22, 0.69],
-      [12.33, -3.74, 1.19],
-      [12.68, -2.95, 0.78],
     ]) {
-      const base = x > 12 ? 0.63 : 0.36
+      const base = x > 12 ? 1.19 : 0.49
       shelf(x * side, z * side, 0.58, 0.55, base, 0.19)
       fir(x * side, z * side, base, h)
     }
@@ -979,6 +989,69 @@ function glacier(part, parent, random) {
     part(drop, 'ice', x + dx, 2.07 - h * 0.5, z + 0.14, 0.103, h, 0.103, -0.25, 0, 0.18)
   }
   outcrop(x - 0.56, z - 0.17, 2.46, 0.4)
+
+  // Place the high, broken skyline behind the lake and along the flanks.
+  // The gap at the back left is for the opponent's hand. On the near shore
+  // only the corners rise, so the silhouette stays below the cards.
+  const crags = [bluffShape(1), bluffShape(4), bluffShape(7)]
+  function cliff(x, z, width, depth, height, yaw, tree = 0) {
+    const index = Math.floor(random() * shapes.length)
+    const { plate, cap } = shapes[index]
+    const lip = Math.min(0.32, height * 0.21)
+    const roof = Math.min(0.34, width * 0.33)
+    part(crags[index % 3], 'granite', x, -0.04, z, width, height - lip * 0.52, depth, 0, yaw, 0, 0x8eaddc)
+    part(plate, 'ice', x, height - lip, z, width, lip, depth, 0, yaw, 0, 0xa1ddff)
+    part(cap, 'snow', x, height, z, width * 1.12, roof, depth * 1.14, 0, yaw, 0, 0xe1e5ff)
+    if (tree) fir(x, z, height + roof * 0.56, tree)
+    // Torn ribbons of ice on the lake-facing side of each ledge.
+    for (let i = 0; i < 7; i++) {
+      const along = (i - 3) * 0.19 * width
+      const forward = depth * (0.97 - 0.027 * (i - 3) ** 2)
+      const px = x + along * cos(yaw) + forward * sin(yaw)
+      const pz = z - along * sin(yaw) + forward * cos(yaw)
+      const h = height * (0.22 + 0.63 * random())
+      const r = 0.045 + 0.098 * random()
+      part(drop, 'ice', px, height - h / 2, pz, r, h, r, 0.09, yaw, 0.055 * sin(i))
+    }
+  }
+  for (const [x, width, height, tree] of [
+    [-10.81, 0.76, 1.39, 0.99],
+    [-9.98, 0.49, 0.64],
+    [-0.48, 0.76, 0.85],
+    [0.52, 0.83, 1.43, 0.86],
+    [1.63, 0.86, 1.04],
+    [3.36, 1.06, 1.18],
+    [4.25, 0.75, 1.86],
+    [5.31, 1.03, 2.33, 1.08],
+    [6.35, 0.63, 2.01, 0.76],
+    [7.26, 0.96, 1.43],
+    [8.64, 0.78, 0.91],
+    [9.83, 1.06, 1.62, 0.83],
+  ]) {
+    cliff(x, -7.94 + 0.14 * sin(x * 3), width, 0.68, height, 0.18 * sin(x), tree)
+  }
+  // Lower steps break up the waterline beneath the longest stretch of rock.
+  for (const [x, h] of [
+    [0.93, 0.49],
+    [3.81, 0.73],
+    [4.48, 0.48],
+    [6.92, 0.62],
+    [9.34, 0.46],
+  ]) {
+    shelf(x, -7.25, 0.58, 0.4, h, 0.16, x)
+    outcrop(x + 0.17, -7.21, h + 0.04, 0.49)
+  }
+  for (const side of [-1, 1]) {
+    const yaw = -side * Math.PI * 0.5
+    cliff(side * 12.52, side * 5.51, 1.13, 0.78, 1.73, yaw, 1.1)
+    cliff(side * 12.53, side * 4.29, 0.56, 0.62, 2.12, yaw + 0.22)
+    cliff(side * 12.61, side * 3.42, 0.63, 0.56, 1.64, yaw - 0.17, 0.98)
+    cliff(side * 12.55, -side * 3.87, 0.86, 0.68, 1.67, yaw, 1.02)
+    cliff(side * 12.46, -side * 4.84, 0.72, 0.64, 2.19, yaw - 0.26)
+    cliff(side * 10.29, 7.81, 0.93, 0.67, 1.47, Math.PI + side * 0.21, 0.79)
+    cliff(side * 8.95, 7.93, 0.82, 0.56, 1.13, Math.PI - side * 0.15)
+    cliff(side * 7.81, 8.06, 0.78, 0.53, 0.84, Math.PI)
+  }
 }
 
 function ivy(part) {

@@ -49,13 +49,58 @@ const lighting = {
     float border = max(smoothstep(6.45,7.62,abs(p.x)),smoothstep(5.35,6.51,abs(p.y)));
     vec3 lake = texture2D(map, vec2(0.5) + (uv-0.5)*0.51).rgb;
     diffuseColor.rgb = mix(diffuseColor.rgb, lake * vec3(0.55,0.79,1.26), border);
+    // The pale fractures in the source painting catch passing light. Read
+    // them before lighting so the ice stays registered to the board.
+    float frost = smoothstep(0.022, 0.144, diffuseColor.r + 0.19 * diffuseColor.g);
     float gap = min(abs(abs(p.x)-11.69-0.34*sin(p.y*1.35+sign(p.x))),abs(abs(p.y)-7.59));
     float blue = (1.0-smoothstep(0.02,0.55,gap)) * (0.85+0.15*sin(p.y*5.0+p.x-t*1.6));
     diffuseColor.rgb += vec3(0.014,0.94,1.83)*blue;
-    float fold = sin(uv.x * 13.0 + t * 0.41) + 0.25 * cos(uv.x * 27.0 - t * 0.6);
-    float ribbon = sin(uv.y * 8.0 + fold);
-    float ray = sin(uv.x * 210.0 + 3.0 * fold + t);
-    diffuseColor.rgb += vec3(0.012, 0.09, 0.1) * (0.72 + 0.28 * ray) * pow(0.5 + 0.5 * ribbon, 21.0);
+    // A folded aurora reflected below the surface. Fine vertical rays
+    // trail a turquoise leading edge, fading to violet at depth.
+    float fold = 0.94 * sin(0.54*p.x + 0.5*t) + 0.38 * sin(1.17*p.x - 0.39*t);
+    float arc = p.y + 0.31*p.x + fold + 0.28*sin(0.92*p.y + 0.35*t);
+    float d = sin(0.46*arc + 0.36*sin(t*0.51) + 0.08);
+    float strand = 9.5*p.x + 1.72*p.y + 4.0*fold - 1.7*t;
+    float rays = 0.68 + 0.17*sin(strand) + 0.15*cos(2.47*strand + arc);
+    float sweep = 0.5 + 0.5*sin(0.55*p.x - 0.42*p.y - 0.68*t + fold);
+    float curtain = exp(-8.0*d*d) * (0.15 + 0.85*sweep) * rays;
+    vec3 color = mix(vec3(0.078,0.046,0.24), vec3(0.006,0.21,0.23), smoothstep(-0.28,0.24,d));
+    diffuseColor.rgb += color * curtain * (0.43 + 0.32*border);
+
+    // Both the caustics and the air pockets ride the same winding current.
+    // Only their coordinates move, leaving the ice, grid and shadows fixed.
+    vec2 flow = p - vec2(0.47,0.085)*t;
+    flow.y += 0.32*sin(0.79*p.x + 0.33*p.y - 0.21*t);
+    flow.x += 0.43*sin(1.33*p.y + 0.42*t) + 0.19*cos(1.14*p.x - 0.68*t);
+    vec2 q = flow * vec2(0.69,0.93);
+    q += 0.18*sin(2.1*q.yx + 0.41*t) + 0.077*cos(4.6*q + 0.7*t + q.yx);
+    vec3 wave = vec3(q.x + 0.31*q.y, q.y - 0.12*q.x, q.x - 0.82*q.y) * 2.77;
+    wave += 0.57*sin(wave.yzx + 0.58*t) + 0.46*cos(wave.zxy - 0.53*t);
+    vec3 cells = abs(sin(wave));
+    vec3 lines = 1.0/(1.0 + 56.0*cells*cells);
+    float ripple = dot(lines,vec3(0.82,1.0,0.58));
+    float pool = 0.5 + 0.5*sin(1.36*q.x + 0.78*q.y + sin(2.3*q.y - 0.37*t));
+    float water = (0.19 + 0.81*pool) * (0.44 + 0.56*border) * (1.0 - frost);
+    diffuseColor.rgb += vec3(0.008,0.12,0.155) * water * (0.37 + ripple);
+
+    // Small trains of bubbles with a bright lip and a pinprick reflection.
+    vec2 cell = flow / vec2(3.86,2.77);
+    vec2 seed = fract(sin(mat2(17.2,36.1,51.7,18.7)*floor(cell)) * 1723.53);
+    vec2 b = (fract(cell) - 0.5 - (seed - 0.5)*0.6) * vec2(3.86,2.77);
+    float radius = 0.046 + 0.083*seed.y;
+    b += 0.035*sin(t*1.8 + seed*14.0);
+    vec2 bubble = b / radius;
+    vec2 small = (bubble + vec2(2.17,2.3*seed.x-1.15)) / (0.34+0.25*seed.x);
+    if (length(small) < length(bubble)) bubble = small;
+    // Soften subpixel rims as the camera pulls back.
+    float width = clamp(fwidth(length(bubble)), 0.29, 0.95);
+    float rim = (1.0 - smoothstep(0.0,width,abs(length(bubble)-0.91))) * 0.29/width;
+    float spark = (1.0 - smoothstep(0.03,width+0.1,length(bubble+vec2(0.36,0.51)))) * 0.29/width;
+    diffuseColor.rgb += vec3(0.26,0.67,0.89) * (0.17*rim + 0.58*spark) *
+        (0.24 + 0.76*seed.x) * (1.0-frost);
+
+    float glint = pow(sweep, 8.0) * (0.5 + 0.5*sin(1.5*p.x + p.y - t*1.75));
+    diffuseColor.rgb += vec3(0.08,0.54,0.78) * frost * (0.08 + 0.86*glint + curtain);
   `,
 }
 

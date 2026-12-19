@@ -232,6 +232,27 @@ test('themes apply tailored key/fill/rim lighting and Summer Mill builds and dis
   assert.ok(key.position.y > meadowKey.y)
 })
 
+test('Frostfall animates only the lake shading and pauses the current with reduced motion', async (t) => {
+  const { room, surface, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'frost'))
+  const { vertexShader, fragmentShader } = T.ShaderLib.standard
+  const shader = { uniforms: {}, vertexShader, fragmentShader }
+  surface.material.onBeforeCompile(shader)
+  assert.equal(shader.vertexShader, vertexShader)
+  assert.match(shader.fragmentShader, /uniform float playmatTime/)
+  const clock = shader.uniforms.playmatTime
+  const positions = surface.geometry.attributes.position.array.slice()
+  room.update(0.5)
+  assert.equal(clock.value, 0.5)
+  motion.matches = true
+  room.update(2)
+  assert.equal(clock.value, 0.5)
+  motion.matches = false
+  room.update(0.25)
+  assert.equal(clock.value, 0.75)
+  assert.deepEqual(surface.geometry.attributes.position.array, positions)
+})
+
 test('Frostfall builds one snowball per tap and clears the snowman for another round', async (t) => {
   const { room, mat, motion } = setup(t)
   await room.select(playmats.find((m) => m.id === 'frost'))
