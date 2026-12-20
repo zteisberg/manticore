@@ -327,6 +327,8 @@ const commanderOverlay = createCommanderOverlay({
   skipBtn: el('commanderEntranceSkip'),
   getPicture: (card) => (card && table ? table.picture(card) : null),
   getCardScreenPos: (cardUid) => (cardUid && table?.projectCard ? table.projectCard(cardUid) : null),
+  captureBoard: () => table?.captureFrame?.() || null,
+  isFullscreenMode: () => inMenu,
   sfx: commanderSfx,
   isEnabled: () => commanderEntranceEnabled,
   canPlayNow: () => !inMenu && !el('mirrorDialog')?.open && !document.querySelector('dialog[open]'),

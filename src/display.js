@@ -129,6 +129,7 @@ export async function startDisplay(query) {
     skipBtn: el('commanderEntranceSkip'),
     getPicture: (card) => (card ? table.picture(card) : null),
     getCardScreenPos: (cardUid) => (cardUid ? table.projectCard(cardUid) : null),
+    captureBoard: () => table.captureFrame(),
     isEnabled: () => entranceEnabled,
     canPlayNow: () => el('loading').hidden && !el('watchDialog').open,
   })
