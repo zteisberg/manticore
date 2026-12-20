@@ -792,6 +792,91 @@
         <div class="felt-mats"></div>
         <div role="status"></div>
       </section>
+      <section class="settings-section" id="sleeveSection" aria-label="Card sleeve">
+        <small>Card sleeve (local only)</small>
+        <div class="sleeve-panel">
+          <div class="sleeve-preview-col">
+            <div
+              class="sleeve-dropzone"
+              id="sleeveDropzone"
+              role="button"
+              tabindex="0"
+              aria-label="Choose, drop, or paste a card sleeve image"
+              title="Click to choose a file, drag an image here, or press Ctrl+V to paste"
+            >
+              <img id="sleevePreview" alt="Current card sleeve preview" draggable="false" />
+              <span class="sleeve-badge" id="sleeveAnimBadge" hidden>Animated</span>
+            </div>
+            <span class="sleeve-meta" id="sleeveMeta">Default Manticore back</span>
+            <span class="sleeve-quality" id="sleeveQuality" hidden></span>
+          </div>
+          <div class="sleeve-controls">
+            <p class="sleeve-hint">
+              Recommended: <strong>750 × 1050 px</strong> (5:7 portrait, min 500 × 700 px). Supports PNG, JPG,
+              WebP, AVIF, and animated GIF, WebP, or APNG. Other sizes center-crop cleanly.
+            </p>
+            <div class="sleeve-actions">
+              <button
+                type="button"
+                class="mini-btn"
+                id="sleeveUploadBtn"
+                title="Load a PNG, JPG, WebP, AVIF, or animated GIF from disk"
+              >
+                Choose file…
+              </button>
+              <button
+                type="button"
+                class="mini-btn"
+                id="sleevePasteBtn"
+                title="Read an image or image URL from your clipboard (or press Ctrl+V)"
+              >
+                Paste image
+              </button>
+              <button
+                type="button"
+                class="mini-btn sleeve-reset-btn"
+                id="sleeveResetBtn"
+                title="Restore the default Manticore astrolabe card back"
+                hidden
+              >
+                Reset
+              </button>
+              <input
+                type="file"
+                id="sleeveFileInput"
+                accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                hidden
+              />
+            </div>
+            <form class="sleeve-url-form" id="sleeveUrlForm">
+              <input
+                type="url"
+                id="sleeveUrlInput"
+                placeholder="https://… direct image or GIF link"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Card sleeve image URL"
+              />
+              <button
+                type="submit"
+                class="mini-btn"
+                id="sleeveUrlApply"
+                title="Download and save this direct image link locally"
+              >
+                Use link
+              </button>
+            </form>
+            <label class="sleeve-scope-row">
+              <span class="setting-copy">
+                <strong>Apply to all seats</strong>
+                <span>Use this sleeve for opponents’ card backs too, not just yours.</span>
+              </span>
+              <input type="checkbox" id="optSleeveAllSeats" class="toggle-switch" />
+            </label>
+            <div class="sleeve-status" id="sleeveStatus" role="status"></div>
+          </div>
+        </div>
+      </section>
       <section class="settings-section">
         <small>Board</small>
         <button class="setting-row" id="editBoard">

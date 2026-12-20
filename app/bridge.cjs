@@ -6,6 +6,7 @@ const { Worker } = require('node:worker_threads')
 const { Feed } = require('./feed.cjs')
 const { StandaloneClient } = require('./client.cjs')
 const { ServerStore } = require('./store.cjs')
+const { MAX_SLEEVE_BYTES, sniffImageMime, normalizeSleeveScope, fetchSleeveUrl } = require('./sleeve.cjs')
 
 const logging = {
   QT_LOGGING_RULES: '*.debug=false;local_client.debug=true;remote_client.debug=true',
@@ -30,7 +31,7 @@ function follow(exe, feed, change, done, env = {}) {
   return child
 }
 
-function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = null) {
+function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = null, clipboard = null) {
   const root = path.join(process.env.LOCALAPPDATA || '', 'Cockatrice', 'Cockatrice')
   const installed = path.join(process.env.ProgramFiles || 'C:/Program Files', 'Cockatrice', 'cockatrice.exe')
   const exe = qa && process.env.TRICE_CLIENT ? process.env.TRICE_CLIENT : installed
@@ -277,6 +278,155 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
       pending.set(id, (res) => resolve(Array.isArray(res) ? res : []))
       w.postMessage({ type: 'relatedCards', id, name: clean })
     })
+  })
+
+  // --- Local card sleeve IPC ---
+  const sleeveBinPath = path.join(profile, 'sleeve.bin')
+  const sleeveMetaPath = path.join(profile, 'sleeve.json')
+  const readSleeveMeta = () => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(sleeveMetaPath, 'utf8'))
+      return parsed && typeof parsed === 'object' ? parsed : {}
+    } catch {
+      return {}
+    }
+  }
+  ipcMain.handle('sleeve:fetch', async (_, url) => {
+    try {
+      const res = await fetchSleeveUrl(url)
+      return { ok: true, ...res }
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Could not load that image link.' }
+    }
+  })
+  ipcMain.handle('sleeve:load', async () => {
+    const meta = readSleeveMeta()
+    const scope = normalizeSleeveScope(meta.scope)
+    try {
+      const stat = await fs.promises.stat(sleeveBinPath)
+      if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_SLEEVE_BYTES) {
+        return { scope }
+      }
+      const buf = await fs.promises.readFile(sleeveBinPath)
+      const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+      const mime = sniffImageMime(bytes)
+      if (!mime) return { scope }
+      return {
+        bytes,
+        mime,
+        source: typeof meta.source === 'string' ? meta.source : 'file',
+        url: typeof meta.url === 'string' ? meta.url : '',
+        name: typeof meta.name === 'string' ? meta.name : '',
+        scope,
+        width: Number(meta.width) || 0,
+        height: Number(meta.height) || 0,
+        animated: Boolean(meta.animated),
+        frameCount: Number(meta.frameCount) || 1,
+        updatedAt: Number(meta.updatedAt) || 0,
+      }
+    } catch {
+      return { scope }
+    }
+  })
+  ipcMain.handle('sleeve:save', async (_, record = {}) => {
+    try {
+      const raw = record?.bytes
+      const bytes =
+        raw instanceof Uint8Array
+          ? raw
+          : ArrayBuffer.isView(raw)
+            ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)
+            : raw instanceof ArrayBuffer
+              ? new Uint8Array(raw)
+              : null
+      if (!bytes || !bytes.byteLength || bytes.byteLength > MAX_SLEEVE_BYTES) {
+        return { ok: false, error: 'Invalid sleeve image size.' }
+      }
+      const mime = sniffImageMime(bytes)
+      if (!mime) return { ok: false, error: 'Unsupported sleeve image format.' }
+      await fs.promises.mkdir(profile, { recursive: true })
+      const meta = {
+        mime,
+        source: ['file', 'paste', 'url'].includes(record.source) ? record.source : 'file',
+        url: typeof record.url === 'string' ? record.url.slice(0, 2048) : '',
+        name: typeof record.name === 'string' ? record.name.slice(0, 256) : '',
+        scope: normalizeSleeveScope(record.scope),
+        width: Math.max(0, Number(record.width) || 0),
+        height: Math.max(0, Number(record.height) || 0),
+        animated: Boolean(record.animated),
+        frameCount: Math.max(1, Number(record.frameCount) || 1),
+        updatedAt: Date.now(),
+      }
+      await fs.promises.writeFile(sleeveBinPath, bytes)
+      await fs.promises.writeFile(sleeveMetaPath, JSON.stringify(meta, null, 2), 'utf8')
+      return { ok: true }
+    } catch {
+      return { ok: false, error: 'Could not save sleeve locally.' }
+    }
+  })
+  ipcMain.handle('sleeve:setScope', async (_, scope) => {
+    const clean = normalizeSleeveScope(scope)
+    try {
+      await fs.promises.mkdir(profile, { recursive: true })
+      const meta = { ...readSleeveMeta(), scope: clean, updatedAt: Date.now() }
+      await fs.promises.writeFile(sleeveMetaPath, JSON.stringify(meta, null, 2), 'utf8')
+      return { ok: true, scope: clean }
+    } catch {
+      return { ok: false, scope: clean }
+    }
+  })
+  ipcMain.handle('sleeve:clear', async () => {
+    const scope = normalizeSleeveScope(readSleeveMeta().scope)
+    try {
+      await fs.promises.unlink(sleeveBinPath).catch(() => {})
+      if (scope === 'all') {
+        await fs.promises.writeFile(sleeveMetaPath, JSON.stringify({ scope }, null, 2), 'utf8')
+      } else {
+        await fs.promises.unlink(sleeveMetaPath).catch(() => {})
+      }
+      return { ok: true }
+    } catch {
+      return { ok: false }
+    }
+  })
+  ipcMain.handle('sleeve:readClipboard', async () => {
+    if (!clipboard) return { ok: false, empty: true }
+    try {
+      if (typeof clipboard.readBuffer === 'function') {
+        const fileBuf = clipboard.readBuffer('FileNameW')
+        if (fileBuf?.length >= 4) {
+          const filePath = fileBuf.toString('utf16le').replace(/\0.*$/, '').trim()
+          if (filePath) {
+            const stat = await fs.promises.stat(filePath).catch(() => null)
+            if (stat?.isFile() && stat.size > 0 && stat.size <= MAX_SLEEVE_BYTES) {
+              const buf = await fs.promises.readFile(filePath)
+              const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+              const mime = sniffImageMime(bytes)
+              if (mime) {
+                return { ok: true, kind: 'bytes', bytes, mime, name: path.basename(filePath) }
+              }
+            }
+          }
+        }
+      }
+      if (typeof clipboard.readImage === 'function') {
+        const img = clipboard.readImage()
+        if (img && !img.isEmpty()) {
+          const buf = img.toPNG()
+          const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+          if (bytes.byteLength > 0 && bytes.byteLength <= MAX_SLEEVE_BYTES) {
+            return { ok: true, kind: 'bytes', bytes, mime: 'image/png' }
+          }
+        }
+      }
+      if (typeof clipboard.readText === 'function') {
+        const text = String(clipboard.readText() || '').trim()
+        if (/^https?:\/\/\S+$/i.test(text)) {
+          return { ok: true, kind: 'url', url: text }
+        }
+      }
+    } catch {}
+    return { ok: false, empty: true }
   })
 
   // --- Standalone client IPC ---

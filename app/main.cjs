@@ -1,4 +1,13 @@
-const { app, BrowserWindow, ipcMain, nativeTheme, dialog, safeStorage, shell } = require('electron')
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  nativeTheme,
+  dialog,
+  safeStorage,
+  shell,
+  clipboard,
+} = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const qa = !app.isPackaged && process.env.TRICE_QA
@@ -41,7 +50,16 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_, __, cb) => cb(false))
-  require('./bridge.cjs').install(win, ipcMain, dialog, qa, app.getPath('userData'), safeStorage, shell)
+  require('./bridge.cjs').install(
+    win,
+    ipcMain,
+    dialog,
+    qa,
+    app.getPath('userData'),
+    safeStorage,
+    shell,
+    clipboard,
+  )
   ipcMain.on('fullscreen', () => win.setFullScreen(!win.isFullScreen()))
   let display
   ipcMain.handle('open-display', async (event, id) => {

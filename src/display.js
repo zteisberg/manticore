@@ -2,6 +2,7 @@ import { tabletop } from './table.js'
 import { createElement, GalleryHorizontalEnd, Layers } from 'lucide'
 import { loadBoard } from './board-layout.js'
 import { loadPlaymatGrid } from './playmats.js'
+import { createSleeveTexture, loadSleeveScope, loadStoredSleeveRecord, onSleeveChanged } from './sleeves.js'
 import { accents, seatAt } from './layout.js'
 import { phases } from './showcase.js'
 import { joinSpectator, publicTable, watchTarget } from './sharing-state.js'
@@ -89,6 +90,23 @@ export async function startDisplay(query) {
     draw: noop,
     browse: noop,
   })
+  let displaySleeve = null
+  async function syncDisplaySleeve() {
+    const rec = await loadStoredSleeveRecord()
+    const scope = rec?.scope || loadSleeveScope()
+    let next = null
+    if (rec?.bytes?.byteLength) {
+      try {
+        next = await createSleeveTexture(rec)
+      } catch {}
+    }
+    const prev = displaySleeve
+    displaySleeve = next
+    table.setSleeve(next, scope)
+    prev?.dispose?.()
+  }
+  await syncDisplaySleeve()
+  onSleeveChanged(() => syncDisplaySleeve())
   camera.onclick = () => table.cycle()
   window.onkeydown = (event) => {
     if (event.ctrlKey || event.metaKey || event.altKey || el('watchDialog').open) return

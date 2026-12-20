@@ -11,6 +11,13 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Local custom card sleeves (with animated GIF/WebP/APNG support)
+
+- Added a local-only **Card sleeve** section in **Settings** (`src/sleeves.js`, `src/gif-decoder.js`, `app/sleeve.cjs`, `src/index.html`, `src/style.css`, `src/ui.js`) letting players set custom card backs by linking a direct image URL, pasting an image/file/URL (via button or `Ctrl+V`), dragging and dropping, or uploading a local file, with recommended dimensions (`750 × 1050 px`, 5:7 portrait, min `500 × 700 px`) and automatic center-crop framing.
+- Added animated sleeve playback (`WebCodecs ImageDecoder` for animated GIF, WebP, and APNG, plus a zero-dependency pure-JS GIF87a/GIF89a decoder fallback for Safari/WebKit) that ticks on the 3D table clock, freezes cleanly on frame 0 under `prefers-reduced-motion`, persists locally (`profile/sleeve.bin` + `sleeve.json` on Electron, IndexedDB on Web), syncs to pop-out public displays (`src/display.js`), and defaults to the local player's own cards with an **Apply to all seats** toggle.
+- Kept Electron's renderer CSP strict by proxying URL downloads, local disk persistence, and native clipboard reads (`FileNameW`, bitmaps, URLs) through main-process IPC (`app/bridge.cjs`, `app/preload.cjs`, `app/display-preload.cjs`), and updated web `connect-src` (`scripts/build-web.mjs`) with CORS fallback guidance.
+- Verified `8abc71e` merged onto `ec9d2c4` on `0.5.1`: 212/212 tests (including new `test/sleeves.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and an interactive Electron capture checking Settings default & animated GIF states, 4-player Demo seat-0 vs all-seats animated sleeve frames, and reset cleanup. No new Windows package.
+
 ### 2026-12-19 — Show hand counts on shared tables
 
 - Replaced all public hand meshes with counts, removed the hand drop guide and tightened the camera. Draws show a count moving toward the seat. New plays can animate from the seat using changes in hand size.
