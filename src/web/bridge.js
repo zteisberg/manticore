@@ -1,4 +1,5 @@
 import deckData from '../../app/deck-data.cjs'
+import sleeveCore from '../../app/sleeve.cjs'
 // Browser adapter exposing the same `window.trice` surface as Electron's preload.cjs,
 // backed by WebStandaloneClient, Feed, localStorage profiles, File picker, and Scryfall art.
 import { Feed } from './feed.js'
@@ -404,6 +405,16 @@ export function createWebBridge(options = {}) {
     importDeckUrl: (url) => deckData.importDeckUrl(url),
     cardMeta: (names = []) => art.cardMeta(names),
     relatedCards: (name = '') => art.relatedCards(name),
+    sleeve: {
+      fetch: async (url) => {
+        try {
+          const res = await sleeveCore.fetchSleeveUrl(url, options.fetch ?? fetch, { isWeb: true })
+          return { ok: true, ...res }
+        } catch (err) {
+          return { ok: false, error: err?.message || 'Could not load that image link.' }
+        }
+      },
+    },
     artStats: () => art.stats(),
     openExternal(rawUrl) {
       try {

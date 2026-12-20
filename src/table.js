@@ -32,6 +32,7 @@ import {
 import { cardAnnotation } from './annotation.js'
 import { sceneSetting, targeting, discard } from './setting.js'
 import { playmats, loadPlaymat } from './playmats.js'
+import { shouldUseCustomSleeve, loadSleeveScope, normalizeSleeveScope } from './sleeves.js'
 import { playerArrowCurve, drawPlayerArrow, hitTestPolyline, hitTestPlayerArrow } from './arrows.js'
 import { bindTableInput } from './table-input.js'
 import { tableCardBadgePt } from './card-stats.js'
@@ -375,6 +376,27 @@ export async function tabletop(canvas, events) {
     events.select?.(selectedCards())
   }
   const back = texture(cardBack())
+  let customSleeve = null
+  let sleeveScope = loadSleeveScope()
+  const reducedMotion =
+    typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false }
+  function backMapFor(card) {
+    return customSleeve && shouldUseCustomSleeve(card, game, sleeveScope) ? customSleeve.texture : back
+  }
+  function refreshCardBacks() {
+    for (const n of cards.values()) {
+      if (!n.card) continue
+      const nextMap = getMap(n.card)
+      if (n.front.material.map !== nextMap) {
+        n.front.material.map = nextMap
+        n.front.material.needsUpdate = true
+      }
+    }
+    if (!deckDrag.active) {
+      deckDrag.front.material.map = backMapFor({ side: 0, zone: 'deck', hidden: true })
+      deckDrag.front.material.needsUpdate = true
+    }
+  }
   const deckDrag = (() => {
     const group = new T.Group()
     group.visible = false
@@ -847,7 +869,7 @@ export async function tabletop(canvas, events) {
     }
   })
   function getMap(card, revealPeeked = false) {
-    if (card.hidden && !(revealPeeked && card.peeked && card.name)) return back
+    if (card.hidden && !(revealPeeked && card.peeked && card.name)) return backMapFor(card)
     const id = JSON.stringify([card.art, card.name, card.print, card.pt, card.type, card.tint])
     if (!maps.has(id)) {
       const map = texture(face(card, art, portraits))
@@ -1712,7 +1734,7 @@ export async function tabletop(canvas, events) {
     if (draggingDeck) {
       const { group: dg, front: df, shadow: ds } = deckDrag
       if (!deckDrag.active) {
-        const nextMap = draggingDeck.front.material.map || back
+        const nextMap = draggingDeck.front.material.map || backMapFor(draggingDeck.card)
         if (df.material.map !== nextMap) {
           df.material.map = nextMap
           df.material.needsUpdate = true
@@ -1830,6 +1852,7 @@ export async function tabletop(canvas, events) {
     }
     if (previewArc) previewArc.userData.animate(now)
     room.update(dt, elapsed)
+    if (customSleeve?.animated) customSleeve.tick(dt * 1000, reducedMotion.matches)
     renderer.render(scene, camera)
     // Test the rendered view, but use the destination to avoid switching through
     // intermediate seats while the camera eases across the board.
@@ -1859,6 +1882,17 @@ export async function tabletop(canvas, events) {
       if (node.card) updateBadges(node, node.card)
     }
   }
+  function pictureFor(card) {
+    if (
+      card?.hidden &&
+      !(card.peeked && card.name) &&
+      customSleeve?.previewUrl &&
+      shouldUseCustomSleeve(card, game, sleeveScope)
+    ) {
+      return { src: customSleeve.previewUrl }
+    }
+    return getMap(card, true).image
+  }
   return {
     set,
     refreshBadges,
@@ -1875,10 +1909,19 @@ export async function tabletop(canvas, events) {
         updatePlaymatGrid(game)
       }
     },
-    picture: (card) => getMap(card, true).image,
+    setSleeve: (handle, scope) => {
+      customSleeve = handle || null
+      if (scope !== undefined) sleeveScope = normalizeSleeveScope(scope)
+      refreshCardBacks()
+    },
+    setSleeveScope: (scope) => {
+      sleeveScope = normalizeSleeveScope(scope)
+      refreshCardBacks()
+    },
+    picture: pictureFor,
     cycle: () => reset(mode + 1),
     reset,
-    inspect: (card) => events.inspect(card, getMap(card, true).image),
+    inspect: (card) => events.inspect(card, pictureFor(card)),
     hitPlayerArrowAt: (clientX, clientY) => hitTestPlayerArrows(clientX, clientY)?.arrow || null,
     hoverArrowAt: (clientX, clientY) => {
       hoveredArrow = events.editable() ? hitTestPlayerArrows(clientX, clientY)?.arrow || null : null

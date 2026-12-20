@@ -74,6 +74,12 @@ import { liveCardMoves } from './card-moves.js'
 import { loadBoard, saveBoard } from './board-layout.js'
 import { setupBoardEditor } from './board-editor.js'
 import { setupPlaymats, loadPlaymatGrid, savePlaymatGrid } from './playmats.js'
+import {
+  createSleeveTexture,
+  loadSleeveScope,
+  loadStoredSleeveRecord,
+  setupSleeveSettings,
+} from './sleeves.js'
 import { createLobby } from './lobby.js'
 import { createMenus } from './menus.js'
 import { animateMenuHair } from './menu-hair.js'
@@ -277,6 +283,7 @@ let step = 0,
   lobby,
   menus,
   deckEditor,
+  sleeveUi,
   timer,
   autotimer,
   uid = 0,
@@ -1936,7 +1943,7 @@ function refreshZones() {
     if (!b.disabled) b.title = 'Click to inspect · Right-click for actions'
     pic.alt = name.textContent
     pic.dataset.uid = c.uid
-    loadArt(pic, table.picture(hidden ? { hidden: true } : c))
+    loadArt(pic, table.picture(hidden ? { hidden: true, side: selectedSeat, ownerId: c.ownerId } : c))
     b.append(pic, name)
     b.onclick = () => table.inspect(c)
     b.oncontextmenu = (e) => {
@@ -3243,6 +3250,7 @@ setupBoardEditor(
 )
 el('menuSettings').onclick = el('settingsBtn').onclick = () => {
   el('optPlaymatGrid').checked = playmatGrid
+  sleeveUi?.sync()
   syncHandSortUi()
   syncAudioUi()
   el('settingsDialog').showModal()
@@ -3355,6 +3363,49 @@ async function start() {
     },
   })
   setupPlaymats(el('playmats'), table.initialPlaymat, table.setPlaymat)
+  sleeveUi = setupSleeveSettings(
+    {
+      dialog: el('settingsDialog'),
+      dropzone: el('sleeveDropzone'),
+      preview: el('sleevePreview'),
+      animBadge: el('sleeveAnimBadge'),
+      meta: el('sleeveMeta'),
+      quality: el('sleeveQuality'),
+      uploadBtn: el('sleeveUploadBtn'),
+      pasteBtn: el('sleevePasteBtn'),
+      resetBtn: el('sleeveResetBtn'),
+      fileInput: el('sleeveFileInput'),
+      urlForm: el('sleeveUrlForm'),
+      urlInput: el('sleeveUrlInput'),
+      urlApplyBtn: el('sleeveUrlApply'),
+      allSeatsToggle: el('optSleeveAllSeats'),
+      status: el('sleeveStatus'),
+    },
+    {
+      toast,
+      onApply: (handle, scope) => {
+        table.setSleeve(handle, scope)
+        if (el('library').open) refreshZones()
+      },
+      onScope: (scope) => {
+        table.setSleeveScope(scope)
+        if (el('library').open) refreshZones()
+      },
+    },
+  )
+  loadStoredSleeveRecord()
+    .then(async (rec) => {
+      const scope = rec?.scope || loadSleeveScope()
+      if (rec?.bytes?.byteLength) {
+        const handle = await createSleeveTexture(rec)
+        table.setSleeve(handle, scope)
+        sleeveUi.setInitial(handle, scope)
+      } else {
+        table.setSleeveScope(scope)
+        sleeveUi.setInitial(null, scope)
+      }
+    })
+    .catch(() => {})
   const playersBox = el('players')
   const overCounter = (e) => e.target instanceof Element && e.target.closest('.mana-pill, .life, .life-step')
   let playersArrowDown = null
