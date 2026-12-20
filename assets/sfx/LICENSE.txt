@@ -1,10 +1,18 @@
-phase.mp3 and turn.mp3 are original synthesized chimes for Manticore.
-
-The remaining effects are curated, trimmed, and peak-normalized from
-Kenney's CC0 1.0 Universal (Public Domain) audio packs:
-- Casino Audio (https://kenney.nl/assets/casino-audio)
-- RPG Audio (https://kenney.nl/assets/rpg-audio)
-- Interface Sounds (https://kenney.nl/assets/interface-sounds)
+All sound effects in this directory are curated, layered, trimmed, and
+peak-normalized from CC0 1.0 Universal (Public Domain) audio libraries:
+- Versilian Studios Chamber Orchestra 2: Community Edition (VSCO 2 CE)
+  (https://github.com/sgossner/VSCO-2-CE) — studio-recorded concert harp,
+  glockenspiel, bell tree, and marimba
+- Kenney Casino Audio (https://kenney.nl/assets/casino-audio)
+- Kenney RPG Audio (https://kenney.nl/assets/rpg-audio)
+- Kenney Interface Sounds (https://kenney.nl/assets/interface-sounds)
+- OpenGameArt CC0 packs:
+  - 80 CC0 RPG SFX (https://opengameart.org/content/80-cc0-rpg-sfx)
+  - 100 CC0 SFX (https://opengameart.org/content/100-cc0-sfx)
+  - RPG Sound Pack (https://opengameart.org/content/rpg-sound-pack)
+  - Battle Sound Effects (https://opengameart.org/content/battle-sound-effects)
+  - Coin Drop (https://opengameart.org/content/coin-drop)
+  - 10 Fanfares (https://opengameart.org/content/10-fanfares)
 
 License: Creative Commons Zero (CC0 1.0 Universal)
 https://creativecommons.org/publicdomain/zero/1.0/
