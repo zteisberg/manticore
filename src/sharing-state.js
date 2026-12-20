@@ -1,7 +1,7 @@
 import { WEB_PUBLIC_SERVERS } from './web/auth.js'
 
 // Construct a fresh public model before crossing the window boundary. Never send
-// the player's feed, including logs, private reveals, deck contents or peeked art.
+// the player's raw log, private reveals, deck contents or peeked art.
 export function publicTable(game) {
   const { turn, phase, active, commander } = game
   const players = game.players.map(
@@ -35,7 +35,7 @@ export function publicTable(game) {
   const arrows = game.arrows
     .filter((a) => targets.has(a.from) && targets.has(a.to))
     .map(({ from, to, color }) => ({ from, to, color }))
-  return { players, cards, arrows, turn, phase, active, commander }
+  return { players, cards, arrows, turn, phase, active, commander, publicLog: game.publicLog }
 }
 
 // Only known WSS endpoints can appear in a TV link. Never accept a host or

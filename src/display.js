@@ -5,6 +5,7 @@ import { loadPlaymatGrid } from './playmats.js'
 import { accents, seatAt } from './layout.js'
 import { phases } from './showcase.js'
 import { joinSpectator, publicTable, watchTarget } from './sharing-state.js'
+import { createSpectatorFeed } from './spectator.js'
 
 const el = (id) => document.getElementById(id)
 const noop = () => {}
@@ -67,13 +68,16 @@ export async function startDisplay(query) {
   hud.hidden = false
   const [camera, full] = bar.querySelectorAll('button')
   full.hidden = window.parent !== window
+  document.body.classList.toggle('mirrored', full.hidden)
   full.onclick = async () => {
     const result = await window.trice.fullscreen()
     if (result === 'fit' || result === 'error') full.hidden = true
   }
   const board = loadBoard()
   await Promise.all([document.fonts.load('600 42px Cinzel'), document.fonts.load('600 24px DM')])
+  const spectator = createSpectatorFeed(hud, bar, (card) => table.picture(card))
   const table = await tabletop(el('world'), {
+    art: spectator.art,
     publicDisplay: true,
     drawCount,
     inMenu: () => !el('loading').hidden,
@@ -103,10 +107,12 @@ export async function startDisplay(query) {
         .filter(Boolean)
         .join(' · ') || 'Waiting for play'
     table.set(game, !el('loading').hidden || seatCount !== game.players.length)
+    spectator.update(game)
     seatCount = game.players.length
     el('loading').hidden = true
   }
   const hold = (text) => {
+    spectator.clear()
     el('loading').textContent = text
     el('loading').hidden = false
   }
