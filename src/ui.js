@@ -97,6 +97,13 @@ import { createLibrary } from './deck-library.js'
 import { createDeckStorage } from './deck-storage.js'
 import { createSfx, zoneCue } from './sfx.js'
 import {
+  createCommanderTracker,
+  loadCommanderEntranceEnabled,
+  saveCommanderEntranceEnabled,
+} from './commander-entrance.js'
+import { createCommanderSfx } from './commander-sfx.js'
+import { createCommanderOverlay } from './commander-overlay.js'
+import {
   canControlTurn,
   canPassTurn,
   createTurnNotice,
@@ -305,11 +312,53 @@ let step = 0,
   drawerState = loadDrawerState(typeof localStorage !== 'undefined' ? localStorage : null),
   drawerChatSignature = '',
   playmatGrid = loadPlaymatGrid(),
+  commanderEntranceEnabled = loadCommanderEntranceEnabled(),
+  practiceSessionSeq = 0,
   board = loadBoard(),
   handSort = loadHandSortSettings(),
   handManualOrder = [],
   handSortVersion = 0,
   opening = null
+const commanderTracker = createCommanderTracker()
+const commanderSfx = createCommanderSfx({ getAudioSettings: () => sfx.getSettings() })
+const commanderOverlay = createCommanderOverlay({
+  root: el('commanderEntrance'),
+  canvas: el('commanderEntranceCanvas'),
+  skipBtn: el('commanderEntranceSkip'),
+  getPicture: (card) => (card && table ? table.picture(card) : null),
+  getCardScreenPos: (cardUid) => (cardUid && table?.projectCard ? table.projectCard(cardUid) : null),
+  sfx: commanderSfx,
+  isEnabled: () => commanderEntranceEnabled,
+  canPlayNow: () => !inMenu && !el('mirrorDialog')?.open && !document.querySelector('dialog[open]'),
+})
+function previewCommanderEntrance() {
+  const sample = game.cards?.find((c) => c.zone === 'stack' && !c.hidden && c.name) ||
+    game.cards?.find((c) => c.leader != null && !c.hidden && c.name) ||
+    game.cards?.find((c) => c.zone === 'table' && !c.hidden && c.name) || {
+      uid: null,
+      art: 5,
+      name: 'Cindermaw',
+      type: 'Elder dragon',
+      pt: '5/5',
+      tint: '#ff7756',
+    }
+  const seatIndex = sample.side ?? 0
+  const playerName = game.players?.[seatIndex]?.name || 'Liora'
+  if (el('settingsDialog')?.open) el('settingsDialog').close()
+  commanderOverlay.enqueue(
+    {
+      uid: sample.uid || null,
+      card: sample,
+      name: sample.name,
+      print: sample.print || '',
+      side: seatIndex,
+      playerName,
+      accent: accents[Math.max(0, seatIndex) % accents.length] || '#e5bd6c',
+      preview: true,
+    },
+    { force: true },
+  )
+}
 const cardMetaCache = new Map()
 const cardMetaPromises = new Map()
 const cardMetaAttempted = new Set()
@@ -1032,6 +1081,8 @@ function resumeGame() {
 function menu() {
   sharing.stop()
   pause()
+  commanderOverlay.clear()
+  commanderTracker.reset(null)
   opening.sync(null)
   deck = null
   live = false
@@ -1558,7 +1609,9 @@ function moveCards(cards, target, point = null) {
       .positions.filter((o) => o.card.zone === 'table' && !entries.some((e) => e.card.uid === o.card.uid))
       .map((o) => ({ x: o.x, z: o.z, y: o.y, scale: o.scale }))
     let fanIdx = 0
+    const commanderCasts = []
     for (const { card, autoLand } of entries) {
+      const fromZone = card.zone
       if (card.zone === 'grave' || card.zone === 'rfg') {
         const source = game.players[card.side]
         source[card.zone] = Math.max(0, (source[card.zone] || 0) - 1)
@@ -1592,9 +1645,17 @@ function moveCards(cards, target, point = null) {
         z: targetZ,
         lift,
       })
+      if (fromZone === 'stack') {
+        const cast = commanderTracker.claimCast(game, card, fromZone)
+        if (cast) commanderCasts.push(cast)
+      }
     }
     render()
-    sfx.play(zoneCue(targetZone), { count: entries.length })
+    let playedEntrance = false
+    for (const cast of commanderCasts) {
+      if (commanderOverlay.enqueue(cast)) playedEntrance = true
+    }
+    if (!playedEntrance) sfx.play(zoneCue(targetZone), { count: entries.length })
     if (crossPlayer) toast(transferNote(entries.length))
   })
 }
@@ -2825,13 +2886,20 @@ function follow(data, reset = false) {
       }
     }
   }
+  let commanderCasts = []
   if (!reset && last.key === game.key) {
+    commanderCasts = commanderTracker.observeTransition(last, game)
     sfx.playMatchDiff(last, game, fresh)
     const change = tableTransition(last, game)
     if (!inMenu && change) turnNotice.show(game, change)
     else if (!game.started || game.active < 0 || game.phase < 0) turnNotice.clear()
-  } else turnNotice.clear()
+  } else {
+    commanderTracker.reset(`${game.key ?? 'live'}#${game.openingId ?? 0}`)
+    commanderOverlay.clear()
+    turnNotice.clear()
+  }
   render(reset || last.key !== game.key)
+  for (const cast of commanderCasts) commanderOverlay.enqueue(cast)
   if (pendingPeekUid) {
     const peeked = game.cards?.find((c) => c.uid === pendingPeekUid && c.peeked && c.name)
     if (peeked) {
@@ -2854,6 +2922,8 @@ function watch(data) {
 function demo() {
   sharing.stop()
   pause()
+  commanderOverlay.clear()
+  commanderTracker.reset('demo')
   deck = null
   live = false
   inMenu = false
@@ -2867,6 +2937,8 @@ function demo() {
 function practice() {
   if (!deck) return
   pause()
+  commanderOverlay.clear()
+  commanderTracker.reset(`practice-${++practiceSessionSeq}`)
   turnNotice.clear()
   clearPreview()
   live = false
@@ -3256,6 +3328,7 @@ setupBoardEditor(
 )
 el('menuSettings').onclick = el('settingsBtn').onclick = () => {
   el('optPlaymatGrid').checked = playmatGrid
+  el('optCommanderEntrance').checked = commanderEntranceEnabled
   sleeveUi?.sync()
   syncHandSortUi()
   syncAudioUi()
@@ -3275,6 +3348,11 @@ el('optPlaymatGrid').onchange = () => {
   savePlaymatGrid(playmatGrid)
   table?.setPlaymatGrid(playmatGrid)
 }
+el('optCommanderEntrance').onchange = () => {
+  commanderEntranceEnabled = saveCommanderEntranceEnabled(el('optCommanderEntrance').checked)
+  if (!commanderEntranceEnabled) commanderOverlay.clear()
+}
+el('optCommanderEntrancePreview').onclick = () => previewCommanderEntrance()
 el('optSoundEnabled').onchange = () => {
   sfx.setSettings({ enabled: el('optSoundEnabled').checked })
   syncAudioUi()
@@ -3356,6 +3434,7 @@ async function start() {
       }
       if (inspecting?.name === card.name && (inspecting?.print || '') === (card.print || ''))
         el('preview').querySelector('img').src = img.src
+      commanderOverlay.updateArt(card, img)
     },
     editable: () => !live || canPlay(),
     cardMeta: lookupCachedMeta,

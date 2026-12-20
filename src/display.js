@@ -6,6 +6,12 @@ import { createSleeveTexture, loadSleeveScope, loadStoredSleeveRecord, onSleeveC
 import { accents, seatAt } from './layout.js'
 import { phases } from './showcase.js'
 import { joinSpectator, publicTable, watchTarget } from './sharing-state.js'
+import {
+  COMMANDER_ENTRANCE_STORAGE_KEY,
+  createCommanderTracker,
+  loadCommanderEntranceEnabled,
+} from './commander-entrance.js'
+import { createCommanderOverlay } from './commander-overlay.js'
 
 const el = (id) => document.getElementById(id)
 const noop = () => {}
@@ -73,6 +79,7 @@ export async function startDisplay(query) {
     if (result === 'fit' || result === 'error') full.hidden = true
   }
   const board = loadBoard()
+  let commanderOverlay = null
   await Promise.all([document.fonts.load('600 42px Cinzel'), document.fonts.load('600 24px DM')])
   const table = await tabletop(el('world'), {
     publicDisplay: true,
@@ -89,6 +96,7 @@ export async function startDisplay(query) {
     inspect: noop,
     draw: noop,
     browse: noop,
+    art: (card, img) => commanderOverlay?.updateArt(card, img),
   })
   let displaySleeve = null
   async function syncDisplaySleeve() {
@@ -113,16 +121,42 @@ export async function startDisplay(query) {
     if (event.key.toLowerCase() === 'c') camera.click()
     if (event.key.toLowerCase() === 'f' && !full.hidden) full.click()
   }
+  let entranceEnabled = loadCommanderEntranceEnabled()
+  const commanderTracker = createCommanderTracker()
+  commanderOverlay = createCommanderOverlay({
+    root: el('commanderEntrance'),
+    canvas: el('commanderEntranceCanvas'),
+    skipBtn: el('commanderEntranceSkip'),
+    getPicture: (card) => (card ? table.picture(card) : null),
+    getCardScreenPos: (cardUid) => (cardUid ? table.projectCard(cardUid) : null),
+    isEnabled: () => entranceEnabled,
+    canPlayNow: () => el('loading').hidden && !el('watchDialog').open,
+  })
+  window.addEventListener('storage', (event) => {
+    if (event.key === COMMANDER_ENTRANCE_STORAGE_KEY) {
+      entranceEnabled = loadCommanderEntranceEnabled()
+      if (!entranceEnabled) commanderOverlay.clear()
+    }
+  })
   let seatCount = 0
+  let lastGame = null
   const show = (game) => {
     drawSeats(game)
     bar.querySelector('span').textContent =
       [game.turn && 'Turn ' + game.turn, game.players[game.active]?.name, phases[game.phase]]
         .filter(Boolean)
         .join(' · ') || 'Waiting for play'
-    table.set(game, !el('loading').hidden || seatCount !== game.players.length)
+    const reset = !el('loading').hidden || seatCount !== game.players.length
+    const casts = !reset && lastGame ? commanderTracker.observeTransition(lastGame, game) : []
+    if (reset) {
+      commanderTracker.reset('display')
+      commanderOverlay.clear()
+    }
+    table.set(game, reset)
+    lastGame = game
     seatCount = game.players.length
     el('loading').hidden = true
+    for (const cast of casts) commanderOverlay.enqueue(cast)
   }
   const hold = (text) => {
     el('loading').textContent = text

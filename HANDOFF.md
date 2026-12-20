@@ -11,6 +11,14 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Commander first-cast cracking-glass entrance animation
+
+- Added a full-viewport cracking-glass Commander entrance animation (`src/commander-entrance.js`, `src/commander-overlay.js`, `src/commander-sfx.js`, `#commanderEntrance` in `src/index.html`, `src/style.css`) that triggers the first time each commander (including partner commanders and mirror-match commanders) is cast from the Command Zone (`stack`) onto the battlefield (`table`) in each game across Live, Companion, Practice, and shared Public Display (`src/display.js`).
+- Rendered a smoked obsidian glass pane covering ~88% of the screen with propagating spiderweb fractures and crystalline glints, a central jagged chunk that breaks loose and tumbles off-screen with glittering shards to reveal the cropped commander artwork and Cinzel nameplate behind the opening, and a seamless exit transition that parts the remaining glass wedges while gliding the artwork toward the card's projected battlefield position (`table.projectCard()` in `src/table.js`), with `prefers-reduced-motion` support and hot art swapping on late Scryfall loads.
+- Added a synchronized procedural Web Audio foley engine (`src/commander-sfx.js`) matching the impact, cracking cascade, slab breakaway, tumbling shard tinkles, heroic reveal swell, and dissolve while respecting Manticore's audio settings (`enabled`, `volume`, `foley`) and fading out cleanly on skip.
+- Added a persisted **Commander entrance animation** toggle (`manticore:commanderEntrance`, default on) and **Preview** button in **Settings**, plus instant skipping via click/tap, the **Skip (`Esc`)** pill, or `Esc` / `Space` / `Enter`.
+- Verified `ca91fb4` merged onto `0d5d3f5` on `0.5.1`: 227/227 tests (including new `test/commander-entrance.test.js`), desktop & web builds, Electron `Table ready` (exit 0), and an interactive Electron capture inspecting Settings, spreading cracks, falling glass chunk, revealed card art + nameplate, Escape/Skip-button dismissal, and persisted toggle state. No live public server test or new Windows package.
+
 ### 2026-12-19 — Persistent deck storage and folder import
 
 - Added a unified **My decks** storage & picker modal (`src/deck-storage.js`, `src/deck-import.js`, `#deckLibraryDialog`) shared across the Main Menu, Deck Editor, **Practice with a deck**, Connect modal, and pre-game **Load deck** so stored decks launch or submit in one click without browsing disk every time.
