@@ -1,0 +1,1612 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Manticore — Sound Effects &amp; Overlap Audit</title>
+    <style>
+      :root {
+        --bg: #0e1016;
+        --panel: #161923;
+        --panel-2: #1d212f;
+        --border: #2c3246;
+        --gold: #d9b263;
+        --gold-dim: #9e7e3c;
+        --text: #e8ebf3;
+        --muted: #98a1b7;
+        --foley: #5fa8d3;
+        --alert: #d9b263;
+        --choke: #e07a5f;
+        --ok: #68c28a;
+        --warn: #e9b44c;
+        --drop: #d96b6b;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        font-size: 14px;
+        line-height: 1.45;
+      }
+
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: rgba(14, 16, 22, 0.94);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--border);
+        padding: 12px 20px;
+      }
+
+      .header-inner {
+        max-width: 1420px;
+        margin: 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 20px;
+        justify-content: space-between;
+      }
+
+      .title-block h1 {
+        margin: 0;
+        font-size: 18px;
+        color: var(--gold);
+        letter-spacing: 0.03em;
+      }
+
+      .title-block p {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .controls-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px;
+      }
+
+      .control-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 12.5px;
+      }
+
+      .control-group label {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        cursor: pointer;
+        user-select: none;
+      }
+
+      input[type='range'] {
+        accent-color: var(--gold);
+      }
+
+      button {
+        font: inherit;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--text);
+        border-radius: 6px;
+        padding: 6px 10px;
+        transition:
+          background 0.1s ease,
+          border-color 0.1s ease,
+          transform 0.05s ease;
+      }
+
+      button:hover {
+        border-color: var(--gold-dim);
+        background: #252b3d;
+      }
+
+      button:active {
+        transform: translateY(1px);
+      }
+
+      button.primary {
+        background: #2b2416;
+        border-color: var(--gold-dim);
+        color: #f6e3b4;
+        font-weight: 600;
+      }
+
+      button.primary:hover {
+        background: #3a301c;
+        border-color: var(--gold);
+      }
+
+      button.danger {
+        background: #2b181b;
+        border-color: #6b3038;
+        color: #f4b6be;
+      }
+
+      button.danger:hover {
+        background: #3c2024;
+        border-color: #a94754;
+      }
+
+      button.mini {
+        padding: 3px 7px;
+        font-size: 11.5px;
+      }
+
+      main {
+        max-width: 1420px;
+        margin: 0 auto;
+        padding: 18px 20px 60px;
+        display: grid;
+        grid-template-columns: 1fr 390px;
+        gap: 20px;
+        align-items: start;
+      }
+
+      @media (max-width: 1100px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+      }
+
+      h2 {
+        margin: 0 0 10px;
+        font-size: 15px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--gold);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      h2 .count {
+        font-size: 11.5px;
+        color: var(--muted);
+        font-weight: 500;
+        text-transform: none;
+        letter-spacing: 0;
+      }
+
+      .section {
+        margin-bottom: 26px;
+      }
+
+      .cue-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+        gap: 12px;
+      }
+
+      .cue-card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 11px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        transition:
+          border-color 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+
+      .cue-card.playing {
+        border-color: var(--gold);
+        box-shadow: 0 0 0 1px rgba(217, 178, 99, 0.35);
+      }
+
+      .cue-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .cue-name {
+        font-weight: 700;
+        font-size: 14.5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .cue-idx {
+        display: inline-block;
+        background: #2b2416;
+        border: 1px solid var(--gold-dim);
+        color: var(--gold);
+        border-radius: 5px;
+        padding: 0 5px;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+
+      .raw-idx {
+        color: var(--gold);
+        font-weight: 700;
+        margin-right: 4px;
+      }
+
+      .cue-desc {
+        color: var(--muted);
+        font-size: 12px;
+        margin-top: 2px;
+      }
+
+      .badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        justify-content: flex-end;
+      }
+
+      .badge {
+        font-size: 10.5px;
+        padding: 2px 6px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--panel-2);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+
+      .badge.foley {
+        border-color: rgba(95, 168, 211, 0.45);
+        color: var(--foley);
+      }
+
+      .badge.alerts {
+        border-color: rgba(217, 178, 99, 0.45);
+        color: var(--alert);
+      }
+
+      .badge.choke {
+        border-color: rgba(224, 122, 95, 0.55);
+        color: var(--choke);
+        background: rgba(224, 122, 95, 0.1);
+      }
+
+      .badge.active-voices {
+        border-color: rgba(104, 194, 138, 0.55);
+        color: var(--ok);
+        background: rgba(104, 194, 138, 0.1);
+      }
+
+      .badge.updated {
+        border-color: rgba(104, 194, 138, 0.65);
+        color: #9be8b7;
+        background: rgba(104, 194, 138, 0.16);
+      }
+
+      .cue-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        font-size: 11.5px;
+        color: var(--muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .cue-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .cue-actions .play-btn {
+        flex: 1 1 auto;
+        min-width: 90px;
+      }
+
+      .raw-files {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .raw-btn {
+        font-size: 11px;
+        padding: 2px 7px;
+        background: #131620;
+        color: var(--muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .raw-btn:hover {
+        color: var(--text);
+      }
+
+      .note-input {
+        width: 100%;
+        background: #11141c;
+        border: 1px solid #252b3b;
+        border-radius: 6px;
+        color: var(--text);
+        padding: 5px 8px;
+        font: inherit;
+        font-size: 12px;
+      }
+
+      .note-input:focus {
+        outline: none;
+        border-color: var(--gold-dim);
+      }
+
+      .note-input::placeholder {
+        color: #5e667c;
+      }
+
+      /* Sidebar: Overlap Lab + Monitor */
+      .sidebar {
+        position: sticky;
+        top: 76px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-height: calc(100vh - 92px);
+        overflow-y: auto;
+        padding-right: 2px;
+      }
+
+      .side-box {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 12px 13px;
+      }
+
+      .side-box h3 {
+        margin: 0 0 8px;
+        font-size: 13.5px;
+        color: var(--gold);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .scenario-list {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .scenario-btn {
+        text-align: left;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .scenario-btn strong {
+        font-size: 12.5px;
+        color: var(--text);
+      }
+
+      .scenario-btn span {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+
+      .stack-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-height: 30px;
+        padding: 6px;
+        background: #11141c;
+        border: 1px dashed var(--border);
+        border-radius: 6px;
+        margin-bottom: 8px;
+      }
+
+      .stack-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        background: var(--panel-2);
+        border: 1px solid var(--gold-dim);
+        border-radius: 999px;
+        padding: 2px 8px;
+        font-size: 11.5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+
+      .stack-chip button {
+        border: none;
+        background: transparent;
+        padding: 0 2px;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1;
+      }
+
+      .stack-chip button:hover {
+        color: var(--drop);
+        background: transparent;
+      }
+
+      .inline-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+        font-size: 12px;
+      }
+
+      .inline-row select,
+      .inline-row input[type='number'] {
+        background: #11141c;
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 5px;
+        padding: 4px 6px;
+        font: inherit;
+        font-size: 12px;
+      }
+
+      .voices-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        font-size: 11.5px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        min-height: 22px;
+      }
+
+      .voice-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 3px 6px;
+        border-radius: 4px;
+        background: rgba(104, 194, 138, 0.08);
+        border: 1px solid rgba(104, 194, 138, 0.25);
+      }
+
+      .voice-row.transition {
+        background: rgba(224, 122, 95, 0.1);
+        border-color: rgba(224, 122, 95, 0.35);
+      }
+
+      .log-list {
+        max-height: 240px;
+        overflow-y: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.2px;
+        background: #10131a;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 6px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .log-entry {
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+
+      .tag {
+        display: inline-block;
+        padding: 0 4px;
+        border-radius: 3px;
+        font-weight: 700;
+        margin-right: 4px;
+      }
+
+      .tag.play {
+        background: rgba(104, 194, 138, 0.16);
+        color: var(--ok);
+      }
+
+      .tag.choke {
+        background: rgba(224, 122, 95, 0.2);
+        color: var(--choke);
+      }
+
+      .tag.steal {
+        background: rgba(233, 180, 76, 0.2);
+        color: var(--warn);
+      }
+
+      .tag.drop {
+        background: rgba(217, 107, 107, 0.2);
+        color: var(--drop);
+      }
+
+      .tag.raw {
+        background: rgba(95, 168, 211, 0.18);
+        color: var(--foley);
+      }
+
+      .rules-summary {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 0;
+        padding-left: 16px;
+      }
+
+      .rules-summary li {
+        margin-bottom: 4px;
+      }
+
+      .rules-summary code {
+        color: var(--text);
+        background: #11141c;
+        padding: 1px 4px;
+        border-radius: 3px;
+      }
+
+      .music-bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 10px 14px;
+      }
+
+      .music-bar audio {
+        height: 32px;
+        flex: 1 1 240px;
+      }
+
+      .empty-hint {
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+
+      .toast {
+        position: fixed;
+        bottom: 18px;
+        right: 20px;
+        background: #242a3b;
+        border: 1px solid var(--gold);
+        color: var(--text);
+        padding: 8px 13px;
+        border-radius: 8px;
+        font-size: 12.5px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.18s ease;
+        z-index: 50;
+      }
+
+      .toast.show {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <div class="title-block">
+          <h1>Manticore — Sound Effects &amp; Overlap Audit</h1>
+          <p>
+            Mirrors <code>src/sfx.js</code> (26 cues · 38 MP3s + menu music). Works directly via
+            <code>file://</code>.
+          </p>
+        </div>
+
+        <div class="controls-bar">
+          <div class="control-group">
+            <label for="masterVol">Volume</label>
+            <input type="range" id="masterVol" min="0" max="100" value="72" />
+            <span id="masterVolVal" style="min-width: 34px; text-align: right">72%</span>
+          </div>
+
+          <div class="control-group">
+            <label title="When checked, skips COOLDOWN_MS throttling (like force: true)">
+              <input type="checkbox" id="optBypassCooldown" />
+              Bypass cooldown
+            </label>
+            <label title="When checked, plays all cues at exact 1.0x pitch (no random jitter)">
+              <input type="checkbox" id="optNoPitch" />
+              No pitch jitter
+            </label>
+          </div>
+
+          <button type="button" id="stopAllBtn" class="danger">Stop All</button>
+          <button type="button" id="copyFeedbackBtn" class="primary">Copy Notes</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div>
+        <section class="section">
+          <h2>Tabletop Foley <span class="count">18 cues · overlap freely (3 voices / file pool)</span></h2>
+          <div id="foleyGrid" class="cue-grid"></div>
+        </section>
+
+        <section class="section">
+          <h2>
+            Match &amp; Turn Alerts
+            <span class="count">8 cues · 5 transition cues share a 1-voice choke slot</span>
+          </h2>
+          <div id="alertsGrid" class="cue-grid"></div>
+        </section>
+
+        <section class="section">
+          <h2>
+            Menu Music
+            <span class="count">#27 · plays at master × 0.45 on main menu · does not duck for SFX</span>
+          </h2>
+          <div class="music-bar">
+            <div>
+              <div class="cue-name"><span class="cue-idx">#27</span> The Hollow Crown</div>
+              <div class="cue-desc"><code>assets/music/the-hollow-crown.mp3</code> (looping)</div>
+            </div>
+            <audio id="musicPlayer" controls loop src="assets/music/the-hollow-crown.mp3"></audio>
+            <input
+              type="text"
+              class="note-input"
+              id="musicNote"
+              style="flex: 1 1 220px"
+              placeholder="Feedback note for #27 menu music..."
+            />
+          </div>
+        </section>
+      </div>
+
+      <aside class="sidebar">
+        <div class="side-box">
+          <h3>
+            Active Voices
+            <span id="activeCount" class="badge">0 playing</span>
+          </h3>
+          <div id="activeVoices" class="voices-list">
+            <span class="empty-hint">No sounds currently playing.</span>
+          </div>
+        </div>
+
+        <div class="side-box">
+          <h3>Overlap Lab — Preset Scenarios</h3>
+          <div class="scenario-list">
+            <button type="button" class="scenario-btn" data-scenario="transition-choke">
+              <strong>1. Transition Choke (phase → combat → turn → myTurn)</strong>
+              <span>180 ms apart · Each transition hard-pauses the previous one (no fade).</span>
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="transition-plus-foley">
+              <strong>2. Transition + Foley Coexistence</strong>
+              <span
+                ><code>shuffle</code> + <code>myTurn</code> + <code>draw ×3</code> · Transition never cuts off
+                foley.</span
+              >
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="voice-steal">
+              <strong>3. Voice Pool Stealing (exile ×5 @ 110 ms)</strong>
+              <span
+                >Single-file 679 ms clip (80 ms cd) · First 3 layer, 4th &amp; 5th hard-steal oldest
+                voice.</span
+              >
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="tap-lands">
+              <strong>4. Rapid Land Tapping (tap ×6 @ 90 ms)</strong>
+              <span
+                >2-file 836 ms clip (40 ms cd) · Alternates files and layers all 6 voices (2×3 pool).</span
+              >
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="cooldown-drop">
+              <strong>5. Cooldown Throttling (play ×6 @ 20 ms)</strong>
+              <span>Fires faster than 45 ms cooldown · Watch dropped hits in the log below.</span>
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="busy-tick">
+              <strong>6. Busy Turn Pile-up (Same-Tick Simultaneous)</strong>
+              <span
+                ><code>combat</code> + <code>arrow</code> + <code>lifeDown</code> + <code>grave</code> +
+                <code>chat</code> at t=0 · Sums with no limiter/ducking.</span
+              >
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="multi-stagger">
+              <strong>7. Built-in Multi-Card Stagger (draw ×5 then play ×4)</strong>
+              <span
+                ><code>draw</code> steps every 62 ms; <code>play</code> every 70 ms with +1.8% pitch climb
+                &amp; file rotation.</span
+              >
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="echo-ok">
+              <strong>8a. Local Echo Suppressed (200 ms &lt; 650 ms)</strong>
+              <span
+                >Local <code>play</code> followed by server <code>byMe</code> echo at 200 ms →
+                suppressed.</span
+              >
+            </button>
+            <button type="button" class="scenario-btn" data-scenario="echo-late">
+              <strong>8b. Local Echo Leak (750 ms &gt; 650 ms)</strong>
+              <span
+                >Local <code>play</code> followed by server <code>byMe</code> echo at 750 ms →
+                double-plays!</span
+              >
+            </button>
+          </div>
+        </div>
+
+        <div class="side-box">
+          <h3>
+            Custom Overlap Stack
+            <button type="button" id="clearStackBtn" class="mini">Clear</button>
+          </h3>
+          <div id="stackChips" class="stack-chips">
+            <span class="empty-hint">Click "+ Stack" on any cues to layer them here.</span>
+          </div>
+          <div class="inline-row">
+            <label for="stackStagger">Stagger (ms):</label>
+            <input
+              type="number"
+              id="stackStagger"
+              min="0"
+              max="2000"
+              step="10"
+              value="0"
+              style="width: 74px"
+            />
+            <button type="button" class="mini" data-stagger="0">0 ms</button>
+            <button type="button" class="mini" data-stagger="60">60 ms</button>
+            <button type="button" class="mini" data-stagger="150">150 ms</button>
+          </div>
+          <button type="button" id="fireStackBtn" class="primary" style="width: 100%">
+            Fire Overlap Stack
+          </button>
+        </div>
+
+        <div class="side-box">
+          <h3>Burst / Stress Tester</h3>
+          <div class="inline-row">
+            <select id="burstCue" style="flex: 1 1 110px"></select>
+            <label
+              >×<input
+                type="number"
+                id="burstCount"
+                min="2"
+                max="15"
+                value="5"
+                style="width: 52px; margin-left: 4px"
+            /></label>
+            <label
+              >every
+              <input
+                type="number"
+                id="burstInterval"
+                min="0"
+                max="1000"
+                step="10"
+                value="90"
+                style="width: 60px"
+              />
+              ms</label
+            >
+          </div>
+          <button type="button" id="fireBurstBtn" style="width: 100%">Run Burst</button>
+        </div>
+
+        <div class="side-box">
+          <h3>
+            Event Log
+            <button type="button" id="clearLogBtn" class="mini">Clear</button>
+          </h3>
+          <div id="eventLog" class="log-list">
+            <span class="empty-hint">Trigger any sound or scenario to inspect overlap behavior.</span>
+          </div>
+        </div>
+
+        <div class="side-box">
+          <h3>Current Overlap Rules (<code>src/sfx.js</code>)</h3>
+          <ul class="rules-summary">
+            <li>
+              <strong>Per-file voice pool:</strong> up to <code>3</code> concurrent copies per MP3; a 4th
+              hard-steals the oldest.
+            </li>
+            <li>
+              <strong>Transition choke group:</strong> <code>phase</code>, <code>combat</code>,
+              <code>turn</code>, <code>myTurn</code>, <code>gameStart</code> pause each other immediately
+              (never cut off foley).
+            </li>
+            <li>
+              <strong>Per-cue cooldown:</strong> 40–400 ms per cue; different cues never throttle each other.
+            </li>
+            <li>
+              <strong>No bus limiter or ducking:</strong> simultaneous cues sum raw in browser/OS mixer.
+            </li>
+            <li><strong>Local echo window:</strong> <code>650 ms</code> dedupes own server echoes.</li>
+          </ul>
+        </div>
+      </aside>
+    </main>
+
+    <div id="toast" class="toast"></div>
+
+    <script>
+      // Exact data mirrored from src/sfx.js
+      const SOUND_CATEGORY = {
+        draw: 'foley',
+        play: 'foley',
+        tap: 'foley',
+        untap: 'foley',
+        untapAll: 'foley',
+        shuffle: 'foley',
+        grave: 'foley',
+        exile: 'foley',
+        tuck: 'foley',
+        flip: 'foley',
+        token: 'foley',
+        counter: 'foley',
+        arrow: 'foley',
+        arrowClear: 'foley',
+        dice: 'foley',
+        coin: 'foley',
+        lifeUp: 'foley',
+        lifeDown: 'foley',
+        myTurn: 'alerts',
+        turn: 'alerts',
+        phase: 'alerts',
+        combat: 'alerts',
+        chat: 'alerts',
+        gameStart: 'alerts',
+        join: 'alerts',
+        leave: 'alerts',
+      }
+
+      const CUE_BANK = {
+        draw: { files: ['sfx/draw-1.mp3', 'sfx/draw-2.mp3', 'sfx/draw-3.mp3'], gain: 0.85, pitch: 0.04 },
+        play: { files: ['sfx/play-1.mp3', 'sfx/play-2.mp3', 'sfx/play-3.mp3'], gain: 0.92, pitch: 0.04 },
+        tap: { files: ['sfx/tap-1.mp3', 'sfx/tap-2.mp3'], gain: 0.72, pitch: 0.04 },
+        untap: { files: ['sfx/untap-1.mp3', 'sfx/untap-2.mp3'], gain: 0.72, pitch: 0.04 },
+        untapAll: { files: ['sfx/untap-all.mp3'], gain: 0.85, pitch: 0.03 },
+        shuffle: { files: ['sfx/shuffle.mp3'], gain: 0.9, pitch: 0.03 },
+        grave: { files: ['sfx/grave.mp3'], gain: 0.82, pitch: 0.04 },
+        exile: { files: ['sfx/exile.mp3'], gain: 0.72, pitch: 0.02 },
+        tuck: { files: ['sfx/tuck-1.mp3', 'sfx/tuck-2.mp3'], gain: 0.75, pitch: 0.04 },
+        flip: { files: ['sfx/flip-1.mp3', 'sfx/flip-2.mp3'], gain: 0.82, pitch: 0.04 },
+        token: { files: ['sfx/token-1.mp3', 'sfx/token-2.mp3'], gain: 0.82, pitch: 0.04 },
+        counter: { files: ['sfx/counter-1.mp3', 'sfx/counter-2.mp3'], gain: 0.75, pitch: 0.05 },
+        arrow: { files: ['sfx/arrow.mp3'], gain: 0.76, pitch: 0.04 },
+        arrowClear: { files: ['sfx/arrow-clear.mp3'], gain: 0.7, pitch: 0.04 },
+        dice: { files: ['sfx/dice-1.mp3', 'sfx/dice-2.mp3', 'sfx/dice-3.mp3'], gain: 0.95, pitch: 0.04 },
+        coin: { files: ['sfx/coin.mp3'], gain: 0.82, pitch: 0.03 },
+        lifeDown: { files: ['sfx/life-down.mp3'], gain: 0.78, pitch: 0.03 },
+        lifeUp: { files: ['sfx/life-up.mp3'], gain: 0.78, pitch: 0.03 },
+        myTurn: { files: ['sfx/my-turn.mp3'], gain: 0.88, pitch: 0 },
+        turn: { files: ['sfx/turn.mp3'], gain: 0.7, pitch: 0 },
+        phase: { files: ['sfx/phase.mp3'], gain: 0.62, pitch: 0.02 },
+        combat: { files: ['sfx/combat.mp3'], gain: 0.8, pitch: 0.03 },
+        chat: { files: ['sfx/chat.mp3'], gain: 0.72, pitch: 0 },
+        gameStart: { files: ['sfx/game-start.mp3'], gain: 0.86, pitch: 0 },
+        join: { files: ['sfx/join.mp3'], gain: 0.76, pitch: 0 },
+        leave: { files: ['sfx/leave.mp3'], gain: 0.76, pitch: 0 },
+      }
+
+      const COOLDOWN_MS = {
+        draw: 45,
+        play: 45,
+        tap: 40,
+        untap: 40,
+        untapAll: 180,
+        shuffle: 280,
+        grave: 55,
+        exile: 80,
+        tuck: 45,
+        flip: 55,
+        token: 65,
+        counter: 55,
+        arrow: 65,
+        arrowClear: 80,
+        dice: 220,
+        coin: 220,
+        lifeUp: 75,
+        lifeDown: 75,
+        myTurn: 300,
+        turn: 180,
+        phase: 55,
+        combat: 140,
+        chat: 160,
+        gameStart: 400,
+        join: 220,
+        leave: 220,
+      }
+
+      const CUE_DESC = {
+        draw: 'Drawing card(s) from library (staggers up to 5 hits @ 62 ms)',
+        play: 'Playing card(s) to battlefield (staggers up to 4 hits @ 70 ms)',
+        tap: 'Tapping permanent(s) on the battlefield',
+        untap: 'Untapping 1–2 permanents on the battlefield',
+        untapAll: 'Untap all permanents (Ctrl+U or ≥3 cards untapped)',
+        shuffle: 'Shuffling library',
+        grave: 'Card sent to graveyard / destroyed',
+        exile: 'Card moved to exile (rfg)',
+        tuck: 'Moving card to hand, library, command zone, or sorting hand',
+        flip: 'Flipping card face-up / face-down or transforming',
+        token: 'Creating a token on the battlefield',
+        counter: 'Adding/removing card or player counters (-1 pitches down 0.91×)',
+        arrow: 'Drawing a targeting arrow',
+        arrowClear: 'Deleting / clearing targeting arrow(s)',
+        dice: 'Rolling a die (d4–d20+)',
+        coin: 'Flipping a coin (d2)',
+        lifeUp: 'Gaining life',
+        lifeDown: 'Losing life',
+        myTurn: 'Active turn arrives on your seat (also overrides mute by default)',
+        turn: 'Turn passes to another player (or any turn when spectating)',
+        phase: 'Stepping to a non-combat phase (acoustic concert harp pluck)',
+        combat: 'Entering Declare Attackers (phase 5) or declaring an attacker',
+        chat: 'Incoming chat message from another player',
+        gameStart: 'Match begins',
+        join: 'Player joins game, readies up, or sound is re-enabled',
+        leave: 'Player concedes, leaves, or disconnects',
+      }
+
+      const TRANSITION_CUES = new Set(['phase', 'combat', 'turn', 'myTurn', 'gameStart'])
+      const UPDATED_CUES = new Set([
+        'untapAll',
+        'shuffle',
+        'arrow',
+        'arrowClear',
+        'coin',
+        'lifeUp',
+        'lifeDown',
+        'myTurn',
+        'turn',
+        'phase',
+        'chat',
+        'gameStart',
+        'join',
+        'leave',
+      ])
+      const ASSET_REV = 3
+      const LOCAL_ECHO_WINDOW_MS = 650
+      const MAX_VOICES_PER_FILE = 3
+      const NOTES_STORAGE_KEY = 'manticore:sfx-audit-notes'
+
+      // State
+      let masterVolume = 0.72
+      let bypassCooldown = false
+      let noPitchJitter = false
+      let transitionVoice = null
+      let transitionCueName = null
+      const pools = new Map()
+      const rawVoices = new Set()
+      const lastFileIndex = new Map()
+      const lastPlayed = new Map()
+      const recentLocal = new Map()
+      const pendingTimers = new Set()
+      const activeMeta = new Map() // HTMLAudioElement -> { cue, file, transition, rate, vol }
+      const fileDurations = new Map()
+      const customStack = ['combat', 'arrow', 'lifeDown', 'grave']
+      const cardEls = new Map()
+      const logEntries = []
+
+      function loadNotes() {
+        try {
+          return JSON.parse(localStorage.getItem(NOTES_STORAGE_KEY) || '{}')
+        } catch {
+          return {}
+        }
+      }
+
+      function saveNote(key, text) {
+        const notes = loadNotes()
+        if (text.trim()) notes[key] = text
+        else delete notes[key]
+        try {
+          localStorage.setItem(NOTES_STORAGE_KEY, JSON.stringify(notes))
+        } catch {}
+      }
+
+      function assetUrl(rel) {
+        return 'assets/' + rel + '?v=' + ASSET_REV
+      }
+
+      function jitter(base, amount) {
+        if (!amount || noPitchJitter) return base
+        return base * (1 + (Math.random() * 2 - 1) * amount)
+      }
+
+      function schedule(fn, ms) {
+        const id = setTimeout(() => {
+          pendingTimers.delete(id)
+          fn()
+        }, ms)
+        pendingTimers.add(id)
+        return id
+      }
+
+      function fmtTime() {
+        const d = new Date()
+        return (
+          String(d.getMinutes()).padStart(2, '0') +
+          ':' +
+          String(d.getSeconds()).padStart(2, '0') +
+          '.' +
+          String(d.getMilliseconds()).padStart(3, '0')
+        )
+      }
+
+      function addLog(kind, message) {
+        logEntries.unshift({ time: fmtTime(), kind, message })
+        if (logEntries.length > 80) logEntries.length = 80
+        renderLog()
+      }
+
+      function renderLog() {
+        const el = document.getElementById('eventLog')
+        if (!logEntries.length) {
+          el.innerHTML =
+            '<span class="empty-hint">Trigger any sound or scenario to inspect overlap behavior.</span>'
+          return
+        }
+        el.innerHTML = logEntries
+          .map(
+            (e) =>
+              `<div class="log-entry"><span style="color:#69738c">${e.time}</span> <span class="tag ${e.kind}">${e.kind.toUpperCase()}</span>${escapeHtml(e.message)}</div>`,
+          )
+          .join('')
+      }
+
+      function escapeHtml(s) {
+        return String(s).replace(
+          /[&<>"']/g,
+          (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+        )
+      }
+
+      function attachVoiceTracking(voice) {
+        const onStop = () => {
+          activeMeta.delete(voice)
+          if (transitionVoice === voice) {
+            transitionVoice = null
+            transitionCueName = null
+          }
+          refreshActiveUi()
+        }
+        voice.addEventListener('ended', onStop)
+        voice.addEventListener('pause', onStop)
+        voice.addEventListener('error', onStop)
+      }
+
+      function getVoice(relSrc) {
+        let pool = pools.get(relSrc)
+        if (!pool) {
+          pool = []
+          pools.set(relSrc, pool)
+        }
+        let voice = pool.find((a) => a.paused || a.ended)
+        let stolen = false
+        if (!voice) {
+          if (pool.length < MAX_VOICES_PER_FILE) {
+            voice = new Audio(assetUrl(relSrc))
+            voice.preload = 'auto'
+            attachVoiceTracking(voice)
+            pool.push(voice)
+          } else {
+            voice = pool.shift()
+            pool.push(voice)
+            stolen = true
+          }
+        }
+        const activeInPool = pool.filter((a) => !a.paused && !a.ended).length
+        return { voice, stolen, poolLen: pool.length, activeBefore: activeInPool }
+      }
+
+      function pickFile(name, files) {
+        if (files.length <= 1) return files[0]
+        const prev = lastFileIndex.get(name) ?? -1
+        let idx = Math.floor(Math.random() * files.length)
+        if (idx === prev) idx = (idx + 1) % files.length
+        lastFileIndex.set(name, idx)
+        return files[idx]
+      }
+
+      function fireOne(name, spec, gainScale = 1, pitchBias = 1) {
+        const relSrc = pickFile(name, spec.files)
+        const transition = TRANSITION_CUES.has(name)
+        if (transition && transitionVoice && !transitionVoice.paused && !transitionVoice.ended) {
+          const prevCue = transitionCueName || 'transition'
+          transitionVoice.pause()
+          addLog('choke', `${name} hard-paused active transition "${prevCue}"`)
+        }
+        const { voice, stolen, activeBefore } = getVoice(relSrc)
+        if (!voice) return
+        if (stolen) {
+          addLog(
+            'steal',
+            `${name} (${relSrc.replace('sfx/', '')}) pool full (${MAX_VOICES_PER_FILE}/${MAX_VOICES_PER_FILE}) — stole oldest voice`,
+          )
+        }
+        if (transition) {
+          transitionVoice = voice
+          transitionCueName = name
+        }
+        const vol = Math.min(1, Math.max(0, masterVolume * (spec.gain ?? 0.85) * gainScale))
+        const rate = Math.min(1.35, Math.max(0.7, jitter(pitchBias, spec.pitch ?? 0)))
+        voice.volume = vol
+        try {
+          if ('preservesPitch' in voice) voice.preservesPitch = false
+          voice.playbackRate = rate
+          voice.currentTime = 0
+        } catch {}
+        activeMeta.set(voice, {
+          cue: name,
+          file: relSrc.replace('sfx/', ''),
+          transition,
+          rate,
+          vol,
+        })
+        const afterCount = stolen ? MAX_VOICES_PER_FILE : activeBefore + 1
+        addLog(
+          'play',
+          `${name} → ${relSrc.replace('sfx/', '')} (vol ${Math.round(vol * 100)}%, ${rate.toFixed(2)}×, file voices ${afterCount}/${MAX_VOICES_PER_FILE})`,
+        )
+        const p = voice.play()
+        if (p && typeof p.catch === 'function') {
+          p.catch((err) => {
+            activeMeta.delete(voice)
+            addLog('drop', `${name} playback blocked/failed: ${err.message || err}`)
+            refreshActiveUi()
+          })
+        }
+        refreshActiveUi()
+      }
+
+      function renderCue(name, opts = {}) {
+        const spec = CUE_BANK[name]
+        if (!spec?.files?.length) return
+        const multi = name === 'draw' || name === 'play'
+        const count = multi ? Math.max(1, Math.min(name === 'draw' ? 5 : 4, Number(opts.count) || 1)) : 1
+        const pitchBias = name === 'counter' && (opts.delta ?? 1) < 0 ? 0.91 : 1
+
+        if (count === 1) {
+          fireOne(name, spec, 1, pitchBias)
+          return
+        }
+        const stepMs = name === 'draw' ? 62 : 70
+        for (let i = 0; i < count; i++) {
+          const hitGain = i === 0 ? 0.92 : 0.82
+          const hitPitch = pitchBias * (1 + i * 0.018)
+          if (i === 0) fireOne(name, spec, hitGain, hitPitch)
+          else schedule(() => fireOne(name, spec, hitGain, hitPitch), i * stepMs)
+        }
+      }
+
+      function playCue(name, opts = {}) {
+        if (!SOUND_CATEGORY[name]) return false
+        const ts = Date.now()
+
+        if (opts.local) {
+          const prevRec = recentLocal.get(name)
+          const add = Math.max(1, Number(opts.echoCount ?? opts.count) || 1)
+          const remaining = prevRec && ts - prevRec.ts < LOCAL_ECHO_WINDOW_MS ? prevRec.remaining + add : add
+          recentLocal.set(name, { ts, remaining })
+        } else if (opts.fromServer && opts.byMe) {
+          const prevLocal = recentLocal.get(name)
+          if (prevLocal && ts - prevLocal.ts < LOCAL_ECHO_WINDOW_MS && prevLocal.remaining > 0) {
+            prevLocal.remaining--
+            if (prevLocal.remaining <= 0) recentLocal.delete(name)
+            addLog(
+              'drop',
+              `${name} suppressed as own server echo (${ts - prevLocal.ts} ms < ${LOCAL_ECHO_WINDOW_MS} ms window)`,
+            )
+            return false
+          }
+        }
+
+        const cooldown = COOLDOWN_MS[name] ?? 50
+        const prev = lastPlayed.get(name)
+        const force = Boolean(opts.force || bypassCooldown)
+        if (!force && prev != null && ts - prev < cooldown) {
+          addLog('drop', `${name} dropped by cooldown (${ts - prev} ms < ${cooldown} ms)`)
+          return false
+        }
+        lastPlayed.set(name, ts)
+        renderCue(name, opts)
+        return true
+      }
+
+      function playRawFile(cueName, relSrc) {
+        const spec = CUE_BANK[cueName]
+        const voice = new Audio(assetUrl(relSrc))
+        rawVoices.add(voice)
+        const vol = Math.min(1, Math.max(0, masterVolume * (spec?.gain ?? 1)))
+        voice.volume = vol
+        attachVoiceTracking(voice)
+        voice.addEventListener('ended', () => rawVoices.delete(voice))
+        voice.addEventListener('pause', () => rawVoices.delete(voice))
+        activeMeta.set(voice, {
+          cue: cueName + ' (raw)',
+          file: relSrc.replace('sfx/', ''),
+          transition: false,
+          rate: 1,
+          vol,
+        })
+        addLog('raw', `${relSrc.replace('sfx/', '')} direct preview (vol ${Math.round(vol * 100)}%, 1.00×)`)
+        const p = voice.play()
+        if (p && typeof p.catch === 'function') p.catch(() => {})
+        refreshActiveUi()
+      }
+
+      function stopAll() {
+        for (const id of pendingTimers) clearTimeout(id)
+        pendingTimers.clear()
+        for (const pool of pools.values()) {
+          for (const v of pool) {
+            try {
+              v.pause()
+              v.currentTime = 0
+            } catch {}
+          }
+        }
+        for (const v of rawVoices) {
+          try {
+            v.pause()
+            v.currentTime = 0
+          } catch {}
+        }
+        rawVoices.clear()
+        const music = document.getElementById('musicPlayer')
+        if (music) music.pause()
+        transitionVoice = null
+        transitionCueName = null
+        activeMeta.clear()
+        refreshActiveUi()
+      }
+
+      function refreshActiveUi() {
+        const list = document.getElementById('activeVoices')
+        const badge = document.getElementById('activeCount')
+        const perCue = new Map()
+        const rows = []
+        for (const [voice, meta] of activeMeta.entries()) {
+          if (voice.paused || voice.ended) {
+            activeMeta.delete(voice)
+            continue
+          }
+          const baseCue = meta.cue.replace(' (raw)', '')
+          perCue.set(baseCue, (perCue.get(baseCue) || 0) + 1)
+          rows.push(meta)
+        }
+
+        badge.textContent = `${rows.length} playing`
+        badge.className = rows.length ? 'badge active-voices' : 'badge'
+
+        if (!rows.length) {
+          list.innerHTML = '<span class="empty-hint">No sounds currently playing.</span>'
+        } else {
+          list.innerHTML = rows
+            .map(
+              (m) =>
+                `<div class="voice-row ${m.transition ? 'transition' : ''}"><span>${escapeHtml(m.cue)} · ${escapeHtml(m.file)}</span><span>${Math.round(m.vol * 100)}% · ${m.rate.toFixed(2)}×${m.transition ? ' · CHOKE' : ''}</span></div>`,
+            )
+            .join('')
+        }
+
+        for (const [cue, card] of cardEls.entries()) {
+          const n = perCue.get(cue) || 0
+          card.classList.toggle('playing', n > 0)
+          const pill = card.querySelector('[data-active-pill]')
+          if (pill) {
+            pill.hidden = n === 0
+            pill.textContent = `${n} live`
+          }
+        }
+      }
+
+      const CUE_INDEX = Object.fromEntries(Object.keys(SOUND_CATEGORY).map((cue, i) => [cue, i + 1]))
+      CUE_INDEX.menuMusic = Object.keys(SOUND_CATEGORY).length + 1
+
+      function fmtIdx(cue) {
+        const n = CUE_INDEX[cue]
+        return n ? '#' + String(n).padStart(2, '0') : ''
+      }
+
+      // Build cue cards
+      function buildCards() {
+        const foleyGrid = document.getElementById('foleyGrid')
+        const alertsGrid = document.getElementById('alertsGrid')
+        const burstSelect = document.getElementById('burstCue')
+        const notes = loadNotes()
+
+        for (const [cue, category] of Object.entries(SOUND_CATEGORY)) {
+          const idxNum = CUE_INDEX[cue]
+          const idxTag = fmtIdx(cue)
+          const spec = CUE_BANK[cue]
+          const isChoke = TRANSITION_CUES.has(cue)
+          const maxVoices = isChoke
+            ? '1 (choked)'
+            : `${spec.files.length * MAX_VOICES_PER_FILE} (${spec.files.length}×${MAX_VOICES_PER_FILE})`
+
+          const card = document.createElement('div')
+          card.className = 'cue-card'
+
+          let extraBtns = ''
+          if (cue === 'draw') {
+            extraBtns = `
+              <button type="button" class="mini" data-play-count="3">×3</button>
+              <button type="button" class="mini" data-play-count="5">×5</button>
+            `
+          } else if (cue === 'play') {
+            extraBtns = `
+              <button type="button" class="mini" data-play-count="3">×3</button>
+              <button type="button" class="mini" data-play-count="4">×4</button>
+            `
+          } else if (cue === 'counter') {
+            extraBtns = `
+              <button type="button" class="mini" data-delta="1">+1</button>
+              <button type="button" class="mini" data-delta="-1">-1 (0.91×)</button>
+            `
+          }
+
+          card.innerHTML = `
+            <div class="cue-head">
+              <div>
+                <div class="cue-name"><span class="cue-idx">${idxTag}</span>${cue}</div>
+                <div class="cue-desc">${escapeHtml(CUE_DESC[cue] || '')}</div>
+              </div>
+              <div class="badges">
+                <span class="badge active-voices" data-active-pill hidden>1 live</span>
+                ${UPDATED_CUES.has(cue) ? '<span class="badge updated">updated</span>' : ''}
+                <span class="badge ${category}">${category}</span>
+                ${isChoke ? '<span class="badge choke" title="Shares single transitionVoice choke slot">choke</span>' : ''}
+              </div>
+            </div>
+            <div class="cue-meta">
+              <span>gain ${spec.gain}</span>
+              <span>pitch ±${Math.round(spec.pitch * 100)}%</span>
+              <span>cd ${COOLDOWN_MS[cue]}ms</span>
+              <span>max ${maxVoices}</span>
+            </div>
+            <div class="cue-actions">
+              <button type="button" class="primary play-btn">Play ${idxTag} ${cue}</button>
+              ${extraBtns}
+              <button type="button" class="mini" data-add-stack title="Add to Custom Overlap Stack">+ Stack</button>
+            </div>
+            <div class="raw-files"></div>
+            <input type="text" class="note-input" placeholder="Feedback note for ${idxTag} ${cue}..." />
+          `
+
+          card.querySelector('.play-btn').onclick = () => playCue(cue)
+          for (const b of card.querySelectorAll('[data-play-count]')) {
+            b.onclick = () => playCue(cue, { count: Number(b.dataset.playCount) })
+          }
+          for (const b of card.querySelectorAll('[data-delta]')) {
+            b.onclick = () => playCue(cue, { delta: Number(b.dataset.delta) })
+          }
+          card.querySelector('[data-add-stack]').onclick = () => {
+            customStack.push(cue)
+            renderStack()
+          }
+
+          const rawWrap = card.querySelector('.raw-files')
+          spec.files.forEach((rel, fi) => {
+            const short = rel.replace('sfx/', '')
+            const subIdx = `${idxNum}${String.fromCharCode(97 + fi)}`
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'raw-btn'
+            btn.innerHTML = `<span class="raw-idx">${subIdx}</span>${escapeHtml(short)}`
+            btn.title = `Play raw ${subIdx} (${short}) — no jitter, no cooldown, no choke`
+            btn.onclick = () => playRawFile(cue, rel)
+            rawWrap.append(btn)
+
+            // Probe actual duration via metadata load
+            const probe = new Audio(assetUrl(rel))
+            probe.preload = 'metadata'
+            probe.addEventListener('loadedmetadata', () => {
+              if (Number.isFinite(probe.duration)) {
+                const ms = Math.round(probe.duration * 1000)
+                fileDurations.set(rel, ms)
+                btn.innerHTML = `<span class="raw-idx">${subIdx}</span>${escapeHtml(short)} (${ms}ms)`
+              }
+            })
+          })
+
+          const noteInput = card.querySelector('.note-input')
+          noteInput.value = notes[cue] || ''
+          noteInput.addEventListener('input', () => saveNote(cue, noteInput.value))
+
+          cardEls.set(cue, card)
+          ;(category === 'foley' ? foleyGrid : alertsGrid).append(card)
+
+          const opt = document.createElement('option')
+          opt.value = cue
+          opt.textContent = `${idxTag} ${cue} (cd ${COOLDOWN_MS[cue]}ms, ${spec.files.length} file${spec.files.length > 1 ? 's' : ''})`
+          burstSelect.append(opt)
+        }
+
+        burstSelect.value = 'shuffle'
+        const musicNote = document.getElementById('musicNote')
+        musicNote.value = notes.menuMusic || ''
+        musicNote.addEventListener('input', () => saveNote('menuMusic', musicNote.value))
+      }
+
+      function renderStack() {
+        const el = document.getElementById('stackChips')
+        if (!customStack.length) {
+          el.innerHTML = '<span class="empty-hint">Click "+ Stack" on any cues to layer them here.</span>'
+          return
+        }
+        el.innerHTML = ''
+        customStack.forEach((cue, idx) => {
+          const chip = document.createElement('span')
+          chip.className = 'stack-chip'
+          chip.innerHTML = `${fmtIdx(cue)} ${cue} <button type="button" aria-label="Remove ${cue}">×</button>`
+          chip.querySelector('button').onclick = () => {
+            customStack.splice(idx, 1)
+            renderStack()
+          }
+          el.append(chip)
+        })
+      }
+
+      function runScenario(id) {
+        if (id === 'transition-choke') {
+          const seq = ['phase', 'combat', 'turn', 'myTurn']
+          seq.forEach((cue, i) => schedule(() => playCue(cue), i * 180))
+        } else if (id === 'transition-plus-foley') {
+          playCue('shuffle')
+          schedule(() => playCue('myTurn'), 120)
+          schedule(() => playCue('draw', { count: 3 }), 240)
+        } else if (id === 'voice-steal') {
+          for (let i = 0; i < 5; i++) {
+            schedule(() => playCue('exile'), i * 110)
+          }
+        } else if (id === 'tap-lands') {
+          for (let i = 0; i < 6; i++) {
+            schedule(() => playCue('tap'), i * 90)
+          }
+        } else if (id === 'cooldown-drop') {
+          for (let i = 0; i < 6; i++) {
+            schedule(() => playCue('play'), i * 20)
+          }
+        } else if (id === 'busy-tick') {
+          for (const cue of ['combat', 'arrow', 'lifeDown', 'grave', 'chat']) {
+            playCue(cue)
+          }
+        } else if (id === 'multi-stagger') {
+          playCue('draw', { count: 5 })
+          schedule(() => playCue('play', { count: 4 }), 650)
+        } else if (id === 'echo-ok') {
+          playCue('play', { local: true, echoCount: 1 })
+          schedule(() => playCue('play', { fromServer: true, byMe: true }), 200)
+        } else if (id === 'echo-late') {
+          playCue('play', { local: true, echoCount: 1 })
+          schedule(() => playCue('play', { fromServer: true, byMe: true }), 750)
+        }
+      }
+
+      function showToast(msg) {
+        const t = document.getElementById('toast')
+        t.textContent = msg
+        t.classList.add('show')
+        clearTimeout(showToast._id)
+        showToast._id = setTimeout(() => t.classList.remove('show'), 2000)
+      }
+
+      function syncMusicVol() {
+        const music = document.getElementById('musicPlayer')
+        if (music) music.volume = Math.min(1, Math.max(0, masterVolume * 0.45))
+      }
+
+      // Wire controls
+      buildCards()
+      renderStack()
+      syncMusicVol()
+
+      document.getElementById('masterVol').addEventListener('input', (e) => {
+        const pct = Number(e.target.value) || 0
+        masterVolume = pct / 100
+        document.getElementById('masterVolVal').textContent = `${pct}%`
+        syncMusicVol()
+      })
+
+      document.getElementById('optBypassCooldown').addEventListener('change', (e) => {
+        bypassCooldown = e.target.checked
+      })
+
+      document.getElementById('optNoPitch').addEventListener('change', (e) => {
+        noPitchJitter = e.target.checked
+      })
+
+      document.getElementById('stopAllBtn').onclick = stopAll
+      document.getElementById('clearLogBtn').onclick = () => {
+        logEntries.length = 0
+        renderLog()
+      }
+      document.getElementById('clearStackBtn').onclick = () => {
+        customStack.length = 0
+        renderStack()
+      }
+
+      for (const btn of document.querySelectorAll('[data-scenario]')) {
+        btn.onclick = () => runScenario(btn.dataset.scenario)
+      }
+
+      for (const btn of document.querySelectorAll('[data-stagger]')) {
+        btn.onclick = () => {
+          document.getElementById('stackStagger').value = btn.dataset.stagger
+        }
+      }
+
+      document.getElementById('fireStackBtn').onclick = () => {
+        if (!customStack.length) {
+          showToast('Add at least one cue to the stack first.')
+          return
+        }
+        const stagger = Math.max(0, Number(document.getElementById('stackStagger').value) || 0)
+        customStack.forEach((cue, i) => {
+          if (i === 0 || stagger === 0) playCue(cue)
+          else schedule(() => playCue(cue), i * stagger)
+        })
+      }
+
+      document.getElementById('fireBurstBtn').onclick = () => {
+        const cue = document.getElementById('burstCue').value
+        const count = Math.max(1, Math.min(15, Number(document.getElementById('burstCount').value) || 5))
+        const interval = Math.max(0, Number(document.getElementById('burstInterval').value) || 0)
+        for (let i = 0; i < count; i++) {
+          if (i === 0 || interval === 0) playCue(cue)
+          else schedule(() => playCue(cue), i * interval)
+        }
+      }
+
+      document.getElementById('copyFeedbackBtn').onclick = async () => {
+        const notes = loadNotes()
+        const lines = ['# Manticore Sound Effects Audit Notes', '']
+        let count = 0
+        for (const cue of [...Object.keys(SOUND_CATEGORY), 'menuMusic']) {
+          if (notes[cue]?.trim()) {
+            lines.push(`- **${fmtIdx(cue)} ${cue}**: ${notes[cue].trim()}`)
+            count++
+          }
+        }
+        if (!count) {
+          showToast('No notes entered yet — type feedback in any cue box first.')
+          return
+        }
+        const text = lines.join('\n')
+        try {
+          await navigator.clipboard.writeText(text)
+          showToast(`Copied ${count} note${count > 1 ? 's' : ''} to clipboard!`)
+        } catch {
+          const ta = document.createElement('textarea')
+          ta.value = text
+          document.body.append(ta)
+          ta.select()
+          document.execCommand('copy')
+          ta.remove()
+          showToast(`Copied ${count} note${count > 1 ? 's' : ''} to clipboard!`)
+        }
+      }
+    </script>
+  </body>
+</html>

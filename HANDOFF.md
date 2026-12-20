@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Refresh fantasy tabletop sound effects and add SFX audit page
+
+- Added a standalone `file://`-ready audio & overlap audit tool (`sfx-audit.html`) mirroring `src/sfx.js` (indexed cues `#01`–`#27` and variant sub-indices, raw MP3 auditioning with durations, Overlap Lab preset scenarios, custom overlap stack, burst tester, live active-voice/choke/steal/cooldown event monitor, and feedback note export).
+- Replaced 14 cues in `assets/sfx/` with CC0 real studio-recorded instruments (VSCO 2 CE concert harp, glockenspiel, bell tree, marimba) and fantasy/tabletop foley, updating gains in `src/sfx.js` and sources in `assets/sfx/LICENSE.txt`: swapped `untapAll` and `shuffle` (with a tightened card-sweep for `untapAll`), made `arrow` a playful cartoon bullseye thwack-twang and `arrowClear` a cartoon magic-trick plop-poof, made `coin` a brighter exaggerated metallic flip/ring, unified `lifeUp`/`lifeDown` on the soft organic `life-down` timbre with rising/falling pitch glides, replaced electronic `myTurn`/`turn`/`phase`/`chat` chimes with real concert harp and marimba cues, replaced `gameStart` with a short CC0 orchestral fantasy fanfare, and replaced `join`/`leave` with creaky wooden door opening/closing sounds.
+- Verified `d701a86` merged onto `f0330c2` on `0.5.1`: 227/227 tests, desktop and web builds, and Electron `Table ready` (exit 0). No new Windows package.
+
 ### 2026-12-19 — Shatter the live battlefield viewport for commander entrances
 
 - Replaced the smoked rectangular glass frame in the Commander first-cast entrance animation (`src/commander-entrance.js`, `src/commander-overlay.js`, `src/commander-sfx.js`, `src/table.js`, `src/style.css`, `src/ui.js`, `src/display.js`) with a direct live-viewport shatter aligned 1:1 over `#world` (`table.captureFrame()`).
