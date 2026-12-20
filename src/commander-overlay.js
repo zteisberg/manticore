@@ -1,5 +1,7 @@
-// Full-viewport cracking-glass Commander first-cast animation renderer and
-// playback queue controller. Works identically on Electron and Web builds.
+// Live-viewport shattering-glass Commander first-cast animation renderer.
+// Cracks form gradually directly over the battlefield, interlocking chunks of
+// the captured battlefield break loose and tumble away to reveal the ballooned
+// upper card art behind them, and the viewport seals seamlessly back into play.
 import {
   ENTRANCE_TIMELINE,
   buildFractureMesh,
@@ -65,99 +67,82 @@ function prefersReducedMotion() {
   )
 }
 
-function drawGlassSurfaceFill(ctx, rect, accent, artImg, ghostAlpha = 0.14) {
-  // Deep smoked obsidian glass base with subtle directional sheen.
-  const base = ctx.createLinearGradient(rect.x, rect.y, rect.x + rect.w, rect.y + rect.h)
-  base.addColorStop(0, 'rgba(13, 21, 34, 0.90)')
-  base.addColorStop(0.45, 'rgba(7, 11, 18, 0.87)')
-  base.addColorStop(1, 'rgba(12, 18, 29, 0.92)')
-  ctx.fillStyle = base
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
-
-  // Subtle frosted ghost reflection of the commander art across the outer glass.
-  const dims = imageDimensions(artImg)
-  if (dims && ghostAlpha > 0) {
-    const crop = computeArtCrop(dims.w, dims.h, rect.w, rect.h)
-    ctx.save()
-    ctx.globalAlpha = ghostAlpha
-    ctx.drawImage(artImg, crop.sx, crop.sy, crop.sw, crop.sh, rect.x, rect.y, rect.w, rect.h)
-    ctx.restore()
-  }
-
-  // Diagonal crystalline reflection bands.
-  const sheen = ctx.createLinearGradient(rect.x, rect.y, rect.x + rect.w * 0.85, rect.y + rect.h * 0.9)
-  sheen.addColorStop(0, 'rgba(225, 240, 255, 0.11)')
-  sheen.addColorStop(0.24, 'rgba(255, 255, 255, 0.02)')
-  sheen.addColorStop(0.48, 'rgba(235, 244, 255, 0.085)')
-  sheen.addColorStop(0.56, 'rgba(255, 255, 255, 0.01)')
-  sheen.addColorStop(0.84, 'rgba(232, 198, 130, 0.055)')
-  sheen.addColorStop(1, 'rgba(255, 255, 255, 0.09)')
-  ctx.fillStyle = sheen
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
-
-  // Subtle seat-accent inner tint glow near the center.
-  const glow = ctx.createRadialGradient(
-    rect.x + rect.w * 0.5,
-    rect.y + rect.h * 0.46,
-    rect.w * 0.04,
-    rect.x + rect.w * 0.5,
-    rect.y + rect.h * 0.46,
-    Math.max(rect.w, rect.h) * 0.58,
-  )
-  glow.addColorStop(0, `${accent}26`)
-  glow.addColorStop(0.55, `${accent}0a`)
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0.25)')
-  ctx.fillStyle = glow
-  ctx.fillRect(rect.x, rect.y, rect.w, rect.h)
-}
-
-function drawGlassRim(ctx, rect, accent) {
-  ctx.save()
-  ctx.strokeStyle = 'rgba(220, 236, 255, 0.34)'
-  ctx.lineWidth = 2
-  ctx.strokeRect(rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2)
-  ctx.strokeStyle = `${accent}66`
-  ctx.lineWidth = 1
-  ctx.strokeRect(rect.x + 6, rect.y + 6, rect.w - 12, rect.h - 12)
-  ctx.restore()
-}
-
-function drawCrackLine(ctx, points, progress, width, accent, spark = true) {
-  if (progress <= 0) return
+function drawTaperedCrack(ctx, points, progress, width, alpha, spark) {
+  if (progress <= 0 || alpha <= 0.005 || points.length < 2) return
   ctx.save()
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
 
-  // 1. Dark refractive shadow offset.
-  ctx.save()
-  ctx.translate(1.2, 1.5)
-  ctx.beginPath()
-  tracePartialPolyline(ctx, points, progress)
-  ctx.strokeStyle = 'rgba(2, 5, 12, 0.82)'
-  ctx.lineWidth = width + 1.1
-  ctx.stroke()
-  ctx.restore()
+  const segCount = points.length - 1
+  const totalLen = polylineLength(points)
+  if (totalLen <= 1e-4) {
+    ctx.restore()
+    return
+  }
 
-  // 2. Refractive ice/gold body edge.
-  ctx.beginPath()
-  const tip = tracePartialPolyline(ctx, points, progress)
-  ctx.strokeStyle = 'rgba(205, 232, 255, 0.84)'
-  ctx.lineWidth = width
-  ctx.stroke()
+  let drawn = 0
+  let tip = null
+  const targetLen = totalLen * Math.min(1, progress)
 
-  // 3. Razor specular highlight core.
-  ctx.beginPath()
-  tracePartialPolyline(ctx, points, progress)
-  ctx.strokeStyle = 'rgba(255, 252, 245, 0.96)'
-  ctx.lineWidth = Math.max(0.65, width * 0.42)
-  ctx.stroke()
+  for (let i = 0; i < segCount; i++) {
+    const p0 = points[i]
+    const p1 = points[i + 1]
+    const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y)
+    if (segLen <= 1e-4) continue
+    if (drawn >= targetLen) break
 
-  // 4. Crisp crystalline micro-glint at the propagating fracture tip.
-  if (spark && tip && progress > 0.04 && progress < 0.96) {
-    const r = 4.5 + width * 1.4
+    const frac = Math.min(1, (targetLen - drawn) / segLen)
+    const ex = p0.x + (p1.x - p0.x) * frac
+    const ey = p0.y + (p1.y - p0.y) * frac
+    const midFrac = (drawn + segLen * frac * 0.5) / totalLen
+    // Organic glass crack taper: crisp near the break, fading to razor-thin vanishing tips.
+    const taperScale = Math.max(0.18, 1 - midFrac * 0.82)
+    const segAlpha = alpha * Math.max(0.06, 1 - midFrac * 0.92)
+    const w = width * taperScale
+
+    // Dark refractive shadow along the shear edge
     ctx.save()
+    ctx.globalAlpha = segAlpha * 0.85
+    ctx.beginPath()
+    ctx.moveTo(p0.x + 1.1, p0.y + 1.4)
+    ctx.lineTo(ex + 1.1, ey + 1.4)
+    ctx.strokeStyle = 'rgba(2, 5, 12, 0.9)'
+    ctx.lineWidth = w + 1.1
+    ctx.stroke()
+    ctx.restore()
+
+    // Cool crystalline refraction line
+    ctx.save()
+    ctx.globalAlpha = segAlpha * 0.9
+    ctx.beginPath()
+    ctx.moveTo(p0.x, p0.y)
+    ctx.lineTo(ex, ey)
+    ctx.strokeStyle = 'rgba(210, 236, 255, 0.92)'
+    ctx.lineWidth = w
+    ctx.stroke()
+    ctx.restore()
+
+    // Specular white highlight core
+    ctx.save()
+    ctx.globalAlpha = segAlpha
+    ctx.beginPath()
+    ctx.moveTo(p0.x, p0.y)
+    ctx.lineTo(ex, ey)
+    ctx.strokeStyle = 'rgba(255, 253, 246, 0.98)'
+    ctx.lineWidth = Math.max(0.5, w * 0.44)
+    ctx.stroke()
+    ctx.restore()
+
+    tip = { x: ex, y: ey }
+    drawn += segLen
+  }
+
+  if (spark && tip && progress > 0.04 && progress < 0.95) {
+    const r = 3.8 + width * 1.25
+    ctx.save()
+    ctx.globalAlpha = alpha * 0.92
     ctx.translate(tip.x, tip.y)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)'
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.95)'
     ctx.beginPath()
     ctx.moveTo(0, -r)
     ctx.lineTo(r * 0.22, -r * 0.22)
@@ -174,12 +159,77 @@ function drawCrackLine(ctx, points, progress, width, accent, spark = true) {
   ctx.restore()
 }
 
+function drawUniformCrack(ctx, points, progress, width, alpha, spark) {
+  if (progress <= 0 || alpha <= 0.005) return
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+
+  ctx.save()
+  ctx.translate(1.2, 1.4)
+  ctx.beginPath()
+  tracePartialPolyline(ctx, points, progress)
+  ctx.strokeStyle = 'rgba(2, 5, 12, 0.85)'
+  ctx.lineWidth = width + 1.1
+  ctx.stroke()
+  ctx.restore()
+
+  ctx.beginPath()
+  const tip = tracePartialPolyline(ctx, points, progress)
+  ctx.strokeStyle = 'rgba(212, 236, 255, 0.88)'
+  ctx.lineWidth = width
+  ctx.stroke()
+
+  ctx.beginPath()
+  tracePartialPolyline(ctx, points, progress)
+  ctx.strokeStyle = 'rgba(255, 252, 245, 0.96)'
+  ctx.lineWidth = Math.max(0.6, width * 0.44)
+  ctx.stroke()
+
+  if (spark && tip && progress > 0.04 && progress < 0.96) {
+    const r = 4.2 + width * 1.3
+    ctx.save()
+    ctx.translate(tip.x, tip.y)
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)'
+    ctx.beginPath()
+    ctx.moveTo(0, -r)
+    ctx.lineTo(r * 0.22, -r * 0.22)
+    ctx.lineTo(r, 0)
+    ctx.lineTo(r * 0.22, r * 0.22)
+    ctx.lineTo(0, r)
+    ctx.lineTo(-r * 0.22, r * 0.22)
+    ctx.lineTo(-r, 0)
+    ctx.lineTo(-r * 0.22, -r * 0.22)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+  ctx.restore()
+}
+
+function drawFallbackGlassFill(ctx, w, h, accent) {
+  const base = ctx.createLinearGradient(0, 0, w, h)
+  base.addColorStop(0, 'rgba(14, 23, 36, 0.92)')
+  base.addColorStop(0.5, 'rgba(8, 13, 21, 0.89)')
+  base.addColorStop(1, 'rgba(13, 20, 32, 0.93)')
+  ctx.fillStyle = base
+  ctx.fillRect(0, 0, w, h)
+  const glow = ctx.createRadialGradient(w * 0.5, h * 0.46, 20, w * 0.5, h * 0.46, Math.max(w, h) * 0.55)
+  glow.addColorStop(0, `${accent}24`)
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0.28)')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, w, h)
+}
+
 export function createCommanderOverlay({
   root,
   canvas,
   skipBtn,
   getPicture = () => null,
   getCardScreenPos = () => null,
+  captureBoard = () => null,
+  isFullscreenMode = () => false,
   sfx = null,
   isEnabled = () => true,
   canPlayNow = () => true,
@@ -193,11 +243,16 @@ export function createCommanderOverlay({
   let dpr = 1
   let cssW = 0
   let cssH = 0
+  let originX = 0
+  let originY = 0
 
   function syncCanvasSize() {
-    if (!canvas) return
-    const w = Math.max(320, Math.round(window.innerWidth || canvas.clientWidth || 1280))
-    const h = Math.max(240, Math.round(window.innerHeight || canvas.clientHeight || 720))
+    if (!canvas || !root) return
+    const rect = root.getBoundingClientRect?.()
+    const w = Math.max(320, Math.round(rect?.width || window.innerWidth || canvas.clientWidth || 1280))
+    const h = Math.max(240, Math.round(rect?.height || window.innerHeight || canvas.clientHeight || 720))
+    originX = rect?.left || 0
+    originY = rect?.top || 0
     const nextDpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
     if (w !== cssW || h !== cssH || nextDpr !== dpr) {
       cssW = w
@@ -231,7 +286,7 @@ export function createCommanderOverlay({
     if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (root) {
       root.hidden = true
-      root.classList.remove('active')
+      root.classList.remove('active', 'full')
     }
     onActiveChange(false)
   }
@@ -267,24 +322,31 @@ export function createCommanderOverlay({
     if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (root) {
       root.hidden = true
-      root.classList.remove('active')
+      root.classList.remove('active', 'full')
     }
     onActiveChange(false)
   }
 
-  function drawRevealedArt(mesh, phase, artImg, accent, elapsedMs, targetPos) {
+  function isChunkDetached(chunk, elapsedMs, phase) {
+    if (active?.reducedMotion || active?.skipStartMs != null) return true
+    if (!phase.chunkDetached) return false
+    return elapsedMs >= ENTRANCE_TIMELINE.shatterMs + chunk.detachDelayMs
+  }
+
+  function drawRevealedArt(mesh, phase, detachedChunks, artImg, accent, elapsedMs, targetPos) {
+    if (!detachedChunks.length) return
     const ab = mesh.apertureBounds
     const exit = phase.exitProgress
     const easeExit = exit * exit * (3 - 2 * exit)
 
-    // Seamless transition back into the 3D tabletop: glide & scale toward the
-    // commander's landing spot on the battlefield while dissolving smoothly.
-    const destX = targetPos ? targetPos.x : ab.cx
-    const destY = targetPos ? targetPos.y : ab.cy
-    const scale = 1 - easeExit * (targetPos ? 0.68 : 0.08)
+    // Seamless return to the live 3D battlefield: glide & shrink cleanly into
+    // the commander card's landing coordinates while cross-fading to the board.
+    const destX = targetPos ? targetPos.x - originX : ab.cx
+    const destY = targetPos ? targetPos.y - originY : ab.cy
+    const scale = 1 - easeExit * (targetPos ? 0.72 : 0.1)
     const tx = (destX - ab.cx) * easeExit
     const ty = (destY - ab.cy) * easeExit
-    const alpha = Math.max(0, Math.min(1, phase.artReveal * (1 - easeExit)))
+    const alpha = Math.max(0, Math.min(1, (active?.reducedMotion ? phase.artReveal : 1) * (1 - easeExit)))
     if (alpha <= 0.002) return
 
     ctx.save()
@@ -293,20 +355,24 @@ export function createCommanderOverlay({
     ctx.scale(scale, scale)
     ctx.translate(-ab.cx, -ab.cy)
 
-    // Clip cleanly to the jagged fracture opening left by the fallen chunk.
+    // Clip strictly to the exact shattered opening left by every chunk that has already fallen out!
     ctx.beginPath()
-    tracePolygon(ctx, mesh.heroChunk.points)
+    if (detachedChunks.length === mesh.chunks.length) {
+      tracePolygon(ctx, mesh.aperture)
+    } else {
+      for (const ch of detachedChunks) tracePolygon(ctx, ch.points)
+    }
     ctx.clip()
 
-    // Background obsidian bed behind art.
+    // Deep obsidian bed behind the ballooned artwork.
     ctx.fillStyle = '#070b12'
     ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
 
     const dims = imageDimensions(artImg)
     if (dims) {
-      // Gentle living Ken Burns push-in as the art is revealed.
-      const revealAge = Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) / 1400)
-      const zoom = 1.09 - Math.min(1, revealAge) * 0.085
+      // Ballooned upper card art with subtle dramatic push-in.
+      const revealAge = Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) / 1450)
+      const zoom = 1.14 - Math.min(1, revealAge) * 0.1
       const drawW = ab.w * zoom
       const drawH = ab.h * zoom
       const drawX = ab.cx - drawW * 0.5
@@ -314,7 +380,6 @@ export function createCommanderOverlay({
       const crop = computeArtCrop(dims.w, dims.h, ab.w, ab.h)
       ctx.drawImage(artImg, crop.sx, crop.sy, crop.sw, crop.sh, drawX, drawY, drawW, drawH)
     } else {
-      // Fallback radiant obsidian-gold crest if no image is ready yet.
       const g = ctx.createRadialGradient(ab.cx, ab.cy, 20, ab.cx, ab.cy, Math.max(ab.w, ab.h) * 0.65)
       g.addColorStop(0, accent)
       g.addColorStop(0.55, '#1b2434')
@@ -323,198 +388,153 @@ export function createCommanderOverlay({
       ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
     }
 
-    // Subtle dramatic vignette + inner shadow cast by the thick glass edge above the art.
+    // Subtle recessed inner vignette so the artwork feels visibly behind the broken battlefield plane.
     const vig = ctx.createRadialGradient(
       ab.cx,
       ab.cy,
-      Math.min(ab.w, ab.h) * 0.24,
+      Math.min(ab.w, ab.h) * 0.22,
       ab.cx,
       ab.cy,
       Math.max(ab.w, ab.h) * 0.68,
     )
     vig.addColorStop(0, 'rgba(0, 0, 0, 0)')
-    vig.addColorStop(0.75, 'rgba(4, 7, 13, 0.14)')
-    vig.addColorStop(1, 'rgba(4, 7, 13, 0.58)')
+    vig.addColorStop(0.72, 'rgba(4, 7, 13, 0.16)')
+    vig.addColorStop(1, 'rgba(2, 5, 10, 0.64)')
     ctx.fillStyle = vig
     ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
 
-    // Brief warm golden reveal bloom right as the chunk breaks free.
-    if (phase.chunkFall > 0 && phase.chunkFall < 0.55) {
-      const bloom = Math.sin((phase.chunkFall / 0.55) * Math.PI) * 0.34
-      const bg = ctx.createRadialGradient(ab.cx, ab.cy, 0, ab.cx, ab.cy, Math.max(ab.w, ab.h) * 0.55)
-      bg.addColorStop(0, `rgba(255, 245, 215, ${bloom.toFixed(3)})`)
-      bg.addColorStop(
-        0.5,
-        `${accent}${Math.round(bloom * 120)
-          .toString(16)
-          .padStart(2, '0')}`,
-      )
-      bg.addColorStop(1, 'rgba(255, 245, 215, 0)')
+    // Brief warm reveal flash right as the first chunk breaks free.
+    if (!active?.reducedMotion && phase.chunkFall > 0 && phase.chunkFall < 0.45) {
+      const bloom = Math.sin((phase.chunkFall / 0.45) * Math.PI) * 0.3
+      const bg = ctx.createRadialGradient(ab.cx, ab.cy, 0, ab.cx, ab.cy, Math.max(ab.w, ab.h) * 0.5)
+      bg.addColorStop(0, `rgba(255, 245, 218, ${bloom.toFixed(3)})`)
+      bg.addColorStop(1, 'rgba(255, 245, 218, 0)')
       ctx.fillStyle = bg
       ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
     }
 
-    // Subtle rising golden motes drifting over the revealed artwork.
+    // Floating golden light motes drifting across the revealed artwork.
     const moteTime = Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) / 1000)
-    ctx.fillStyle = 'rgba(255, 232, 178, 0.72)'
+    ctx.fillStyle = 'rgba(255, 234, 184, 0.72)'
     for (let i = 0; i < 14; i++) {
       const fx = ((i * 73 + 19) % 100) / 100
-      const fy = (((i * 41 + 31) % 100) / 100 - moteTime * (0.09 + (i % 4) * 0.025) + 2) % 1
+      const fy = (((i * 41 + 31) % 100) / 100 - moteTime * (0.085 + (i % 4) * 0.025) + 2) % 1
       const mx = ab.x + fx * ab.w + Math.sin(moteTime * 2.4 + i) * 8
       const my = ab.y + fy * ab.h
       const r = 1.2 + (i % 3) * 0.85
-      ctx.globalAlpha = alpha * (0.28 + 0.45 * Math.sin(moteTime * 3.5 + i * 1.3) ** 2)
+      ctx.globalAlpha = alpha * (0.28 + 0.46 * Math.sin(moteTime * 3.5 + i * 1.3) ** 2)
       ctx.beginPath()
       ctx.arc(mx, my, r, 0, Math.PI * 2)
       ctx.fill()
     }
 
     ctx.restore()
+
+    // Crisp thick cut-glass bevel around the exposed jagged edge of the battlefield!
+    if (alpha > 0.02) {
+      ctx.save()
+      ctx.globalAlpha = alpha * (1 - easeExit * 0.7)
+      ctx.translate(ab.cx + tx, ab.cy + ty)
+      ctx.scale(scale, scale)
+      ctx.translate(-ab.cx, -ab.cy)
+      ctx.beginPath()
+      if (detachedChunks.length === mesh.chunks.length) {
+        tracePolygon(ctx, mesh.aperture)
+      } else {
+        for (const ch of detachedChunks) tracePolygon(ctx, ch.points)
+      }
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.76)'
+      ctx.lineWidth = 6.5
+      ctx.stroke()
+      ctx.strokeStyle = 'rgba(220, 240, 255, 0.92)'
+      ctx.lineWidth = 2.5
+      ctx.stroke()
+      ctx.strokeStyle = `${accent}b0`
+      ctx.lineWidth = 1.05
+      ctx.stroke()
+      ctx.restore()
+    }
   }
 
-  function drawCrackedGlassPane(mesh, phase, artImg, accent) {
-    const pane = mesh.pane
-    const exit = phase.exitProgress
-    const paneAlpha = phase.paneIn * (1 - exit)
-    if (paneAlpha <= 0.002) return
+  function drawAttachedChunkRefractions(mesh, phase, attachedChunks, boardSnap, accent) {
+    if (!attachedChunks.length || phase.crackProgress <= 0.18 || phase.exitProgress > 0.4) return
+    const refractStrength = Math.min(1, (phase.crackProgress - 0.18) / 0.6) * (1 - phase.exitProgress)
+    if (refractStrength <= 0.01) return
 
-    ctx.save()
+    for (const ch of attachedChunks) {
+      ctx.save()
+      ctx.beginPath()
+      tracePolygon(ctx, ch.points)
+      ctx.clip()
 
-    // Subtle impact entrance scale punch on arrival.
-    const enterScale = 1 + (1 - phase.paneIn) * 0.045
-    const shakeAmp = phase.impactFlash * 5 + phase.loosenShake * 2.2
-    const sx = shakeAmp ? Math.sin(performance.now() * 0.095) * shakeAmp : 0
-    const sy = shakeAmp ? Math.cos(performance.now() * 0.125) * shakeAmp * 0.7 : 0
-    ctx.translate(mesh.width * 0.5 + sx, mesh.height * 0.5 + sy)
-    ctx.scale(enterScale, enterScale)
-    ctx.translate(-mesh.width * 0.5, -mesh.height * 0.5)
+      // Draw the captured battlefield displaced by 1-4px inside each fractured glass chunk!
+      if (boardSnap) {
+        const jx = ch.refractX * refractStrength
+        const jy = ch.refractY * refractStrength
+        ctx.drawImage(boardSnap, 0, 0, boardSnap.width, boardSnap.height, jx, jy, cssW, cssH)
+      } else {
+        drawFallbackGlassFill(ctx, cssW, cssH, accent)
+      }
 
-    if (exit > 0.005) {
-      // Phase 4: Outer cracked glass wedges part outward and dissolve smoothly into the table!
-      for (const wedge of mesh.outerWedges) {
-        const localExit = Math.max(
-          0,
-          Math.min(1, (exit - wedge.delay * 0.45) / Math.max(0.2, 1 - wedge.delay * 0.45)),
-        )
-        const ease = localExit * localExit * (3 - 2 * localExit)
-        const dist = ease * Math.min(mesh.width, mesh.height) * 0.13
-        const wAlpha = Math.max(0, 1 - ease) * phase.paneIn
-        if (wAlpha <= 0.004) continue
-
-        ctx.save()
-        ctx.globalAlpha = wAlpha
-        ctx.translate(wedge.cx + wedge.dirX * dist, wedge.cy + wedge.dirY * dist)
-        ctx.rotate(wedge.spin * ease)
-        ctx.translate(-wedge.cx, -wedge.cy)
-
-        ctx.beginPath()
-        tracePolygon(ctx, wedge.points)
-        ctx.clip()
-        drawGlassSurfaceFill(ctx, pane, accent, artImg, 0.11)
-
-        // Crisp shattered edge bevel on each departing glass wedge.
-        ctx.beginPath()
-        tracePolygon(ctx, wedge.points)
-        ctx.strokeStyle = 'rgba(225, 240, 255, 0.55)'
-        ctx.lineWidth = 1.6
-        ctx.stroke()
-        ctx.restore()
+      // Subtle faceted specular tilt catch on each fractured piece of glass.
+      const tiltAlpha = Math.abs(ch.tintShift) * 1.45 * refractStrength
+      if (tiltAlpha > 0.004) {
+        ctx.fillStyle =
+          ch.tintShift > 0
+            ? `rgba(225, 242, 255, ${tiltAlpha.toFixed(3)})`
+            : `rgba(2, 6, 14, ${(tiltAlpha * 1.4).toFixed(3)})`
+        ctx.fillRect(0, 0, cssW, cssH)
       }
       ctx.restore()
-      return
     }
+  }
 
-    // Phases 0–3: Solid glass sheet covering most of the screen, with a clean even-odd
-    // jagged cutout punched out once the hero chunk detaches!
+  function drawBattlefieldCracks(mesh, phase, detachedIds, accent) {
+    const exitFade = 1 - phase.exitProgress
+    if (exitFade <= 0.004 || phase.crackProgress <= 0.001) return
+
     ctx.save()
-    ctx.globalAlpha = paneAlpha
-    ctx.beginPath()
-    ctx.rect(pane.x, pane.y, pane.w, pane.h)
-    if (phase.chunkDetached) {
-      tracePolygon(ctx, mesh.heroChunk.points)
-      ctx.clip('evenodd')
-    } else {
-      ctx.clip()
-    }
-    drawGlassSurfaceFill(ctx, pane, accent, artImg, 0.14)
-
-    // Subtle faceted specular tilt shading per outer glass wedge once cracks have formed.
-    if (phase.crackProgress > 0.35) {
-      const facetStrength = Math.min(1, (phase.crackProgress - 0.35) / 0.5)
-      for (const wedge of mesh.outerWedges) {
-        if (Math.abs(wedge.tintShift) < 0.008) continue
-        ctx.save()
-        ctx.beginPath()
-        tracePolygon(ctx, wedge.points)
-        ctx.fillStyle =
-          wedge.tintShift > 0
-            ? `rgba(225, 240, 255, ${(wedge.tintShift * 1.15 * facetStrength).toFixed(3)})`
-            : `rgba(0, 4, 12, ${(-wedge.tintShift * 1.75 * facetStrength).toFixed(3)})`
-        ctx.fill()
-        ctx.restore()
-      }
+    // Subtle micro-shake right on initial crack impact & right before breakaway.
+    const shakeAmp = phase.impactFlash * 4.5 + phase.loosenShake * 2.0
+    if (shakeAmp > 0.05) {
+      const sx = Math.sin(performance.now() * 0.095) * shakeAmp
+      const sy = Math.cos(performance.now() * 0.125) * shakeAmp * 0.7
+      ctx.translate(sx, sy)
     }
 
-    drawGlassRim(ctx, pane, accent)
-
-    // Draw all spiderweb & primary cracks propagating across the remaining glass pane.
     for (const crack of mesh.cracks) {
-      if (phase.chunkDetached && (crack.kind === 'inner' || crack.kind === 'seam')) continue
+      // Once all chunks on a crack seam have already fallen out, skip drawing that interior seam.
+      if (crack.chunkIds && crack.chunkIds.every((id) => detachedIds.has(id))) continue
       const p = (phase.crackProgress - crack.startT) / Math.max(1e-4, crack.endT - crack.startT)
       if (p <= 0) continue
-      drawCrackLine(ctx, crack.points, Math.min(1, p), crack.width, accent, !phase.chunkDetached)
+      const frac = Math.min(1, p)
+      const isSparking = !phase.chunkDetached && frac > 0.04 && frac < 0.96
+      if (crack.taper) {
+        drawTaperedCrack(ctx, crack.points, frac, crack.width, exitFade, isSparking)
+      } else {
+        drawUniformCrack(ctx, crack.points, frac, crack.width, exitFade, isSparking)
+      }
     }
-    ctx.restore()
 
-    // Inner glowing fracture seam right before breakaway (telegraphs the hero chunk!).
-    if (!phase.chunkDetached && phase.loosenShake > 0.01) {
+    // Subtle gleaming seam right before the core chunk pops loose.
+    if (!phase.chunkDetached && phase.loosenShake > 0.02) {
       ctx.save()
       ctx.beginPath()
-      tracePolygon(ctx, mesh.heroChunk.points)
+      tracePolygon(ctx, mesh.chunks[0].points)
       ctx.shadowColor = accent
-      ctx.shadowBlur = 18 * phase.loosenShake
-      ctx.strokeStyle = `rgba(255, 242, 205, ${(0.45 + 0.5 * phase.loosenShake).toFixed(3)})`
-      ctx.lineWidth = 2.4 + phase.loosenShake * 1.6
+      ctx.shadowBlur = 14 * phase.loosenShake
+      ctx.strokeStyle = `rgba(255, 246, 222, ${(0.35 + 0.55 * phase.loosenShake).toFixed(3)})`
+      ctx.lineWidth = 2.0 + phase.loosenShake * 1.4
       ctx.stroke()
       ctx.restore()
     }
 
-    // Once detached, draw thick refractive crystalline cut bevel around the open hole!
-    if (phase.chunkDetached) {
-      ctx.save()
-      ctx.globalAlpha = paneAlpha
-      // Inner shadow edge onto art
-      ctx.beginPath()
-      tracePolygon(ctx, mesh.heroChunk.points)
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.72)'
-      ctx.lineWidth = 6
-      ctx.stroke()
-      // Bright glass thickness bevel
-      ctx.beginPath()
-      tracePolygon(ctx, mesh.heroChunk.points)
-      ctx.strokeStyle = 'rgba(222, 238, 255, 0.88)'
-      ctx.lineWidth = 2.4
-      ctx.stroke()
-      // Warm accent inner glint
-      ctx.beginPath()
-      tracePolygon(ctx, mesh.heroChunk.points)
-      ctx.strokeStyle = `${accent}b0`
-      ctx.lineWidth = 1.15
-      ctx.stroke()
-      ctx.restore()
-    }
-
-    // Impact epicenter flash on initial pane strike.
+    // Crisp impact glint at the focal fracture epicenter when cracking begins.
     if (phase.impactFlash > 0.01) {
-      const r = Math.min(pane.w, pane.h) * (0.16 + (1 - phase.impactFlash) * 0.22)
+      const r = Math.min(cssW, cssH) * (0.09 + (1 - phase.impactFlash) * 0.14)
       const flash = ctx.createRadialGradient(mesh.impact.x, mesh.impact.y, 0, mesh.impact.x, mesh.impact.y, r)
-      flash.addColorStop(0, `rgba(255, 252, 240, ${(0.88 * phase.impactFlash).toFixed(3)})`)
-      flash.addColorStop(
-        0.32,
-        `${accent}${Math.round(phase.impactFlash * 150)
-          .toString(16)
-          .padStart(2, '0')}`,
-      )
+      flash.addColorStop(0, `rgba(255, 253, 245, ${(0.82 * phase.impactFlash).toFixed(3)})`)
+      flash.addColorStop(0.35, `rgba(210, 236, 255, ${(0.35 * phase.impactFlash).toFixed(3)})`)
       flash.addColorStop(1, 'rgba(255, 255, 255, 0)')
       ctx.fillStyle = flash
       ctx.beginPath()
@@ -525,109 +545,92 @@ export function createCommanderOverlay({
     ctx.restore()
   }
 
-  function drawFallingChunk(mesh, phase, artImg, accent, elapsedMs) {
-    if (!phase.chunkDetached || phase.chunkFall >= 1 || phase.exitProgress > 0.2) return
-    const dtSec = Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) / 1000)
-    const chunk = mesh.heroChunk
-
-    // Physics for the hero slab falling out of the glass pane.
-    const dx = chunk.vx * dtSec
-    const dy = chunk.vy * dtSec + 0.5 * chunk.gravity * dtSec * dtSec
-    const rot = chunk.rotSpeed * dtSec * dtSec * 1.15 + chunk.rotSpeed * dtSec * 0.25
-    // Pseudo-3D pitch tumble foreshortening as the slab tilts forward/backward while dropping.
-    const pitch = Math.min(1.18, dtSec * 1.65)
-    const scaleY = Math.max(0.28, Math.cos(pitch))
-    const scaleX = 1 + Math.sin(pitch) * 0.05
-    const chunkAlpha = Math.max(0, 1 - Math.max(0, (phase.chunkFall - 0.72) / 0.28))
-    if (chunkAlpha <= 0.005) return
-
-    // 1. Cast drop shadow onto the newly revealed art behind the falling slab.
-    ctx.save()
-    ctx.globalAlpha = chunkAlpha * Math.max(0, 0.52 * (1 - phase.chunkFall * 1.2))
-    ctx.translate(chunk.cx + dx + 14 + dtSec * 28, chunk.cy + dy + 22 + dtSec * 40)
-    ctx.rotate(rot)
-    ctx.scale(scaleX, scaleY)
-    ctx.translate(-chunk.cx, -chunk.cy)
-    ctx.beginPath()
-    tracePolygon(ctx, chunk.points)
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.85)'
-    ctx.fill()
-    ctx.restore()
-
-    // 2. The falling cracked-glass hero slab itself.
-    ctx.save()
-    ctx.globalAlpha = chunkAlpha
-    ctx.translate(chunk.cx + dx, chunk.cy + dy)
-    ctx.rotate(rot)
-    ctx.scale(scaleX, scaleY)
-    ctx.translate(-chunk.cx, -chunk.cy)
-
-    ctx.beginPath()
-    tracePolygon(ctx, chunk.points)
-    ctx.clip()
-
-    drawGlassSurfaceFill(ctx, mesh.pane, accent, artImg, 0.16)
-
-    // Sweeping specular flash across the tumbling glass face as it catches the light.
-    const glintPos = (dtSec * 2.2 - 0.3) * mesh.apertureBounds.w
-    const gx = mesh.apertureBounds.x + glintPos
-    const glint = ctx.createLinearGradient(
-      gx - 90,
-      mesh.apertureBounds.y,
-      gx + 90,
-      mesh.apertureBounds.y + mesh.apertureBounds.h,
+  function drawFallingChunks(mesh, phase, detachedChunks, boardSnap, accent, elapsedMs) {
+    if (
+      active?.reducedMotion ||
+      active?.skipStartMs != null ||
+      !detachedChunks.length ||
+      phase.exitProgress > 0.35
     )
-    glint.addColorStop(0, 'rgba(255, 255, 255, 0)')
-    glint.addColorStop(0.5, 'rgba(255, 252, 240, 0.44)')
-    glint.addColorStop(1, 'rgba(255, 255, 255, 0)')
-    ctx.fillStyle = glint
-    ctx.fillRect(
-      mesh.apertureBounds.x - 40,
-      mesh.apertureBounds.y - 40,
-      mesh.apertureBounds.w + 80,
-      mesh.apertureBounds.h + 80,
-    )
+      return
 
-    // Internal fracture cracks carried right on the falling slab!
-    for (const crack of mesh.cracks) {
-      if (crack.kind !== 'inner') continue
-      drawCrackLine(ctx, crack.points, 1, crack.width * 0.9, accent, false)
-    }
+    for (const ch of detachedChunks) {
+      const dtSec = (elapsedMs - (ENTRANCE_TIMELINE.shatterMs + ch.detachDelayMs)) / 1000
+      if (dtSec <= 0 || dtSec > 1.35) continue
 
-    // Thick crystalline bevel border on the detached slab.
-    ctx.beginPath()
-    tracePolygon(ctx, chunk.points)
-    ctx.strokeStyle = 'rgba(232, 244, 255, 0.92)'
-    ctx.lineWidth = 3.2
-    ctx.stroke()
-    ctx.restore()
+      const dx = ch.vx * dtSec
+      const dy = ch.vy * dtSec + 0.5 * ch.gravity * dtSec * dtSec
+      if (ch.cy + dy > cssH + 380) continue
 
-    // 3. Companion small rim splinters peeling off alongside the hero slab.
-    for (const sp of mesh.splinters) {
-      const sDt = Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs - sp.delayMs) / 1000)
-      if (sDt <= 0) continue
-      const sdx = sp.vx * sDt
-      const sdy = sp.vy * sDt + 0.5 * sp.gravity * sDt * sDt
-      const sAlpha = Math.max(0, 1 - sDt / 0.85)
-      if (sAlpha <= 0.01) continue
+      const rot = ch.rotSpeed * dtSec * dtSec * 0.85 + ch.rotSpeed * dtSec * 0.32
+      const pitch = Math.min(1.22, dtSec * ch.pitchSpeed)
+      const scaleY = Math.max(0.24, Math.cos(pitch))
+      const scaleX = 1 + Math.sin(pitch) * 0.075
+      const alpha = Math.max(
+        0,
+        Math.min(1, (1 - Math.max(0, (dtSec - 0.82) / 0.45)) * (1 - phase.exitProgress * 2.5)),
+      )
+      if (alpha <= 0.005) continue
+
+      // 1. Cast soft depth shadow onto the newly revealed card art right behind the falling chunk.
       ctx.save()
-      ctx.globalAlpha = sAlpha
-      ctx.translate(sp.cx + sdx, sp.cy + sdy)
-      ctx.rotate(sp.rotSpeed * sDt)
-      ctx.translate(-sp.cx, -sp.cy)
+      ctx.globalAlpha = alpha * Math.max(0, 0.52 * (1 - dtSec * 1.15))
+      ctx.translate(ch.cx + dx + 12 + dtSec * 24, ch.cy + dy + 18 + dtSec * 36)
+      ctx.rotate(rot)
+      ctx.scale(scaleX, scaleY)
+      ctx.translate(-ch.cx, -ch.cy)
       ctx.beginPath()
-      tracePolygon(ctx, sp.points)
-      ctx.fillStyle = 'rgba(20, 30, 46, 0.88)'
+      tracePolygon(ctx, ch.points)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.86)'
       ctx.fill()
-      ctx.strokeStyle = 'rgba(230, 244, 255, 0.85)'
-      ctx.lineWidth = 1.6
+      ctx.restore()
+
+      // 2. The falling chunk textured with the player's ACTUAL captured battlefield!
+      ctx.save()
+      ctx.globalAlpha = alpha
+      ctx.translate(ch.cx + dx, ch.cy + dy)
+      ctx.rotate(rot)
+      ctx.scale(scaleX, scaleY)
+      ctx.translate(-ch.cx, -ch.cy)
+
+      ctx.beginPath()
+      tracePolygon(ctx, ch.points)
+      ctx.clip()
+
+      if (boardSnap) {
+        ctx.drawImage(boardSnap, 0, 0, boardSnap.width, boardSnap.height, 0, 0, cssW, cssH)
+      } else {
+        drawFallbackGlassFill(ctx, cssW, cssH, accent)
+      }
+
+      // Sweeping diagonal glass specular glint flashing across the tumbling battlefield slab.
+      const glintX = ch.cx + (dtSec * 2.8 - 0.55) * 260
+      const glint = ctx.createLinearGradient(glintX - 80, ch.cy - 180, glintX + 80, ch.cy + 180)
+      glint.addColorStop(0, 'rgba(255, 255, 255, 0)')
+      glint.addColorStop(0.5, 'rgba(235, 246, 255, 0.42)')
+      glint.addColorStop(1, 'rgba(255, 255, 255, 0)')
+      ctx.fillStyle = glint
+      ctx.fillRect(0, 0, cssW, cssH)
+
+      // Keep internal impact cracks on the falling core chunk.
+      if (ch.isCore) {
+        for (const cr of mesh.cracks) {
+          if (cr.kind === 'core') drawUniformCrack(ctx, cr.points, 1, cr.width * 0.85, 0.9, false)
+        }
+      }
+
+      // Thick bright cut-glass bevel around the falling chunk's edges.
+      ctx.beginPath()
+      tracePolygon(ctx, ch.points)
+      ctx.strokeStyle = 'rgba(230, 244, 255, 0.94)'
+      ctx.lineWidth = 3.0
       ctx.stroke()
       ctx.restore()
     }
   }
 
-  function drawShardParticles(mesh, phase, accent, elapsedMs) {
-    if (!phase.chunkDetached || phase.exitProgress > 0.65) return
+  function drawShardParticles(mesh, phase, elapsedMs) {
+    if (active?.reducedMotion || !phase.chunkDetached || phase.exitProgress > 0.65) return
     const fade = 1 - phase.exitProgress * 1.4
     if (fade <= 0.01) return
 
@@ -637,7 +640,7 @@ export function createCommanderOverlay({
       if (dt <= 0 || dt > 1.35) continue
       const x = p.x + p.vx * dt
       const y = p.y + p.vy * dt + 0.5 * p.gravity * dt * dt
-      if (y > mesh.height + 60) continue
+      if (y > cssH + 60) continue
       const alpha = Math.max(0, (1 - dt / 1.35) * fade)
       const glint = 0.45 + 0.55 * Math.abs(Math.sin(dt * 9 + p.glintPhase))
 
@@ -648,10 +651,10 @@ export function createCommanderOverlay({
       ctx.beginPath()
       tracePolygon(ctx, p.shape)
       ctx.fillStyle = p.gold
-        ? `rgba(255, 224, 152, ${(0.55 + glint * 0.4).toFixed(2)})`
-        : `rgba(216, 238, 255, ${(0.45 + glint * 0.48).toFixed(2)})`
+        ? `rgba(255, 226, 160, ${(0.55 + glint * 0.4).toFixed(2)})`
+        : `rgba(218, 240, 255, ${(0.45 + glint * 0.48).toFixed(2)})`
       ctx.fill()
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)'
       ctx.lineWidth = 0.8
       ctx.stroke()
       ctx.restore()
@@ -662,9 +665,8 @@ export function createCommanderOverlay({
   function drawNameplate(mesh, phase, item) {
     if (phase.titleAlpha <= 0.01) return
     const ab = mesh.apertureBounds
-    const pane = mesh.pane
-    const baseY = Math.min(pane.y + pane.h - 42, ab.y + ab.h + 52)
-    const centerX = mesh.width * 0.5
+    const baseY = Math.min(cssH - 46, ab.y + ab.h + 46)
+    const centerX = cssW * 0.5
     const slideY = (1 - Math.min(1, phase.titleAlpha * 1.3)) * 12
 
     ctx.save()
@@ -673,33 +675,29 @@ export function createCommanderOverlay({
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
 
-    // Soft dark obsidian backdrop pill behind typography for effortless legibility on any card/mat.
-    const pillW = Math.min(mesh.width * 0.78, 560)
+    const pillW = Math.min(cssW * 0.78, 560)
     const pillH = 74
     const bg = ctx.createRadialGradient(centerX, baseY, 10, centerX, baseY, pillW * 0.56)
-    bg.addColorStop(0, 'rgba(6, 10, 17, 0.88)')
-    bg.addColorStop(0.7, 'rgba(6, 10, 17, 0.62)')
-    bg.addColorStop(1, 'rgba(6, 10, 17, 0)')
+    bg.addColorStop(0, 'rgba(5, 9, 16, 0.90)')
+    bg.addColorStop(0.68, 'rgba(5, 9, 16, 0.64)')
+    bg.addColorStop(1, 'rgba(5, 9, 16, 0)')
     ctx.fillStyle = bg
     ctx.fillRect(centerX - pillW * 0.6, baseY - pillH * 0.65, pillW * 1.2, pillH * 1.3)
 
-    // Eyebrow: "<Player> · Commander"
     const eyebrow = `${item.playerName || 'Commander'} · Commander`.toUpperCase()
-    ctx.font = `600 ${Math.max(11, Math.min(13, Math.round(mesh.width * 0.01)))}px DM, sans-serif`
+    ctx.font = `600 ${Math.max(11, Math.min(13, Math.round(cssW * 0.01)))}px DM, sans-serif`
     ctx.fillStyle = item.accent || '#e5bd6c'
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.9)'
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.95)'
     ctx.shadowBlur = 10
     ctx.fillText(eyebrow, centerX, baseY - 21, pillW - 32)
 
-    // Commander card name in Cinzel.
-    const titleSize = Math.max(22, Math.min(38, Math.round(mesh.width * 0.027)))
+    const titleSize = Math.max(22, Math.min(38, Math.round(cssW * 0.027)))
     ctx.font = `600 ${titleSize}px Cinzel, Georgia, serif`
     ctx.fillStyle = '#fff5dc'
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.95)'
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.98)'
     ctx.shadowBlur = 18
     ctx.fillText(item.name || '', centerX, baseY + 10, pillW - 24)
 
-    // Fine burnished gold ornament rule below title.
     const ruleW = Math.min(260, pillW * 0.44)
     const rg = ctx.createLinearGradient(centerX - ruleW * 0.5, baseY + 34, centerX + ruleW * 0.5, baseY + 34)
     rg.addColorStop(0, 'rgba(235, 197, 130, 0)')
@@ -733,37 +731,36 @@ export function createCommanderOverlay({
     const accent = active.item.accent || '#e5bd6c'
     const targetPos = active.item.uid ? getCardScreenPos(active.item.uid) : null
 
+    const detachedChunks = []
+    const attachedChunks = []
+    const detachedIds = new Set()
+    for (const ch of mesh.chunks) {
+      if (isChunkDetached(ch, elapsedMs, phase)) {
+        detachedChunks.push(ch)
+        detachedIds.add(ch.id)
+      } else {
+        attachedChunks.push(ch)
+      }
+    }
+
     ctx.save()
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, cssW, cssH)
 
-    // Layer 1: Subtle dark atmospheric veil framing the glass pane over the live 3D table.
-    if (phase.backdropAlpha > 0.004) {
-      const veil = ctx.createRadialGradient(
-        cssW * 0.5,
-        cssH * 0.46,
-        Math.min(cssW, cssH) * 0.2,
-        cssW * 0.5,
-        cssH * 0.5,
-        Math.max(cssW, cssH) * 0.72,
-      )
-      veil.addColorStop(0, `rgba(4, 7, 12, ${(0.34 * phase.backdropAlpha).toFixed(3)})`)
-      veil.addColorStop(1, `rgba(3, 5, 10, ${(0.68 * phase.backdropAlpha).toFixed(3)})`)
-      ctx.fillStyle = veil
-      ctx.fillRect(0, 0, cssW, cssH)
-    }
+    // Layer 1: Ballooned upper card art revealed strictly behind chunks that have broken loose!
+    drawRevealedArt(mesh, phase, detachedChunks, artImg, accent, elapsedMs, targetPos)
 
-    // Layer 2: Revealed commander card art behind the jagged fracture cutout.
-    drawRevealedArt(mesh, phase, artImg, accent, elapsedMs, targetPos)
+    // Layer 2: Subtle glass-refraction displacement on chunks still clinging to the battlefield.
+    drawAttachedChunkRefractions(mesh, phase, attachedChunks, active.boardSnap, accent)
 
-    // Layer 3: Cracked smoked-glass sheet covering most of the screen (punched out on breakaway).
-    drawCrackedGlassPane(mesh, phase, artImg, accent)
+    // Layer 3: Organic glass cracks gradually forming directly across the battlefield (no box border).
+    drawBattlefieldCracks(mesh, phase, detachedIds, accent)
 
-    // Layer 4: Detached falling hero chunk & companion splinters.
-    drawFallingChunk(mesh, phase, artImg, accent, elapsedMs)
+    // Layer 4: Detached chunks of the player's actual battlefield tumbling off-screen!
+    drawFallingChunks(mesh, phase, detachedChunks, active.boardSnap, accent, elapsedMs)
 
-    // Layer 5: Glittering micro-shards tumbling from the break rim.
-    drawShardParticles(mesh, phase, accent, elapsedMs)
+    // Layer 5: Glittering glass micro-shards spraying from the shattered seams.
+    drawShardParticles(mesh, phase, elapsedMs)
 
     // Layer 6: Commander nameplate.
     drawNameplate(mesh, phase, active.item)
@@ -775,21 +772,25 @@ export function createCommanderOverlay({
   function startNext() {
     if (!queue.length || !root || !canvas || !ctx) return
     const item = queue.shift()
+    const full = Boolean(isFullscreenMode())
+    root.classList.toggle('full', full)
+    root.hidden = false
+    root.classList.add('active')
     syncCanvasSize()
     const reducedMotion = prefersReducedMotion()
     const seed = hashSeed(`${item.name}|${item.playerName}|${item.uid || ''}`)
+    const boardSnap = !full ? captureBoard() || null : null
     active = {
       item,
       seed,
       mesh: buildFractureMesh(cssW, cssH, seed),
       artImg: item.artImg || getPicture(item.card) || null,
+      boardSnap,
       startedAt: performance.now(),
       skipStartMs: null,
       reducedMotion,
       audioHandle: sfx?.play?.({ reducedMotion, force: Boolean(item.preview) }) || null,
     }
-    root.hidden = false
-    root.classList.add('active')
     onActiveChange(true)
     if (!rafId) rafId = requestAnimationFrame(renderFrame)
   }

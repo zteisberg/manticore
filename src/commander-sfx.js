@@ -2,7 +2,7 @@
 // cracking-glass entrance animation. Respects Manticore's audio settings and
 // supports instant smooth fade-out when the user skips the animation.
 
-const CRACK_TIMESTAMPS_S = [0.15, 0.24, 0.33, 0.43, 0.52, 0.6, 0.68, 0.73]
+const CRACK_TIMESTAMPS_S = [0.09, 0.19, 0.29, 0.4, 0.5, 0.6, 0.69, 0.77]
 const GLASS_PARTIALS_HZ = [2420, 3180, 4190, 5340, 6610, 7890, 9120]
 
 function createNoiseBuffer(ctx, durationSec = 0.35) {
@@ -242,8 +242,8 @@ export function createCommanderSfx({
         scheduleCrack(now + dt, intensity, pan)
       })
 
-      // 3. Hero chunk detaches & falls out at t = 0.78s.
-      const shatterT = now + 0.78
+      // 3. Staggered battlefield chunks detach & fall out starting at t = 0.84s.
+      const shatterT = now + 0.84
       // Heavy slab break transient (mid-low crunch + sharp high glass shear).
       const slabNoise = track(audio.createBufferSource())
       slabNoise.buffer = noiseBuf
@@ -257,6 +257,16 @@ export function createCommanderSfx({
       connectChain([slabNoise, slabHp, slabGain, master])
       slabNoise.start(shatterT, 0.02, 0.18)
       slabNoise.stop(shatterT + 0.19)
+
+      // Rapid secondary chunk breakaway snaps as surrounding battlefield slabs peel loose.
+      for (const [dt, pan, amp] of [
+        [0.055, -0.35, 0.78],
+        [0.11, 0.38, 0.74],
+        [0.165, -0.25, 0.68],
+        [0.22, 0.28, 0.62],
+      ]) {
+        scheduleCrack(shatterT + dt, amp, pan)
+      }
 
       const slabBody = track(audio.createOscillator())
       slabBody.type = 'triangle'

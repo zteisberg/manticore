@@ -5,16 +5,16 @@ import { accents } from './layout.js'
 export const COMMANDER_ENTRANCE_STORAGE_KEY = 'manticore:commanderEntrance'
 
 export const ENTRANCE_TIMELINE = Object.freeze({
-  impactEndMs: 220,
-  crackStartMs: 140,
-  crackEndMs: 780,
+  impactEndMs: 180,
+  crackStartMs: 60,
+  crackEndMs: 840,
   loosenStartMs: 560,
-  shatterMs: 780,
-  chunkFallDurationMs: 880,
-  titleInMs: 880,
-  titleOutMs: 2040,
-  exitStartMs: 2150,
-  totalMs: 2850,
+  shatterMs: 840,
+  chunkFallDurationMs: 960,
+  titleInMs: 980,
+  titleOutMs: 2160,
+  exitStartMs: 2240,
+  totalMs: 2920,
   reducedTotalMs: 1650,
   skipFadeMs: 160,
 })
@@ -307,99 +307,72 @@ function rayToRect(cx, cy, dx, dy, rect) {
   }
 }
 
-function walkRectPerimeter(fromPt, toPt, rect) {
-  const corners = [
-    { x: rect.x + rect.w, y: rect.y }, // top-right
-    { x: rect.x + rect.w, y: rect.y + rect.h }, // bottom-right
-    { x: rect.x, y: rect.y + rect.h }, // bottom-left
-    { x: rect.x, y: rect.y }, // top-left
-  ]
-  const perimeterPos = (p) => {
-    const eps = 2
-    if (Math.abs(p.y - rect.y) <= eps) return (p.x - rect.x) / rect.w // 0..1 top
-    if (Math.abs(p.x - (rect.x + rect.w)) <= eps) return 1 + (p.y - rect.y) / rect.h // 1..2 right
-    if (Math.abs(p.y - (rect.y + rect.h)) <= eps) return 2 + (rect.x + rect.w - p.x) / rect.w // 2..3 bottom
-    return 3 + (rect.y + rect.h - p.y) / rect.h // 3..4 left
-  }
-  const start = perimeterPos(fromPt)
-  const end = perimeterPos(toPt)
-  const out = []
-  const cornerPositions = [1, 2, 3, 4]
-  let cur = start
-  let target = end < start ? end + 4 : end
-  for (let pass = 0; pass < 2; pass++) {
-    for (let i = 0; i < 4; i++) {
-      const cp = cornerPositions[i] + pass * 4
-      if (cp > cur + 1e-4 && cp < target - 1e-4) {
-        out.push(corners[i])
-      }
-    }
-  }
-  return out
-}
-
 /**
- * Generates deterministic cracking-glass fracture geometry for the given
- * viewport dimensions and seed:
- * - `pane`: glass sheet rectangle covering most of the screen (~88%)
- * - `impact`: focal impact coordinates
- * - `heroChunk`: central jagged polygon that detaches and falls to reveal the card art
- * - `splinters`: small edge wedges that break loose right alongside the hero chunk
- * - `cracks`: ordered polyline fracture segments with propagation windows `[startT, endT]`
- * - `outerWedges`: radial shards of the remaining glass sheet that drift outward on exit
- * - `particles`: tumbling crystalline micro-shards bursting along the break rim
+ * Generates deterministic viewport-shattering glass fracture geometry directly
+ * over the battlefield (no rectangular frame):
+ * - `impact`: focal stress point near the center of the battlefield
+ * - `aperture`: outer jagged 12-vertex shattered hole polygon
+ * - `chunks`: 7 interlocking watertight polygons (1 core + 6 surrounding slabs)
+ *   whose union equals `aperture`; each breaks loose in a staggered cascade
+ * - `cracks`: organic spiderweb & outward cracks tapering out naturally across
+ *   the battlefield without hitting an artificial rectangular border
+ * - `particles`: tumbling glass & battlefield micro-shards bursting along seams
  */
 export function buildFractureMesh(width, height, seed = 1) {
   const W = Math.max(320, Number(width) || 1280)
   const H = Math.max(240, Number(height) || 720)
   const rng = mulberry32(typeof seed === 'number' ? seed : hashSeed(seed))
 
-  // Glass pane covers ~88% of screen width & ~86% of screen height.
-  const marginX = Math.max(20, Math.round(W * 0.055))
-  const marginY = Math.max(18, Math.round(H * 0.065))
-  const pane = {
-    x: marginX,
-    y: marginY,
-    w: W - marginX * 2,
-    h: H - marginY * 2,
+  // Impact epicenter near the center of the battlefield, slightly above vertical center.
+  const cx = W * (0.5 + (rng() - 0.5) * 0.04)
+  const cy = H * (0.46 + (rng() - 0.5) * 0.035)
+  const impact = { x: cx, y: cy }
+
+  // Inner 6-gon (Chunk #0: core impact chunk that pops loose first).
+  const coreCount = 6
+  const coreRx = W * 0.115
+  const coreRy = H * 0.125
+  const angleOffset = (rng() - 0.5) * 0.25
+  const innerAngles = []
+  const innerRing = []
+
+  for (let i = 0; i < coreCount; i++) {
+    const a = angleOffset + (i / coreCount) * Math.PI * 2 + (rng() - 0.5) * 0.18
+    innerAngles.push(a)
+    const rScale = 0.82 + rng() * 0.34
+    innerRing.push({
+      x: clamp(cx + Math.cos(a) * coreRx * rScale, W * 0.12, W * 0.88),
+      y: clamp(cy + Math.sin(a) * coreRy * rScale, H * 0.12, H * 0.82),
+    })
   }
 
-  // Hero reveal center sits slightly above exact vertical center so the nameplate
-  // sits gracefully beneath the aperture.
-  const cx = pane.x + pane.w * (0.5 + (rng() - 0.5) * 0.03)
-  const cy = pane.y + pane.h * (0.46 + (rng() - 0.5) * 0.025)
+  // Outer 12-gon (jagged shattered aperture covering ~62% W x ~64% H of the battlefield).
+  const outerRx = W * 0.32
+  const outerRy = H * 0.325
+  const outerRing = []
+  for (let i = 0; i < coreCount; i++) {
+    const a0 = innerAngles[i]
+    const aNext = i + 1 < coreCount ? innerAngles[i + 1] : innerAngles[0] + Math.PI * 2
+    const aMid = (a0 + aNext) * 0.5 + (rng() - 0.5) * 0.12
 
-  // Hero chunk polygon: dramatic jagged crystalline widescreen opening (~58% pane W x ~56% pane H).
-  const vertexCount = 12
-  const rx = pane.w * 0.305
-  const ry = pane.h * 0.295
-  const heroVertices = []
-  const angles = []
-  const angleOffset = (rng() - 0.5) * 0.14
+    const r0 = 0.88 + rng() * 0.26
+    outerRing.push({
+      x: clamp(cx + Math.cos(a0) * outerRx * r0, W * 0.08, W * 0.92),
+      y: clamp(cy + Math.sin(a0) * outerRy * r0, H * 0.06, H * 0.84),
+    })
 
-  for (let i = 0; i < vertexCount; i++) {
-    const baseAngle = angleOffset + (i / vertexCount) * Math.PI * 2
-    const jitterAngle = baseAngle + (rng() - 0.5) * ((Math.PI * 2) / vertexCount) * 0.28
-    // Emphasize organic crystalline facets with realistic jagged radius variation.
-    const radScale = 0.87 + rng() * 0.24
-    const x = clamp(cx + Math.cos(jitterAngle) * rx * radScale, pane.x + pane.w * 0.1, pane.x + pane.w * 0.9)
-    const y = clamp(
-      cy + Math.sin(jitterAngle) * ry * radScale,
-      pane.y + pane.h * 0.08,
-      pane.y + pane.h * 0.84,
-    )
-    heroVertices.push({ x, y, angle: jitterAngle })
-    angles.push(jitterAngle)
+    const rMid = 0.84 + rng() * 0.28
+    outerRing.push({
+      x: clamp(cx + Math.cos(aMid) * outerRx * rMid, W * 0.08, W * 0.92),
+      y: clamp(cy + Math.sin(aMid) * outerRy * rMid, H * 0.06, H * 0.84),
+    })
   }
-
-  // Sort strictly clockwise around (cx, cy) so polygon and outer wedges never self-intersect.
-  heroVertices.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx))
 
   let minX = Infinity
   let maxX = -Infinity
   let minY = Infinity
   let maxY = -Infinity
-  for (const v of heroVertices) {
+  for (const v of outerRing) {
     if (v.x < minX) minX = v.x
     if (v.x > maxX) maxX = v.x
     if (v.y < minY) minY = v.y
@@ -414,225 +387,266 @@ export function buildFractureMesh(width, height, seed = 1) {
     cy: (minY + maxY) * 0.5,
   }
 
-  // Primary radial cracks from each hero vertex out to the glass pane perimeter.
-  const radialRays = []
-  const cracks = []
-
-  // First, internal stress fractures across the hero chunk face itself (from impact point to rim).
-  const impact = {
-    x: cx + (rng() - 0.5) * rx * 0.24,
-    y: cy + (rng() - 0.5) * ry * 0.24,
+  function centroid(pts) {
+    let x = 0
+    let y = 0
+    for (const p of pts) {
+      x += p.x
+      y += p.y
+    }
+    return { x: x / pts.length, y: y / pts.length }
   }
 
-  for (let i = 0; i < heroVertices.length; i++) {
-    const v = heroVertices[i]
-    const midX = (impact.x + v.x) * 0.5 + (rng() - 0.5) * 26
-    const midY = (impact.y + v.y) * 0.5 + (rng() - 0.5) * 22
-    cracks.push({
-      kind: 'inner',
-      points: [impact, { x: midX, y: midY }, v],
-      startT: 0.0 + (i % 3) * 0.03,
-      endT: 0.24 + rng() * 0.12,
-      width: 2.2,
-    })
+  // Build 7 interlocking watertight chunks (Chunk 0 = core, Chunks 1..6 = surrounding slabs).
+  const chunks = []
+  const coreCenter = centroid(innerRing)
+  chunks.push({
+    id: 0,
+    isCore: true,
+    points: innerRing,
+    cx: coreCenter.x,
+    cy: coreCenter.y,
+    detachDelayMs: 0,
+    refractX: (rng() - 0.5) * 4.2,
+    refractY: (rng() - 0.5) * 4.2,
+    vx: (rng() - 0.5) * 110,
+    vy: -120 - rng() * 50,
+    gravity: 1750 + rng() * 250,
+    rotSpeed: (rng() < 0.5 ? -1 : 1) * (1.2 + rng() * 0.8),
+    pitchSpeed: 1.9 + rng() * 0.7,
+    tintShift: (rng() - 0.5) * 0.09,
+  })
 
-    // Perimeter crack around the hero chunk rim (shows the chunk fracturing free!).
-    const nextV = heroVertices[(i + 1) % heroVertices.length]
+  // Randomize surrounding chunk fall order so the battlefield shatters organically, not clockwise.
+  const order = [0, 1, 2, 3, 4, 5]
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[order[i], order[j]] = [order[j], order[i]]
+  }
+  const rankBySlice = new Array(coreCount)
+  order.forEach((sliceIdx, rank) => {
+    rankBySlice[sliceIdx] = rank
+  })
+
+  for (let k = 0; k < coreCount; k++) {
+    const nextK = (k + 1) % coreCount
+    const pts = [
+      innerRing[k],
+      outerRing[k * 2],
+      outerRing[k * 2 + 1],
+      outerRing[(k * 2 + 2) % outerRing.length],
+      innerRing[nextK],
+    ]
+    const c = centroid(pts)
+    const ox = c.x - cx
+    const oy = c.y - cy
+    const ol = Math.hypot(ox, oy) || 1
+    const rank = rankBySlice[k]
+    chunks.push({
+      id: k + 1,
+      isCore: false,
+      points: pts,
+      cx: c.x,
+      cy: c.y,
+      detachDelayMs: 42 + rank * 38 + Math.round(rng() * 14),
+      refractX: (ox / ol) * (1.8 + rng() * 2.4),
+      refractY: (oy / ol) * (1.8 + rng() * 2.4),
+      vx: (ox / ol) * (85 + rng() * 115) + (rng() - 0.5) * 45,
+      vy: (oy / ol) * 45 - (75 + rng() * 85),
+      gravity: 1580 + rng() * 440,
+      rotSpeed: (ox >= 0 ? 1 : -1) * (0.75 + rng() * 0.85),
+      pitchSpeed: 1.45 + rng() * 0.75,
+      tintShift: (rng() - 0.5) * 0.08,
+    })
+  }
+
+  // Progressive cracks forming directly on the battlefield (gradually spreading outward & tapering out).
+  const cracks = []
+  const screenRect = { x: 0, y: 0, w: W, h: H }
+
+  // 1. Impact hairline spokes across the core chunk (earliest cracks: 0.0 -> 0.25).
+  for (let i = 0; i < coreCount; i++) {
+    const v = innerRing[i]
+    const mid = {
+      x: (impact.x + v.x) * 0.5 + (rng() - 0.5) * 14,
+      y: (impact.y + v.y) * 0.5 + (rng() - 0.5) * 14,
+    }
     cracks.push({
-      kind: 'seam',
+      kind: 'core',
+      chunkIds: [0],
+      points: [impact, mid, v],
+      startT: (i % 3) * 0.025,
+      endT: 0.22 + rng() * 0.1,
+      width: 1.9,
+      taper: false,
+    })
+    // Core perimeter cracks (separating core chunk from surrounding slabs).
+    const nextV = innerRing[(i + 1) % coreCount]
+    cracks.push({
+      kind: 'coreSeam',
+      chunkIds: [0, i + 1],
       points: [v, nextV],
-      startT: 0.24 + (i / heroVertices.length) * 0.28,
-      endT: 0.42 + (i / heroVertices.length) * 0.32,
-      width: 2.8,
+      startT: 0.18 + (i / coreCount) * 0.16,
+      endT: 0.36 + (i / coreCount) * 0.16,
+      width: 2.1,
+      taper: false,
     })
+    // Inter-chunk spoke cracks from innerRing[i] -> outerRing[i*2].
+    const ov = outerRing[i * 2]
+    cracks.push({
+      kind: 'spoke',
+      chunkIds: [i + 1, ((i + coreCount - 1) % coreCount) + 1],
+      points: [v, ov],
+      startT: 0.24 + rng() * 0.14,
+      endT: 0.52 + rng() * 0.14,
+      width: 2.0,
+      taper: false,
+    })
+  }
 
-    // Primary outward fault line from hero vertex to pane border.
+  // 2. Outer aperture perimeter cracks (freeing chunks 1..6 from the surrounding battlefield).
+  for (let i = 0; i < outerRing.length; i++) {
+    const a = outerRing[i]
+    const b = outerRing[(i + 1) % outerRing.length]
+    const ownerChunk = Math.floor(i / 2) + 1
+    cracks.push({
+      kind: 'rimSeam',
+      chunkIds: [ownerChunk],
+      points: [a, b],
+      startT: 0.44 + (i / outerRing.length) * 0.22,
+      endT: 0.68 + (i / outerRing.length) * 0.24,
+      width: 2.15,
+      taper: false,
+    })
+  }
+
+  // 3. Organic radiating outer cracks extending into the surrounding battlefield
+  //    and tapering naturally to hair-thin vanishing points (NO rectangle border!).
+  const outerRays = []
+  for (let i = 0; i < outerRing.length; i++) {
+    const v = outerRing[i]
     const dx = v.x - cx
     const dy = v.y - cy
     const len = Math.hypot(dx, dy) || 1
     const ux = dx / len
     const uy = dy / len
-    const edgePt = rayToRect(v.x, v.y, ux, uy, pane)
-    const segs = 3
+    const toEdge = rayToRect(v.x, v.y, ux, uy, screenRect)
+    // Stop naturally 40%..78% of the way to the viewport edge so cracks vanish organically on the board.
+    const reach = toEdge.t * (0.4 + rng() * 0.38)
+    const segs = 4
     const pts = [v]
     const perpX = -uy
     const perpY = ux
-    for (let s = 1; s < segs; s++) {
+    for (let s = 1; s <= segs; s++) {
       const f = s / segs
-      const jitter = (rng() - 0.5) * Math.min(pane.w, pane.h) * 0.036
+      const jitter = (rng() - 0.5) * Math.min(W, H) * 0.032 * (1 - f * 0.35)
       pts.push({
-        x: clamp(v.x + (edgePt.x - v.x) * f + perpX * jitter, pane.x + 2, pane.x + pane.w - 2),
-        y: clamp(v.y + (edgePt.y - v.y) * f + perpY * jitter, pane.y + 2, pane.y + pane.h - 2),
+        x: clamp(v.x + ux * reach * f + perpX * jitter, 6, W - 6),
+        y: clamp(v.y + uy * reach * f + perpY * jitter, 6, H - 6),
       })
     }
-    pts.push({ x: edgePt.x, y: edgePt.y })
-    radialRays.push({ vertex: v, edge: { x: edgePt.x, y: edgePt.y }, points: pts, ux, uy })
+    outerRays.push({ vertex: v, points: pts, ux, uy })
 
-    const startT = 0.22 + rng() * 0.16
-    const endT = Math.min(0.95, startT + 0.34 + rng() * 0.2)
+    const startT = 0.46 + rng() * 0.18
+    const endT = Math.min(0.96, startT + 0.28 + rng() * 0.14)
     cracks.push({
-      kind: 'primary',
+      kind: 'outer',
       points: pts,
       startT,
       endT,
-      width: 2.0,
+      width: 1.85,
+      taper: true,
     })
 
-    // Add a sharp secondary fork branching off each primary crack.
-    const branchAnchor = pts[1]
-    const branchAngle = Math.atan2(uy, ux) + (rng() < 0.5 ? -1 : 1) * (0.35 + rng() * 0.42)
-    const branchLen = Math.min(pane.w, pane.h) * (0.09 + rng() * 0.11)
-    const bx = clamp(branchAnchor.x + Math.cos(branchAngle) * branchLen, pane.x + 4, pane.x + pane.w - 4)
-    const by = clamp(branchAnchor.y + Math.sin(branchAngle) * branchLen, pane.y + 4, pane.y + pane.h - 4)
+    // Organic fine branching hairline off each outer ray.
+    const anchor = pts[1]
+    const branchAngle = Math.atan2(uy, ux) + (rng() < 0.5 ? -1 : 1) * (0.34 + rng() * 0.44)
+    const branchLen = Math.min(W, H) * (0.075 + rng() * 0.095)
+    const bx = clamp(anchor.x + Math.cos(branchAngle) * branchLen, 8, W - 8)
+    const by = clamp(anchor.y + Math.sin(branchAngle) * branchLen, 8, H - 8)
     cracks.push({
-      kind: 'secondary',
+      kind: 'branch',
       points: [
-        branchAnchor,
+        anchor,
         {
-          x: (branchAnchor.x + bx) * 0.5 + (rng() - 0.5) * 14,
-          y: (branchAnchor.y + by) * 0.5 + (rng() - 0.5) * 14,
+          x: (anchor.x + bx) * 0.5 + (rng() - 0.5) * 10,
+          y: (anchor.y + by) * 0.5 + (rng() - 0.5) * 10,
         },
         { x: bx, y: by },
       ],
-      startT: Math.min(0.75, startT + 0.18),
-      endT: Math.min(0.98, endT + 0.12),
+      startT: Math.min(0.76, startT + 0.14),
+      endT: Math.min(0.99, endT + 0.08),
       width: 1.15,
+      taper: true,
     })
   }
 
-  // Concentric spiderweb cross-fractures bridging neighboring primary rays.
-  for (let i = 0; i < radialRays.length; i++) {
-    const a = radialRays[i]
-    const b = radialRays[(i + 1) % radialRays.length]
-    for (const ring of [1, 2]) {
-      if (ring === 2 && rng() < 0.32) continue
-      const pa = a.points[ring]
-      const pb = b.points[ring]
-      const mid = {
-        x: (pa.x + pb.x) * 0.5 + (rng() - 0.5) * 12,
-        y: (pa.y + pb.y) * 0.5 + (rng() - 0.5) * 12,
-      }
-      cracks.push({
-        kind: 'web',
-        points: [pa, mid, pb],
-        startT: 0.36 + ring * 0.14 + rng() * 0.1,
-        endT: Math.min(0.99, 0.56 + ring * 0.15 + rng() * 0.12),
-        width: ring === 1 ? 1.5 : 1.05,
-      })
+  // 4. Partial spiderweb cross-fractures near the shattered rim (only ~60% of pairs for natural asymmetry).
+  for (let i = 0; i < outerRays.length; i++) {
+    if (rng() < 0.38) continue
+    const a = outerRays[i]
+    const b = outerRays[(i + 1) % outerRays.length]
+    const pa = a.points[1]
+    const pb = b.points[1]
+    const mid = {
+      x: (pa.x + pb.x) * 0.5 + (rng() - 0.5) * 10,
+      y: (pa.y + pb.y) * 0.5 + (rng() - 0.5) * 10,
     }
-  }
-
-  // Outer radial wedges (partitioning the glass surrounding the hole so it parts cleanly on exit).
-  const outerWedges = []
-  for (let i = 0; i < radialRays.length; i++) {
-    const a = radialRays[i]
-    const b = radialRays[(i + 1) % radialRays.length]
-    const cornerPts = walkRectPerimeter(a.edge, b.edge, pane)
-    const poly = [...a.points, ...cornerPts, ...b.points.slice().reverse()]
-    let wx = 0
-    let wy = 0
-    for (const p of poly) {
-      wx += p.x
-      wy += p.y
-    }
-    wx /= poly.length
-    wy /= poly.length
-    const ox = wx - cx
-    const oy = wy - cy
-    const ol = Math.hypot(ox, oy) || 1
-    outerWedges.push({
-      points: poly,
-      cx: wx,
-      cy: wy,
-      dirX: ox / ol,
-      dirY: oy / ol,
-      spin: (rng() - 0.5) * 0.34,
-      delay: rng() * 0.14,
-      tintShift: (rng() - 0.5) * 0.06,
+    cracks.push({
+      kind: 'web',
+      points: [pa, mid, pb],
+      startT: 0.62 + rng() * 0.16,
+      endT: Math.min(0.99, 0.82 + rng() * 0.16),
+      width: 1.1,
+      taper: false,
     })
   }
 
-  // Companion edge splinters that peel off the hero rim just as the main chunk breaks free.
-  const splinters = []
-  const splinterCount = 4
-  for (let s = 0; s < splinterCount; s++) {
-    const idx = Math.floor((s * heroVertices.length) / splinterCount + rng() * 2) % heroVertices.length
-    const v0 = heroVertices[idx]
-    const v1 = heroVertices[(idx + 1) % heroVertices.length]
-    const ray = radialRays[idx]
-    const tip = ray.points[1]
-    const outX = (v0.x + tip.x) * 0.5
-    const outY = (v0.y + tip.y) * 0.5
-    const pts = [v0, { x: v0.x + (v1.x - v0.x) * 0.58, y: v0.y + (v1.y - v0.y) * 0.58 }, { x: outX, y: outY }]
-    const scx = (pts[0].x + pts[1].x + pts[2].x) / 3
-    const scy = (pts[0].y + pts[1].y + pts[2].y) / 3
-    splinters.push({
-      points: pts,
-      cx: scx,
-      cy: scy,
-      vx: (scx - cx) * (0.42 + rng() * 0.35),
-      vy: -80 - rng() * 110,
-      gravity: 1650 + rng() * 550,
-      rotSpeed: (rng() < 0.5 ? -1 : 1) * (2.4 + rng() * 2.8),
-      delayMs: rng() * 45,
-    })
-  }
-
-  // Micro glass shard particles bursting around the hero seam on shatter.
+  // Micro glass shards bursting from the breaking chunk seams.
   const particles = []
-  const particleCount = 42
+  const particleCount = 46
   for (let i = 0; i < particleCount; i++) {
-    const edgeIdx = i % heroVertices.length
-    const v0 = heroVertices[edgeIdx]
-    const v1 = heroVertices[(edgeIdx + 1) % heroVertices.length]
+    const chunk = chunks[i % chunks.length]
+    const edgeIdx = Math.floor(rng() * chunk.points.length)
+    const v0 = chunk.points[edgeIdx]
+    const v1 = chunk.points[(edgeIdx + 1) % chunk.points.length]
     const t = rng()
-    const px = v0.x + (v1.x - v0.x) * t + (rng() - 0.5) * 14
-    const py = v0.y + (v1.y - v0.y) * t + (rng() - 0.5) * 14
+    const px = v0.x + (v1.x - v0.x) * t + (rng() - 0.5) * 10
+    const py = v0.y + (v1.y - v0.y) * t + (rng() - 0.5) * 10
     const outDx = px - cx
     const outDy = py - cy
     const outLen = Math.hypot(outDx, outDy) || 1
-    const size = 4 + rng() * 14
-    const sides = rng() < 0.55 ? 3 : 4
+    const size = 4 + rng() * 13
+    const sides = rng() < 0.6 ? 3 : 4
     const shape = []
     for (let k = 0; k < sides; k++) {
-      const a = (k / sides) * Math.PI * 2 + rng() * 0.5
+      const a = (k / sides) * Math.PI * 2 + rng() * 0.55
       const r = size * (0.55 + rng() * 0.55)
       shape.push({ x: Math.cos(a) * r, y: Math.sin(a) * r })
     }
     particles.push({
       x: px,
       y: py,
-      vx: (outDx / outLen) * (70 + rng() * 220) + (rng() - 0.5) * 90,
-      vy: (outDy / outLen) * (40 + rng() * 140) - (80 + rng() * 170),
-      gravity: 1250 + rng() * 900,
+      vx: (outDx / outLen) * (65 + rng() * 210) + (rng() - 0.5) * 85,
+      vy: (outDy / outLen) * (35 + rng() * 130) - (85 + rng() * 175),
+      gravity: 1300 + rng() * 880,
       rot: rng() * Math.PI * 2,
-      rotSpeed: (rng() - 0.5) * 12,
-      delayMs: rng() * 75,
+      rotSpeed: (rng() - 0.5) * 13,
+      delayMs: chunk.detachDelayMs + rng() * 55,
       shape,
       glintPhase: rng() * Math.PI * 2,
-      gold: rng() < 0.32,
+      gold: rng() < 0.28,
     })
   }
 
   return {
     width: W,
     height: H,
-    pane,
     impact,
-    heroChunk: {
-      points: heroVertices,
-      cx: apertureBounds.cx,
-      cy: apertureBounds.cy,
-      vx: (rng() - 0.5) * 90,
-      vy: -88,
-      gravity: 1540,
-      rotSpeed: (rng() < 0.5 ? -1 : 1) * (0.68 + rng() * 0.36),
-      tiltAxis: rng() < 0.5 ? 1 : -1,
-    },
+    aperture: outerRing,
     apertureBounds,
+    chunks,
     cracks,
-    outerWedges,
-    splinters,
     particles,
   }
 }

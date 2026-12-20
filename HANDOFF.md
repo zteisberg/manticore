@@ -11,6 +11,13 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Shatter the live battlefield viewport for commander entrances
+
+- Replaced the smoked rectangular glass frame in the Commander first-cast entrance animation (`src/commander-entrance.js`, `src/commander-overlay.js`, `src/commander-sfx.js`, `src/table.js`, `src/style.css`, `src/ui.js`, `src/display.js`) with a direct live-viewport shatter aligned 1:1 over `#world` (`table.captureFrame()`).
+- Organic glass cracks now form gradually directly across the battlefield (tapering cleanly out into the untouched board with subtle per-chunk refraction), followed by 7 interlocking chunks of the captured battlefield breaking loose in a staggered cascade and tumbling off-screen to reveal the ballooned upper card art behind them before gliding seamlessly back into the commander card on the live 3D table.
+- Positioned the **Skip (`Esc`)** pill in the top-right corner of the battlefield viewport clear of `#handSortBar` and portraits, and synced secondary chunk-breakaway snaps into the procedural Web Audio foley.
+- Verified `9740317` merged onto `29ed552` on `0.5.1`: 227/227 tests (`test/commander-entrance.test.js`), desktop & web builds, Electron `Table ready` (exit 0), and Electron visual captures inspecting gradual battlefield cracking, staggered battlefield-textured falling chunks revealing ballooned art, seamless card-glide healing, and Escape/Skip-button dismissal. No live public server test or new Windows package.
+
 ### 2026-12-19 — Commander first-cast cracking-glass entrance animation
 
 - Added a full-viewport cracking-glass Commander entrance animation (`src/commander-entrance.js`, `src/commander-overlay.js`, `src/commander-sfx.js`, `#commanderEntrance` in `src/index.html`, `src/style.css`) that triggers the first time each commander (including partner commanders and mirror-match commanders) is cast from the Command Zone (`stack`) onto the battlefield (`table`) in each game across Live, Companion, Practice, and shared Public Display (`src/display.js`).

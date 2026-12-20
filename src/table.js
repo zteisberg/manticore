@@ -1953,11 +1953,25 @@ export async function tabletop(canvas, events) {
       y: rect.top + (-arrowProj.y * 0.5 + 0.5) * rect.height,
     }
   }
+  function captureFrame() {
+    renderer.render(scene, camera)
+    const w = canvas.width
+    const h = canvas.height
+    if (!w || !h) return null
+    const snap = document.createElement('canvas')
+    snap.width = w
+    snap.height = h
+    const sctx = snap.getContext('2d')
+    if (!sctx) return null
+    sctx.drawImage(canvas, 0, 0, w, h)
+    return snap
+  }
   return {
     set,
     refreshBadges,
     focus,
     projectCard,
+    captureFrame,
     selected: selectedCards,
     clearSelection,
     initialPlaymat: playmat,

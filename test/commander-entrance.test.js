@@ -200,27 +200,32 @@ test('computeArtCrop isolates the illustration window on portrait MTG cards and 
   assert.ok(Math.abs(landscape.sw - 900) < 1)
 })
 
-test('buildFractureMesh produces deterministic pane, hero chunk, cracks, outer wedges, and particles', () => {
-  const m1 = buildFractureMesh(1440, 900, 'Atraxa')
-  const m2 = buildFractureMesh(1440, 900, 'Atraxa')
-  assert.deepEqual(m1.heroChunk.points, m2.heroChunk.points)
+test('buildFractureMesh produces deterministic multi-chunk shatter geometry and tapered battlefield cracks', () => {
+  const m1 = buildFractureMesh(1440, 820, 'Atraxa')
+  const m2 = buildFractureMesh(1440, 820, 'Atraxa')
+  assert.deepEqual(m1.aperture, m2.aperture)
+  assert.deepEqual(m1.chunks, m2.chunks)
 
-  // Glass pane covers most of the screen (~85-92%).
-  const areaRatio = (m1.pane.w * m1.pane.h) / (1440 * 900)
-  assert.ok(
-    areaRatio > 0.72 && areaRatio < 0.95,
-    `expected glass pane to cover most of screen, got ${areaRatio}`,
-  )
-  assert.equal(m1.heroChunk.points.length, 12)
-  assert.equal(m1.outerWedges.length, 12)
-  assert.ok(m1.cracks.length >= 40)
-  assert.ok(m1.particles.length >= 30)
-  assert.ok(m1.splinters.length >= 3)
+  // No rectangular outer frame — 7 interlocking chunks (1 core + 6 surrounding) whose union forms the 12-gon aperture.
+  assert.equal(m1.aperture.length, 12)
+  assert.equal(m1.chunks.length, 7)
+  assert.equal(m1.chunks[0].isCore, true)
+  assert.equal(m1.chunks[0].detachDelayMs, 0)
+  for (let i = 1; i < m1.chunks.length; i++) {
+    assert.ok(m1.chunks[i].detachDelayMs > 0)
+    assert.equal(m1.chunks[i].points.length, 5)
+  }
 
-  // Every hero vertex sits strictly inside the glass pane.
-  for (const pt of m1.heroChunk.points) {
-    assert.ok(pt.x >= m1.pane.x && pt.x <= m1.pane.x + m1.pane.w)
-    assert.ok(pt.y >= m1.pane.y && pt.y <= m1.pane.y + m1.pane.h)
+  // Outer cracks taper naturally inside the viewport without hitting a box border.
+  const outerCracks = m1.cracks.filter((c) => c.kind === 'outer')
+  assert.equal(outerCracks.length, 12)
+  assert.ok(outerCracks.every((c) => c.taper === true))
+  assert.ok(m1.particles.length >= 40)
+
+  // Every aperture vertex stays strictly inside the viewport.
+  for (const pt of m1.aperture) {
+    assert.ok(pt.x > 0 && pt.x < 1440)
+    assert.ok(pt.y > 0 && pt.y < 820)
   }
 })
 
@@ -355,13 +360,18 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
   const listeners = new Map()
   const root = {
     hidden: true,
+    getBoundingClientRect: () => ({ left: 0, top: 48, width: 1280, height: 672 }),
     classList: {
       set: new Set(),
-      add(c) {
-        this.set.add(c)
+      add(...cs) {
+        for (const c of cs) this.set.add(c)
       },
-      remove(c) {
-        this.set.delete(c)
+      remove(...cs) {
+        for (const c of cs) this.set.delete(c)
+      },
+      toggle(c, on) {
+        if (on) this.set.add(c)
+        else this.set.delete(c)
       },
     },
     addEventListener(ev, fn) {
