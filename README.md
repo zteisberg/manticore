@@ -30,7 +30,11 @@ In live games and Practice, the opening hand stays on screen until you choose **
 
 ### Sharing a table
 
-Open **Sharing** in the table header. The public view frames the battlefield and shows hand counts beside each life total. It omits hand cards, private library tops, face-down peeks, chat and player dialogs. Use **Camera** to change the viewing angle independently.
+Open **Sharing** in the table header. The public view frames the battlefield and shows hand counts beside each life total. Hand cards, private library tops, face-down peeks and player dialogs stay private. Use **Camera** to change the viewing angle independently.
+
+**Table chat is visible to viewers.** The match feed includes up to 100 recent chat messages and public events. Use **Aa** to enlarge the text, **Latest** to catch up after scrolling back, or **Feed** to hide or restore the panel.
+
+Face-up cards played to the battlefield appear for five seconds each. Up to three appear side by side, with additional plays waiting for a spot. Select a play in the feed to see it again or tap the preview to dismiss it.
 
 - **Pop out table** on desktop opens a second window for the same game. Move it to a second display or share only that window. Keep playing in the original window. This works in Practice and Demo and needs no spectator account.
 - **AirPlay** on iPhone, iPad or Mac opens a read-only public view on this device. Once it appears, choose **Control Center → Screen Mirroring → Apple TV**. Both screens show the same view. Stop mirroring before leaving the view, switching apps or returning to your hand.

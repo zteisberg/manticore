@@ -12,6 +12,7 @@ import {
   loadCommanderEntranceEnabled,
 } from './commander-entrance.js'
 import { createCommanderOverlay } from './commander-overlay.js'
+import { createSpectatorFeed } from './spectator.js'
 
 const el = (id) => document.getElementById(id)
 const noop = () => {}
@@ -74,6 +75,7 @@ export async function startDisplay(query) {
   hud.hidden = false
   const [camera, full] = bar.querySelectorAll('button')
   full.hidden = window.parent !== window
+  document.body.classList.toggle('mirrored', full.hidden)
   full.onclick = async () => {
     const result = await window.trice.fullscreen()
     if (result === 'fit' || result === 'error') full.hidden = true
@@ -81,6 +83,7 @@ export async function startDisplay(query) {
   const board = loadBoard()
   let commanderOverlay = null
   await Promise.all([document.fonts.load('600 42px Cinzel'), document.fonts.load('600 24px DM')])
+  const spectator = createSpectatorFeed(hud, bar, (card) => table.picture(card))
   const table = await tabletop(el('world'), {
     publicDisplay: true,
     drawCount,
@@ -96,7 +99,10 @@ export async function startDisplay(query) {
     inspect: noop,
     draw: noop,
     browse: noop,
-    art: (card, img) => commanderOverlay?.updateArt(card, img),
+    art(card, img) {
+      commanderOverlay?.updateArt(card, img)
+      spectator.art(card, img)
+    },
   })
   let displaySleeve = null
   async function syncDisplaySleeve() {
@@ -131,6 +137,7 @@ export async function startDisplay(query) {
     getCardScreenPos: (cardUid) => (cardUid ? table.projectCard(cardUid) : null),
     captureBoard: () => table.captureFrame(),
     isEnabled: () => entranceEnabled,
+    onActiveChange: spectator.setPaused,
     canPlayNow: () => el('loading').hidden && !el('watchDialog').open,
   })
   window.addEventListener('storage', (event) => {
@@ -158,8 +165,11 @@ export async function startDisplay(query) {
     seatCount = game.players.length
     el('loading').hidden = true
     for (const cast of casts) commanderOverlay.enqueue(cast)
+    spectator.update(game)
   }
   const hold = (text) => {
+    spectator.clear()
+    commanderOverlay.clear()
     el('loading').textContent = text
     el('loading').hidden = false
   }

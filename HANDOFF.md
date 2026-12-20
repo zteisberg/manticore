@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Make shared matches easier to follow
+
+- Shared tables show five-second previews of face-up battlefield plays, with three side by side and overflow queued. Commander entrances pause the previews. The built-in feed shows table chat and public events, with larger text, scrollback and replay controls. Desktop and web filter events separately from the private player log.
+- Verified `2aac03e` merged onto `8b8ae8c` with 234/234 tests, both builds and Electron `Table ready` (exit 0). Checked the pop-out and simulated browser feed, including portrait and landscape layouts, chat escaping, scrollback, replay and commander transitions. No new Windows package.
+
 ### 2026-12-19 — Refresh fantasy tabletop sound effects and add SFX audit page
 
 - Added a standalone `file://`-ready audio & overlap audit tool (`sfx-audit.html`) mirroring `src/sfx.js` (indexed cues `#01`–`#27` and variant sub-indices, raw MP3 auditioning with durations, Overlap Lab preset scenarios, custom overlap stack, burst tester, live active-voice/choke/steal/cooldown event monitor, and feedback note export).
@@ -678,7 +683,7 @@
 
 ## 1. Current State Summary
 
-[Sharing](README.md#sharing-a-table) sends a public table to a local display over BroadcastChannel. The QR viewer signs in to Cockatrice as a separate spectator. All shared views use a hand count per seat and omit individual hand cards from the display model. Apple screen mirroring starts in Control Center.
+[Sharing](README.md#sharing-a-table) sends a public table to a local display over BroadcastChannel. The QR viewer signs in to Cockatrice as a separate spectator. All shared views show hand counts, five-second card previews and a feed of up to 100 recent table chat messages and public events. Individual hand cards stay out of the display model. Apple screen mirroring starts in Control Center.
 
 [Tabletop card controls](src/table.js) leave single clicks and taps free of popups. Double-click or double-tap to play or tap a card. Use middle-click or choose **Inspect card** from the context menu for details.
 
@@ -754,7 +759,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
-- Test AirPlay on a physical iPhone or iPad and Apple TV, including switching out of public view. Check QR login, a password-protected game and spectator reconnect against a live server.
+- Test AirPlay on a physical iPhone or iPad and Apple TV, including switching out of public view. Check QR login, a password-protected game and spectator reconnect against a live server. Check feed and card readability on a TV and over a compressed Discord stream.
 
 - Cross-player control changes have simulated coverage. During the next live Cockatrice match, compare both clients’ stacking order when giving away and returning a permanent with multiple attachments. Check hover and selection on each client.
 - Check prop tap accuracy, frame pacing and battery use on physical phones, especially with Caldera’s falls, the sky visible behind Frostfall’s lake and mountains or Summer Mill’s vegetation in eight-seat games.

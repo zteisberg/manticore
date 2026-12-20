@@ -261,7 +261,7 @@ body:has(#mirrorDialog[open]) > :not(#mirrorDialog) {
 #endMirror {
   position: absolute;
   bottom: max(0.65rem, env(safe-area-inset-bottom));
-  right: max(0.65rem, env(safe-area-inset-right));
+  left: max(0.65rem, env(safe-area-inset-left));
   background: #07141fd9;
 }
 #mirrorWarning {
@@ -278,6 +278,220 @@ body:has(#mirrorDialog[open]) > :not(#mirrorDialog) {
 body.tv {
   --top: clamp(36px, 6vh, 64px);
   --bottom: 0px;
+}
+body.tv:not(.feed-off) {
+  --drawer: clamp(226px, 26vw, 32vw);
+}
+#tvFeed {
+  position: fixed;
+  right: 0;
+  top: var(--top);
+  bottom: 0;
+  width: var(--drawer);
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(165deg, #102431, #081520 60%);
+  border-left: 1px solid var(--edge);
+  pointer-events: auto;
+  font-size: clamp(15px, 1.33vw, 32px);
+}
+#tvFeed.large {
+  font-size: clamp(18px, 1.65vw, 40px);
+}
+.tv-feed-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--edge);
+  padding: 0.4em 0.8em;
+}
+.tv-feed-heading h2 {
+  color: var(--gold);
+  font-size: 1.03em;
+  margin: 0;
+}
+.tv-feed-heading button {
+  font: 650 1em DM;
+  height: 2em;
+  min-width: 2em;
+  border: 1px solid var(--edge);
+}
+.tv-feed-heading button[aria-pressed='true'],
+#tvBar [aria-expanded='true'] {
+  color: var(--gold);
+  background: #efc98514;
+}
+#tvEntries {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 0 0.75em 0.5em;
+}
+#tvEntries:empty::before {
+  content: 'Waiting for table chat and game events…';
+  display: block;
+  color: var(--muted);
+  margin-top: 1em;
+}
+.tv-entry {
+  display: flex;
+  gap: 0.58em;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.72em 0.14em;
+  font: inherit;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: #e6edf0;
+  border-bottom: 1px solid #b1cadd22;
+}
+.tv-entry strong {
+  font-weight: 750;
+  color: var(--seat);
+}
+.tv-entry svg {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  margin-top: 0.16em;
+  color: #adc6d5;
+}
+.tv-entry.feed-chat,
+.tv-entry.feed-play {
+  margin-block: 0.42em;
+  padding: 0.64em 0.52em;
+  border: 1px solid #efc9854a;
+  background: #efc9850d;
+  border-radius: 0.38em;
+}
+.tv-entry.feed-play svg,
+.feed-turn svg {
+  color: var(--gold);
+}
+.tv-entry.feed-play svg:last-child {
+  margin-left: auto;
+  opacity: 0.8;
+}
+.tv-entry.feed-chat {
+  background: #65c9f017;
+  border-color: #8ad5ef45;
+  white-space: pre-wrap;
+}
+.feed-chat strong {
+  display: block;
+}
+.feed-turn {
+  color: var(--gold);
+  font-weight: 700;
+}
+.feed-phase {
+  color: #b7cdd8;
+  padding-block: 0.48em;
+}
+.tv-latest {
+  position: absolute;
+  bottom: 0.65em;
+  align-self: center;
+  background: #152f40;
+  color: var(--gold);
+  border: 1px solid var(--edge);
+  box-shadow: 0 2px 12px #0009;
+  font-size: 0.9em;
+}
+#tvSpotlights {
+  position: fixed;
+  inset: var(--top) var(--drawer) var(--bottom) 0;
+  container-type: size;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 4%;
+  gap: 1.5%;
+  background: radial-gradient(ellipse, #020812bb, #02081266 70%, #02081222);
+  pointer-events: auto;
+}
+#tvSpotlights:not(:has(figure)) {
+  display: none;
+}
+#tvSpotlights button {
+  position: absolute;
+  right: 1.2%;
+  top: 2%;
+  border: 1px solid var(--edge);
+  background: var(--ink);
+}
+#tvSpotlights figure {
+  margin: 0;
+  width: min(50cqh, 88cqw);
+  min-width: 0;
+  text-align: center;
+}
+#tvSpotlights img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 7;
+  object-fit: contain;
+  border-radius: 4.5% / 3.2%;
+  background: #050b12;
+  box-shadow:
+    0 0 0 2px var(--seat),
+    0 12px 36px #000b;
+}
+#tvSpotlights figcaption {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0.2em 0.8em;
+  margin-top: 0.65em;
+  border-radius: 1em;
+  color: var(--seat);
+  background: #06101bf5;
+  font: 750 clamp(13px, 3cqh, 34px) DM;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #tvSpotlights figure {
+    animation: tv-play 0.18s ease-out;
+  }
+  @keyframes tv-play {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.96);
+    }
+  }
+}
+@media (max-aspect-ratio: 1/1) {
+  body.tv:not(.feed-off) {
+    --drawer: 0px;
+    --bottom: 37vh;
+  }
+  #tvFeed {
+    top: auto;
+    height: var(--bottom);
+    width: 100%;
+    border: 0;
+    border-top: 1px solid var(--edge);
+  }
+  .mirrored #tvEntries {
+    padding-bottom: 3.5rem;
+  }
+}
+@media (max-width: 900px) {
+  .tv-feed-heading {
+    padding-block: 0.18em;
+  }
+  .tv-entry {
+    padding-block: 0.5em;
+  }
+  #tvBar button {
+    padding-inline: 0.3em;
+  }
 }
 #tvBar {
   display: flex;

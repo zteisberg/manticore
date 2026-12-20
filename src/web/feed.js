@@ -63,6 +63,7 @@ export class Match {
     this.openingId = null
     this.players = new Map()
     this.log = []
+    this.publicLog = []
     this.reveals = []
   }
   zoneLabel(z, ownerName = '') {
@@ -90,9 +91,17 @@ export class Match {
       }[z] || z
     )
   }
-  record(entry) {
+  record(entry, broadcast, play) {
     this.log.push({ id: ++this.serial, ...entry })
     if (this.log.length > 250) this.log.splice(0, this.log.length - 250)
+    // Only explicitly public actions can leave the player UI. Capture the face
+    // at play time, even if another move resolves in the same packet.
+    if (broadcast) {
+      const item = { id: this.serial, kind: broadcast, who: entry.who, text: entry.text }
+      if (play) item.play = { name: play.name, print: play.print, pt: play.pt }
+      this.publicLog.push(item)
+      if (this.publicLog.length > 100) this.publicLog.shift()
+    }
   }
   player(id, props = {}) {
     if (!this.players.has(id)) {
@@ -144,7 +153,7 @@ export class Match {
       // A reconnect also receives a started snapshot. Only deal on a new game.
       if (!this.resuming) this.openingId = ++nextOpeningId
       this.turn = 1
-      this.record({ kind: 'event', who: 'Game', text: 'started' })
+      this.record({ kind: 'event', who: 'Game', text: 'started' }, 'event')
     }
     this.started = e.game_started ?? this.started
     if (!this.started) {
@@ -285,7 +294,13 @@ export class Match {
           : tgt === 'rfg'
             ? `exiled ${label}`
             : `moved ${label} to ${this.zoneLabel(tgt)}`
-      this.record({ kind: 'action', who: start.name, text: verb })
+      const visibleZone = ['table', 'stack', 'grave', 'rfg'].includes(tgt)
+      const played = tgt === 'table' && src !== 'table' && !hidden && !c.peeked
+      this.record(
+        { kind: 'action', who: start.name, text: verb },
+        visibleZone && !c.peeked ? (played ? 'play' : 'move') : null,
+        played ? c : null,
+      )
     }
   }
   apply(ev) {
@@ -306,13 +321,16 @@ export class Match {
         const prevConceded = this.players.get(pid)?.conceded
         const player = this.player(pid, props)
         if (type === 'Join' && !player.spectator) {
-          this.record({ kind: 'event', who: player.name, text: 'joined the game' })
+          this.record({ kind: 'event', who: player.name, text: 'joined the game' }, 'event')
         } else if (props.conceded != null && Boolean(props.conceded) !== Boolean(prevConceded)) {
-          this.record({
-            kind: 'event',
-            who: player.name,
-            text: props.conceded ? 'conceded the game' : 'unconceded',
-          })
+          this.record(
+            {
+              kind: 'event',
+              who: player.name,
+              text: props.conceded ? 'conceded the game' : 'unconceded',
+            },
+            'event',
+          )
         }
         return (
           type === 'Join' ||
@@ -326,11 +344,14 @@ export class Match {
         const who = this.players.get(id)?.name || 'Player'
         if (id === this.me && e.reason !== 'USER_DISCONNECTED') this.closed = true
         else if (e.reason !== 'USER_DISCONNECTED') this.players.delete(id)
-        this.record({
-          kind: 'event',
-          who,
-          text: e.reason === 'USER_DISCONNECTED' ? 'disconnected' : 'left the game',
-        })
+        this.record(
+          {
+            kind: 'event',
+            who,
+            text: e.reason === 'USER_DISCONNECTED' ? 'disconnected' : 'left the game',
+          },
+          'event',
+        )
         return true
       }
       case 'GameClosed':
@@ -341,18 +362,21 @@ export class Match {
         if (this.active >= 0 && this.active !== e.active_player_id) this.turn++
         this.active = e.active_player_id
         const activeName = this.players.get(this.active)?.name || 'Player'
-        this.record({ kind: 'action', who: 'Turn ' + Math.max(1, this.turn), text: `${activeName}’s turn` })
+        this.record(
+          { kind: 'action', who: 'Turn ' + Math.max(1, this.turn), text: `${activeName}’s turn` },
+          'turn',
+        )
         return true
       }
       case 'SetActivePhase':
         this.phase = e.phase
         if (PHASE_NAMES[e.phase]) {
-          this.record({ kind: 'action', who: 'Phase', text: PHASE_NAMES[e.phase] })
+          this.record({ kind: 'action', who: 'Phase', text: PHASE_NAMES[e.phase] }, 'phase')
         }
         return true
       case 'GameSay': {
         const who = this.players.get(id)?.name || 'Table'
-        this.record({ kind: 'chat', who, text: e.message || '' })
+        this.record({ kind: 'chat', who, text: e.message || '' }, 'chat')
         return true
       }
       case 'MoveCard':
@@ -364,6 +388,7 @@ export class Match {
     const list = p.zones[e.zone_name || e.start_zone || 'table']
     const zone = Array.isArray(list) ? list : []
     const card = zone.find((c) => c.id === e.card_id)
+    const publicCard = zone === p.zones.table && !card?.down && !card?.peeked
     switch (type) {
       case 'DrawCards': {
         const drawn = many(e.cards),
@@ -371,7 +396,8 @@ export class Match {
         p.deck = Math.max(0, p.deck - n)
         if (n) p.deckTop = null
         for (let i = 0; i < n; i++) p.zones.hand.push(this.card(id === this.me ? drawn[i] : {}))
-        if (n) this.record({ kind: 'action', who: p.name, text: `drew ${n} card${n === 1 ? '' : 's'}` })
+        if (n)
+          this.record({ kind: 'action', who: p.name, text: `drew ${n} card${n === 1 ? '' : 's'}` }, 'draw')
         break
       }
       case 'RevealCards': {
@@ -532,7 +558,10 @@ export class Match {
               : c.name || `counter #${c.id}`
         const diff = typeof prev === 'number' ? value - prev : 0
         const deltaText = diff ? ` (${diff > 0 ? '+' : ''}${diff})` : ''
-        this.record({ kind: 'action', who: p.name, text: `${label} is now ${value}${deltaText}` })
+        this.record(
+          { kind: 'action', who: p.name, text: `${label} is now ${value}${deltaText}` },
+          label === 'life' ? 'life' : 'counter',
+        )
         break
       }
       case 'CreateCounter':
@@ -549,28 +578,37 @@ export class Match {
           ...this.card({ ...e, id: e.card_id, name: e.card_name, provider_id: e.card_provider_id }),
           type: 'Token',
         })
-        this.record({
-          kind: 'action',
-          who: p.name,
-          text: e.face_down
-            ? 'created a face-down token'
-            : `created token ${e.card_name || 'Token'}${e.pt ? ` (${e.pt})` : ''}`,
-        })
+        this.record(
+          {
+            kind: 'action',
+            who: p.name,
+            text: e.face_down
+              ? 'created a face-down token'
+              : `created token ${e.card_name || 'Token'}${e.pt ? ` (${e.pt})` : ''}`,
+          },
+          zone === p.zones.table && 'move',
+        )
         break
       case 'DestroyCard':
         if (card) {
           zone.splice(zone.indexOf(card), 1)
-          this.record({ kind: 'action', who: p.name, text: `destroyed ${card.name || 'a card'}` })
+          this.record(
+            { kind: 'action', who: p.name, text: `destroyed ${card.name || 'a card'}` },
+            publicCard && 'move',
+          )
         }
         break
       case 'SetCardCounter':
         if (card) {
           card.counters[e.counter_id] = e.counter_value
-          this.record({
-            kind: 'action',
-            who: p.name,
-            text: `set counters on ${card.name || 'a card'} to ${e.counter_value}`,
-          })
+          this.record(
+            {
+              kind: 'action',
+              who: p.name,
+              text: `set counters on ${card.name || 'a card'} to ${e.counter_value}`,
+            },
+            publicCard && 'counter',
+          )
         }
         break
       case 'SetCardAttr': {
@@ -599,27 +637,39 @@ export class Match {
         }
         const on = e.attr_value === '1'
         if (e.card_id == null && e.attribute === 'AttrTapped') {
-          this.record({
-            kind: 'action',
-            who: p.name,
-            text: on ? 'tapped all permanents' : 'untapped all permanents',
-          })
+          this.record(
+            {
+              kind: 'action',
+              who: p.name,
+              text: on ? 'tapped all permanents' : 'untapped all permanents',
+            },
+            publicCard && 'tap',
+          )
         } else if (card) {
           const label = card.down ? 'a face-down card' : card.name || 'a card'
           if (e.attribute === 'AttrTapped')
-            this.record({ kind: 'action', who: p.name, text: `${on ? 'tapped' : 'untapped'} ${label}` })
+            this.record(
+              { kind: 'action', who: p.name, text: `${on ? 'tapped' : 'untapped'} ${label}` },
+              publicCard && 'tap',
+            )
           else if (e.attribute === 'AttrAttacking')
-            this.record({
-              kind: 'action',
-              who: p.name,
-              text: on ? `declared ${label} as attacker` : `removed ${label} from combat`,
-            })
+            this.record(
+              {
+                kind: 'action',
+                who: p.name,
+                text: on ? `declared ${label} as attacker` : `removed ${label} from combat`,
+              },
+              publicCard && 'attack',
+            )
           else if (e.attribute === 'AttrPT')
-            this.record({
-              kind: 'action',
-              who: p.name,
-              text: `set P/T of ${label} to ${e.attr_value || 'default'}`,
-            })
+            this.record(
+              {
+                kind: 'action',
+                who: p.name,
+                text: `set P/T of ${label} to ${e.attr_value || 'default'}`,
+              },
+              publicCard && 'counter',
+            )
           else if (e.attribute === 'AttrAnnotation')
             this.record({
               kind: 'action',
@@ -674,12 +724,12 @@ export class Match {
       case 'RollDie': {
         const vals = many(e.values)
         const rolled = vals.length ? vals.join(', ') : e.value != null ? String(e.value) : '?'
-        this.record({ kind: 'event', who: p.name, text: `rolled ${rolled} (d${e.sides || 20})` })
+        this.record({ kind: 'event', who: p.name, text: `rolled ${rolled} (d${e.sides || 20})` }, 'roll')
         break
       }
       case 'Shuffle':
         if ((e.zone_name || 'deck') === 'deck' && (e.start == null || e.start === 0)) p.deckTop = null
-        this.record({ kind: 'event', who: p.name, text: 'shuffled their library' })
+        this.record({ kind: 'event', who: p.name, text: 'shuffled their library' }, 'shuffle')
         break
       default:
         return false
@@ -791,6 +841,7 @@ export class Match {
       players,
       cards,
       arrows,
+      publicLog: this.publicLog.slice(),
       log: this.log.slice(-200),
       reveals: this.reveals.slice(-20),
       phase: this.phase,
