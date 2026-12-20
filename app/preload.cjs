@@ -8,6 +8,12 @@ contextBridge.exposeInMainWorld('trice', {
   launch: (online) => ipcRenderer.invoke('launch', online),
   choose: (key) => ipcRenderer.invoke('choose', key),
   deck: () => ipcRenderer.invoke('deck'),
+  deckFiles: () => ipcRenderer.invoke('deckFiles'),
+  deckFolder: () => ipcRenderer.invoke('deckFolder'),
+  deckStore: {
+    load: () => ipcRenderer.invoke('deckStore:load'),
+    save: (payload) => ipcRenderer.invoke('deckStore:save', payload),
+  },
   saveDeck: (xml, suggestedName) => ipcRenderer.invoke('saveDeck', xml, suggestedName),
   picture: (name, print) => ipcRenderer.invoke('picture', name, print),
   tokens: (query, limit) => ipcRenderer.invoke('tokens', query, limit),

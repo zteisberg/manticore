@@ -241,6 +241,12 @@ export function parseDeckText(text, fallbackName = 'Imported Deck', lines = new 
       if (bracketMatch) {
         set = bracketMatch[1].toUpperCase()
         name = name.slice(0, bracketMatch.index).trim()
+      } else {
+        const leadBracket = /^\[([A-Z0-9]{2,6})\]\s+(.+)$/i.exec(name)
+        if (leadBracket) {
+          set = leadBracket[1].toUpperCase()
+          name = leadBracket[2].trim()
+        }
       }
     }
     if (!name) throw new Error('Missing card name on line ' + (i + 1))

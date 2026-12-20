@@ -74,6 +74,7 @@ export function createBrew({
   move,
   adjust,
   printing,
+  onOpenLibrary,
 }) {
   const records = () => [...lib.records.values()].sort((a, b) => b.updated - a.updated)
   const deckOptions = () =>
@@ -706,7 +707,7 @@ export function createBrew({
     )
   }
   for (const [id, fn] of Object.entries({
-    deLibrary: library,
+    deLibrary: onOpenLibrary || library,
     deCheck: check,
     deOrganize: organize,
     deStats: analysis,
@@ -716,5 +717,5 @@ export function createBrew({
     dePrimer: primer,
   }))
     el(id).onclick = fn
-  return { card, check }
+  return { card, check, pod }
 }

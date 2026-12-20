@@ -47,6 +47,14 @@
           <button
             type="button"
             class="action"
+            id="menuDecks"
+            title="Browse stored decks, organize folders, and import a folder of decks"
+          >
+            My decks
+          </button>
+          <button
+            type="button"
+            class="action"
             id="menuDeckEditor"
             title="Build, edit, import, and analyze Commander decks"
           >
@@ -56,7 +64,7 @@
             type="button"
             class="action"
             id="menuPractice"
-            title="Open a local .cod deck file for solo practice"
+            title="Choose a stored deck or import files for solo practice"
           >
             Practice with a deck
           </button>
@@ -312,7 +320,8 @@
             title="Hide your hand for screen sharing (P)"
             aria-label="Hide or show hand"
           ></button
-          ><button id="loadGameDeck" title="Submit a .cod deck to this match" hidden>Load deck</button
+          ><button id="loadGameDeck" title="Choose a stored deck or import files for this match" hidden>
+            Load deck</button
           ><button id="readyBtn" title="Mark ready to start the match" hidden>Ready</button
           ><button
             id="forceStartBtn"
@@ -630,6 +639,74 @@
       <button class="close" title="Close (Esc)"></button><small>Commander</small>
       <h2 id="brewTitle"></h2>
       <div id="brewBody"></div>
+    </dialog>
+
+    <dialog id="deckLibraryDialog" class="panel deck-library-panel">
+      <button class="close" title="Close (Esc)"></button>
+      <div class="dl-head">
+        <div class="dl-title-block">
+          <small id="dlMeta">Deck storage</small>
+          <h2 id="dlTitle">My decks</h2>
+          <p id="dlSub" class="dl-sub"></p>
+        </div>
+        <div class="dl-head-actions">
+          <button
+            type="button"
+            class="action primary"
+            id="dlImportFolderBtn"
+            title="Import all .cod, .txt, and .dec decks from a folder and its subfolders"
+          >
+            Import folder
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="dlImportFilesBtn"
+            title="Select one or more .cod, .txt, or .dec deck files to store"
+          >
+            Import files
+          </button>
+          <button type="button" class="action" id="dlNewBtn" title="Create a blank deck in the deck editor">
+            New deck
+          </button>
+          <button
+            type="button"
+            class="action"
+            id="dlPodBtn"
+            title="Choose up to 8 stored decks to goldfish together"
+            hidden
+          >
+            Practice pod
+          </button>
+          <button type="button" class="action" id="dlEditorBtn" title="Open the full deck builder" hidden>
+            Deck editor
+          </button>
+        </div>
+      </div>
+      <div id="dlReport" class="dl-report" hidden></div>
+      <div class="dl-toolbar">
+        <input
+          id="dlSearch"
+          type="search"
+          placeholder="Search decks, commanders, folders, or tags…"
+          aria-label="Search stored decks"
+          autocomplete="off"
+        />
+        <select id="dlSort" aria-label="Sort decks">
+          <option value="recent">Sort: Recent</option>
+          <option value="name">Sort: Name (A–Z)</option>
+          <option value="cards">Sort: Card count</option>
+        </select>
+      </div>
+      <div id="dlFolders" class="dl-folders" role="group" aria-label="Deck folders"></div>
+      <datalist id="dlFolderOptions"></datalist>
+      <div id="dlGrid" class="dl-grid"></div>
+      <div class="dl-drop-overlay" aria-hidden="true">
+        <div class="dl-drop-box">
+          <strong>Drop deck files or a folder</strong>
+          <small>Supports .cod, .txt, and .dec files across subfolders</small>
+        </div>
+      </div>
     </dialog>
     <dialog id="printingDialog" class="panel deck-view-panel">
       <button class="close" title="Close (Esc)"></button>
@@ -1286,9 +1363,9 @@
 
       <div class="extras">
         <small>Offline table</small>
-        <p>Load a .cod deck for solo practice or return to the demo match.</p>
-        <button class="action" id="importDeck" title="Load a local .cod deck for solo practice">
-          Open deck
+        <p>Choose a stored deck for solo practice or return to the demo match.</p>
+        <button class="action" id="importDeck" title="Choose a stored deck or import files for solo practice">
+          Choose deck
         </button>
         <button class="action" id="demoMode" title="Switch to the animated demo match">Demo match</button>
       </div>

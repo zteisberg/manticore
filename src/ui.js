@@ -91,8 +91,10 @@ import { shuffle as shuffleCards } from './commander.js'
 import { commanderMove, createOpeningHand } from './opening-hand.js'
 import { effectiveCardPt, tableMetaTargets } from './card-stats.js'
 import { isAltTokenShortcut, isCtrlTokenShortcut, tokenButtonShortcut } from './shortcuts.js'
-import { parseCod } from './cod.js'
+import { parseCod, serializeCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
+import { createLibrary } from './deck-library.js'
+import { createDeckStorage } from './deck-storage.js'
 import { createSfx, zoneCue } from './sfx.js'
 import {
   canControlTurn,
@@ -164,8 +166,9 @@ for (const [id, shape] of Object.entries({
 const menuIcons = {
   menuResume: Play,
   menuConnect: Globe,
+  menuDecks: FolderOpen,
   menuDeckEditor: Layers,
-  menuPractice: FolderOpen,
+  menuPractice: Play,
   menuCompanion: Radio,
   menuDemo: Play,
   menuDisconnect: LogOut,
@@ -195,6 +198,11 @@ for (const [id, shape] of Object.entries({
   deSaveBtn: Save,
   dePracticeBtn: Play,
   deSearchForm: Search,
+  dlImportFolderBtn: FolderOpen,
+  dlImportFilesBtn: FilePlus2,
+  dlNewBtn: Plus,
+  dlPodBtn: SquareStack,
+  dlEditorBtn: Layers,
   openCreateGame: Plus,
   lobbyRefresh: RefreshCw,
   handSortBtn: ArrowUpDown,
@@ -270,7 +278,7 @@ let previousLife = [],
   status = {},
   privateHand = false,
   deck = null,
-  practiceFromFile = false,
+  practiceRecordId = null,
   inspecting = null
 const emptyTable = () => ({ phase: -1, active: -1, turn: 0, players: [], cards: [], arrows: [] })
 let step = 0,
@@ -284,6 +292,7 @@ let step = 0,
   menus,
   deckEditor,
   sleeveUi,
+  deckStorage,
   timer,
   autotimer,
   uid = 0,
@@ -2874,10 +2883,10 @@ function practice() {
   el('connect').close()
   sfx.play('shuffle')
 }
-function launchPractice(decks, fromFile = false) {
+function launchPractice(decks, recordId = null) {
   sharing.stop()
   deck = structuredClone(decks)
-  practiceFromFile = fromFile
+  practiceRecordId = recordId
   prewarmCardNames(deck.flatMap((d) => [...d.main, ...d.side].map((c) => c.name)))
   practice()
 }
@@ -2894,8 +2903,7 @@ el('practiceSeat').onclick = () => {
   sfx.play(change.cue)
 }
 el('practiceEdit').onclick = () => {
-  deckEditor.open(practiceFromFile ? deck[0] : null)
-  practiceFromFile = false
+  deckEditor.open(practiceRecordId ? { recordId: practiceRecordId } : null)
 }
 el('practiceCounters').onclick = () => {
   const { row, heading, line } = panel('Life & commander tax')
@@ -2923,15 +2931,20 @@ el('practiceCounters').onclick = () => {
   )
 }
 el('importDeck').onclick = async () => {
-  try {
-    const xml = await window.trice.deck()
-    if (!xml) return
-    const d = parseCod(xml)
-    if (!d.main.length) throw new Error()
-    launchPractice([d], true)
-  } catch {
-    toast('Could not read the main deck in this file')
+  if (status.qaDeck) {
+    try {
+      const xml = await window.trice.deck()
+      if (!xml) return
+      const d = parseCod(xml)
+      if (!d.main.length) throw new Error()
+      launchPractice([d], null)
+    } catch {
+      toast('Could not read the main deck in this file')
+    }
+    return
   }
+  el('connect').close()
+  deckStorage?.open('practice')
 }
 el('source').onclick = async () => {
   pause()
@@ -2940,17 +2953,9 @@ el('source').onclick = async () => {
   const tab = !window.trice?.isWeb && status.running && !status.standalone ? 'companion' : 'standalone'
   await lobby.openConnect(tab)
 }
-el('loadGameDeck').onclick = async () => {
+el('loadGameDeck').onclick = () => {
   if (!game.interactive || game.gameId == null) return
-  const xml = await window.trice.deck()
-  if (!xml) return
-  const res = await lobby.selectDeck(game.gameId, xml)
-  if (!res.ok) toast(res.error || 'Could not submit deck')
-  else {
-    prewarmDeckXml(xml)
-    toast('Deck submitted to server')
-    render(true)
-  }
+  deckStorage?.open('server')
 }
 el('readyBtn').onclick = async () => {
   if (!game.interactive || game.gameId == null) return
@@ -3233,7 +3238,8 @@ el('menuCompanion').onclick = async () => {
   updateSources()
   await lobby.openConnect('companion')
 }
-el('menuPractice').onclick = () => el('importDeck').click()
+el('menuDecks').onclick = () => deckStorage?.open('manage')
+el('menuPractice').onclick = () => deckStorage?.open('practice')
 el('menuDeckEditor').onclick = () => deckEditor?.open()
 el('menuDisconnect').onclick = () => lobby.disconnect()
 el('menuHelp').onclick = () => el('guide').showModal()
@@ -3534,23 +3540,58 @@ async function start() {
       pendingPeekUid = cardUid
     },
   })
+  async function submitServerDeckXml(xml, deckName = '') {
+    if (!game.interactive || game.gameId == null) return false
+    const res = await lobby.selectDeck(game.gameId, xml)
+    if (!res.ok) {
+      toast(res.error || 'Could not submit deck')
+      return false
+    }
+    prewarmDeckXml(xml)
+    toast(deckName ? `Submitted "${deckName}" to server` : 'Deck submitted to server')
+    render(true)
+    return true
+  }
+  const deckLib = createLibrary((s) => {
+    const saved = el('deSaved')
+    if (saved) saved.textContent = s
+  })
+  const deckLibReady = deckLib.init()
+  deckStorage = createDeckStorage({
+    el,
+    lib: deckLib,
+    ready: deckLibReady,
+    toast,
+    getGame: () => game,
+    onEditRecord: (record, opts = {}) => {
+      if (opts.silent) {
+        deckEditor.syncActive()
+        return
+      }
+      deckEditor.open(record ? { record } : null)
+    },
+    onPracticeRecord: (record) => {
+      if (!record?.deck) return
+      deckLib.select(record)
+      launchPractice([record.deck], record.id)
+    },
+    onSubmitServerRecord: async (record) => {
+      if (!record?.deck) return false
+      deckLib.select(record)
+      return submitServerDeckXml(serializeCod(record.deck), record.deck.name)
+    },
+    onOpenEditor: (initialDeck) => deckEditor.open(initialDeck),
+    onOpenPod: () => deckEditor.openPod(),
+  })
   deckEditor = createDeckEditor({
     el,
     toast,
+    lib: deckLib,
+    ready: deckLibReady,
     getGame: () => game,
-    onPracticeDeck: (decks) => launchPractice(decks),
-    onSubmitServerDeck: async (xml) => {
-      if (!game.interactive || game.gameId == null) return false
-      const res = await lobby.selectDeck(game.gameId, xml)
-      if (!res.ok) {
-        toast(res.error || 'Could not submit deck')
-        return false
-      }
-      prewarmDeckXml(xml)
-      toast('Deck submitted to server')
-      render(true)
-      return true
-    },
+    onOpenLibrary: () => deckStorage.open('manage'),
+    onPracticeDeck: (decks, recordId) => launchPractice(decks, recordId),
+    onSubmitServerDeck: (xml) => submitServerDeckXml(xml, deckEditor.getDeck()?.name),
   })
   lobby = createLobby({
     el,

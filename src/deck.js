@@ -25,7 +25,16 @@ const TYPE_ORDER = [
   'Other',
 ]
 
-export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitServerDeck }) {
+export function createDeckEditor({
+  el,
+  toast,
+  getGame,
+  onPracticeDeck,
+  onSubmitServerDeck,
+  lib: sharedLib,
+  ready: sharedReady,
+  onOpenLibrary,
+}) {
   let current = createEmptyDeck('Untitled Deck')
   const metaMap = new Map()
   let searchResults = []
@@ -34,9 +43,9 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
   let previewTarget = null
   let previewContext = null // { zoneKey, entry } when previewing a card in the deck
   let activePrintPicker = null // { zoneKey, entry, prints }
-  const lib = createLibrary((s) => (el('deSaved').textContent = s))
-  const ready = lib.init().then((d) => {
-    current = d
+  const lib = sharedLib || createLibrary((s) => (el('deSaved').textContent = s))
+  const ready = (sharedReady || lib.init()).then((d) => {
+    current = d || (lib.active ? structuredClone(lib.active.deck) : createEmptyDeck())
   })
   const brew = createBrew({
     el,
@@ -51,11 +60,12 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
     move: swapCardZone,
     adjust: adjustCard,
     printing: openPrintingPicker,
+    onOpenLibrary,
   })
   function launch(decks) {
     if (!current.main.length) return toast('Add cards to the main deck first')
     el('deckEditorDialog').close()
-    onPracticeDeck(decks)
+    onPracticeDeck(decks, lib.active?.id || null)
   }
   function save(label) {
     lib.save(current, label)
@@ -1061,12 +1071,36 @@ export function createDeckEditor({ el, toast, getGame, onPracticeDeck, onSubmitS
   }
 
   return {
-    async open(initialDeck = null) {
+    async open(initial = null) {
       await ready
       el('deCardsPane').click()
-      el('deckEditorDialog').showModal()
-      loadDeckObject(initialDeck ? lib.start(initialDeck) : current)
+      if (!el('deckEditorDialog').open) el('deckEditorDialog').showModal()
+      if (initial && typeof initial === 'object' && ('record' in initial || 'recordId' in initial)) {
+        const target = initial.record || lib.records.get(initial.recordId)
+        const selected = target ? lib.select(target) : null
+        loadDeckObject(selected || (lib.active ? structuredClone(lib.active.deck) : current))
+      } else if (initial) {
+        loadDeckObject(lib.start(initial))
+      } else {
+        loadDeckObject(lib.active ? structuredClone(lib.active.deck) : current)
+      }
       el('deSearch').focus()
+    },
+    syncActive() {
+      if (lib.active) {
+        const next = structuredClone(lib.active.deck)
+        if (el('deckEditorDialog').open) loadDeckObject(next)
+        else current = next
+      }
+    },
+    async openPod() {
+      await ready
+      if (lib.active) current = structuredClone(lib.active.deck)
+      if (!current.main.length) {
+        const firstPlayable = lib.playableRecords()[0]
+        if (firstPlayable) current = lib.select(firstPlayable)
+      }
+      brew.pod()
     },
     getDeck: () => current,
   }

@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-19 — Persistent deck storage and folder import
+
+- Added a unified **My decks** storage & picker modal (`src/deck-storage.js`, `src/deck-import.js`, `#deckLibraryDialog`) shared across the Main Menu, Deck Editor, **Practice with a deck**, Connect modal, and pre-game **Load deck** so stored decks launch or submit in one click without browsing disk every time.
+- Added recursive **Import folder** and multi-file **Import files** (plus drag-and-drop of files/folders) across both desktop (`app/deck-store.cjs`, `app/bridge.cjs`, `app/preload.cjs`) and browser (`src/web/bridge.js` via `webkitdirectory`), supporting `.cod`, `.txt`, `.dec`, and Cockatrice `.xml` files, preserving subfolder structure as deck folders, deduplicating/updating re-imported folders with undo history & favorites preserved, and persisting desktop libraries atomically to `<profile>/decks.json` (with automatic IndexedDB migration) so decks survive Electron version upgrades.
+- Verified `a55f37e` merged onto `d41ad28` on `0.5.1`: 218/218 tests (including `test/deck-library.test.js`), desktop & web builds, Electron `Table ready` (exit 0), and an E2E Electron visual/functional pass covering empty state, recursive folder import, `decks.json` persistence, folder filtering, compact `960×650` layout, Practice launch, Practice→Edit continuity, and unchanged folder re-import. No new Windows package.
+
 ### 2026-12-19 — Local custom card sleeves (with animated GIF/WebP/APNG support)
 
 - Added a local-only **Card sleeve** section in **Settings** (`src/sleeves.js`, `src/gif-decoder.js`, `app/sleeve.cjs`, `src/index.html`, `src/style.css`, `src/ui.js`) letting players set custom card backs by linking a direct image URL, pasting an image/file/URL (via button or `Ctrl+V`), dragging and dropping, or uploading a local file, with recommended dimensions (`750 × 1050 px`, 5:7 portrait, min `500 × 700 px`) and automatic center-crop framing.
@@ -675,7 +681,7 @@ The [turn notice](src/turn-notice.js) and [match sounds](src/sfx.js) share turn 
 
 The [landscape iPad controls](README.md#landscape-ipad) use touch capability even when a trackpad is attached. F toggles fullscreen or fit mode when the browser cannot enter fullscreen. One finger pans empty space unless Select is on. Mouse and trackpad drags still box-select. A half-second hold opens the tabletop menu. Two fingers take over camera control until both lift.
 
-Commander is the only supported deck format. See [the deck guide](README.md#build-a-commander-deck). The [library](src/deck-library.js) uses profile-local IndexedDB. Cockatrice files and server submissions keep the main and side zones for playable cards and commanders. Card tags and Considering stay in local storage and text exports. [Opening hands](src/opening-hand.js) handle single-commander placement and mulligans. Use Ctrl+F3 for multiple reserved cards in live play.
+Commander is the only supported deck format. See [the deck guide](README.md#build-a-commander-deck). The [library](src/deck-library.js) persists decks in `<profile>/decks.json` on desktop (surviving version updates, with automatic IndexedDB migration) and IndexedDB on web, supporting recursive folder imports (`.cod`, `.txt`, `.dec`) and direct deck picking from the main menu, Practice, pre-game lobby, and editor. Cockatrice files and server submissions keep the main and side zones for playable cards and commanders. Card tags and Considering stay in local storage and text exports. [Opening hands](src/opening-hand.js) handle single-commander placement and mulligans. Use Ctrl+F3 for multiple reserved cards in live play.
 
 Each agent works in its own checkout, installs its own dependencies and adds the handoff entry when merging. A successful push to `master` starts the Pages deployment.
 

@@ -237,11 +237,15 @@ export class WebServerStore {
   }
 }
 
+const WEB_DECK_EXT_RE = /\.(cod|txt|dec|xml)$/i
+const MAX_WEB_DECK_BYTES = 4 * 1024 * 1024
+const MAX_WEB_FOLDER_FILES = 500
+
 function pickDeckFile() {
   return new Promise((resolve) => {
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.cod,.xml,.txt'
+    input.accept = '.cod,.xml,.txt,.dec'
     input.style.position = 'fixed'
     input.style.left = '-9999px'
     input.style.opacity = '0'
@@ -257,9 +261,104 @@ function pickDeckFile() {
 
     input.addEventListener('change', async () => {
       const file = input.files?.[0]
-      if (!file || file.size > 4 * 1024 * 1024) return finish(null)
+      if (!file || file.size > MAX_WEB_DECK_BYTES) return finish(null)
       try {
         finish(await file.text())
+      } catch {
+        finish(null)
+      }
+    })
+    input.addEventListener('cancel', () => finish(null))
+    input.click()
+  })
+}
+
+export async function collectWebDeckFiles(fileList, isFolder) {
+  const list = Array.from(fileList || [])
+  if (!list.length) return null
+  const files = []
+  const skipped = []
+  let truncated = false
+  let rootName = ''
+
+  if (isFolder) {
+    for (const f of list) {
+      const rel = String(f.webkitRelativePath || '').replace(/\\/g, '/')
+      const slash = rel.indexOf('/')
+      if (slash > 0) {
+        rootName = rel.slice(0, slash)
+        break
+      }
+    }
+  }
+
+  const sorted = list.slice().sort((a, b) =>
+    String(a.webkitRelativePath || a.name).localeCompare(String(b.webkitRelativePath || b.name), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    }),
+  )
+
+  for (const file of sorted) {
+    const rawRel = String(isFolder && file.webkitRelativePath ? file.webkitRelativePath : file.name).replace(
+      /\\/g,
+      '/',
+    )
+    const rel =
+      isFolder && rootName && rawRel.startsWith(rootName + '/') ? rawRel.slice(rootName.length + 1) : rawRel
+    const segments = rel.split('/').filter(Boolean)
+    if (isFolder && segments.some((s) => s.startsWith('.') || s === 'node_modules')) continue
+    if (!WEB_DECK_EXT_RE.test(file.name)) {
+      if (!isFolder) skipped.push({ name: file.name, reason: 'Unsupported file type' })
+      continue
+    }
+    if (files.length >= MAX_WEB_FOLDER_FILES) {
+      truncated = true
+      break
+    }
+    if (file.size > MAX_WEB_DECK_BYTES) {
+      skipped.push({ name: rel || file.name, reason: 'File larger than 4 MB' })
+      continue
+    }
+    try {
+      const content = await file.text()
+      files.push({ name: file.name, relativePath: rel || file.name, content })
+    } catch {
+      skipped.push({ name: rel || file.name, reason: 'Could not read file' })
+    }
+  }
+
+  return { rootName, files, skipped, skippedCount: skipped.length, truncated }
+}
+
+function pickWebDeckBatch({ folder = false } = {}) {
+  return new Promise((resolve) => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.multiple = true
+    if (folder) {
+      input.webkitdirectory = true
+      input.setAttribute('webkitdirectory', '')
+      input.setAttribute('directory', '')
+    } else {
+      input.accept = '.cod,.txt,.dec,.xml'
+    }
+    input.style.position = 'fixed'
+    input.style.left = '-9999px'
+    input.style.opacity = '0'
+    document.body.appendChild(input)
+
+    let settled = false
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      input.remove()
+      resolve(value)
+    }
+
+    input.addEventListener('change', async () => {
+      try {
+        finish(await collectWebDeckFiles(input.files, folder))
       } catch {
         finish(null)
       }
@@ -372,6 +471,14 @@ export function createWebBridge(options = {}) {
         })
       }
       return xml
+    },
+    deckFiles: async () => {
+      if (options.pickDeckFiles) return options.pickDeckFiles()
+      return pickWebDeckBatch({ folder: false })
+    },
+    deckFolder: async () => {
+      if (options.pickDeckFolder) return options.pickDeckFolder()
+      return pickWebDeckBatch({ folder: true })
     },
     saveDeck: async (xml, suggestedName = 'deck') => {
       if (typeof xml !== 'string' || xml.length > 4 * 1024 * 1024) {
