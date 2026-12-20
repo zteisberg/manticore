@@ -1939,10 +1939,25 @@ export async function tabletop(canvas, events) {
     }
     return getMap(card, true).image
   }
+  function projectCard(uid) {
+    const node = cards.get(uid)
+    if (!node) return null
+    const dest = node.dest || node.group.position
+    arrowProj.set(dest.x, (dest.y ?? 0) + 0.16, dest.z)
+    arrowProj.project(camera)
+    if (arrowProj.z > 1) return null
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    return {
+      x: rect.left + (arrowProj.x * 0.5 + 0.5) * rect.width,
+      y: rect.top + (-arrowProj.y * 0.5 + 0.5) * rect.height,
+    }
+  }
   return {
     set,
     refreshBadges,
     focus,
+    projectCard,
     selected: selectedCards,
     clearSelection,
     initialPlaymat: playmat,

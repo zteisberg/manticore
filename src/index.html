@@ -381,6 +381,17 @@
       </div>
     </div>
     <div id="toast"></div>
+    <div id="commanderEntrance" class="commander-entrance" role="presentation" hidden>
+      <canvas id="commanderEntranceCanvas" aria-hidden="true"></canvas>
+      <button
+        type="button"
+        id="commanderEntranceSkip"
+        class="commander-entrance-skip"
+        title="Skip commander entrance animation (Esc, Space, or Click)"
+      >
+        Skip <kbd>Esc</kbd>
+      </button>
+    </div>
     <dialog id="library" class="panel">
       <button class="close" title="Close (Esc)"></button>
       <small>Table zones</small>
@@ -975,6 +986,26 @@
           </span>
           <input type="checkbox" id="optPlaymatGrid" class="toggle-switch" checked />
         </label>
+        <div class="setting-row setting-range-row">
+          <label class="setting-copy" for="optCommanderEntrance">
+            <strong>Commander entrance animation</strong>
+            <span>
+              Play a cracking-glass card art reveal with sound the first time each commander is cast in a
+              game. Click or press Esc to skip.
+            </span>
+          </label>
+          <div class="setting-row-controls">
+            <button
+              type="button"
+              id="optCommanderEntrancePreview"
+              class="mini-btn"
+              title="Preview the cracking-glass commander entrance animation"
+            >
+              Preview
+            </button>
+            <input type="checkbox" id="optCommanderEntrance" class="toggle-switch" checked />
+          </div>
+        </div>
       </section>
       <section class="settings-section">
         <small>Hand</small>
