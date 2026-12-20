@@ -6,6 +6,7 @@ const { Worker } = require('node:worker_threads')
 const { Feed } = require('./feed.cjs')
 const { StandaloneClient } = require('./client.cjs')
 const { ServerStore } = require('./store.cjs')
+const { DeckStore, readDeckFiles, readDeckFolder } = require('./deck-store.cjs')
 
 const logging = {
   QT_LOGGING_RULES: '*.debug=false;local_client.debug=true;remote_client.debug=true',
@@ -35,6 +36,7 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
   const installed = path.join(process.env.ProgramFiles || 'C:/Program Files', 'Cockatrice', 'cockatrice.exe')
   const exe = qa && process.env.TRICE_CLIENT ? process.env.TRICE_CLIENT : installed
   const store = new ServerStore(path.join(profile, 'servers.json'), safeStorage)
+  const deckStore = new DeckStore(path.join(profile, 'decks.json'))
   const standalone = new StandaloneClient({ baseClientId: store.baseClientId() })
 
   let client,
@@ -51,6 +53,7 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
     standalone: standalone.status === 'connected',
     notice,
     found: fs.existsSync(exe),
+    ...(qa && process.env.TRICE_DECK ? { qaDeck: true } : {}),
   })
   const send = (type, msg) => {
     if (!win.isDestroyed()) win.webContents.send(type, msg)
@@ -139,6 +142,30 @@ function install(win, ipcMain, dialog, qa, profile, safeStorage = null, shell = 
     if (!file || !file.toLowerCase().endsWith('.cod') || fs.statSync(file).size > 4 * 1024 * 1024) return null
     return fs.promises.readFile(file, 'utf8')
   })
+  ipcMain.handle('deckFiles', async () => {
+    const decksDir = path.join(root, 'decks')
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Import deck files',
+      filters: [{ name: 'Deck files (.cod, .txt, .dec)', extensions: ['cod', 'txt', 'dec', 'xml'] }],
+      defaultPath: fs.existsSync(decksDir) ? decksDir : undefined,
+      properties: ['openFile', 'multiSelections'],
+    })
+    if (res.canceled || !res.filePaths?.length) return null
+    return readDeckFiles(res.filePaths)
+  })
+  ipcMain.handle('deckFolder', async () => {
+    const decksDir = path.join(root, 'decks')
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Import a folder of decks',
+      defaultPath: fs.existsSync(decksDir) ? decksDir : undefined,
+      properties: ['openDirectory'],
+    })
+    const folder = res.canceled ? '' : res.filePaths?.[0]
+    if (!folder) return null
+    return readDeckFolder(folder)
+  })
+  ipcMain.handle('deckStore:load', () => deckStore.load())
+  ipcMain.handle('deckStore:save', (_, payload) => deckStore.save(payload))
   ipcMain.handle('saveDeck', async (_, xml, suggestedName = 'deck') => {
     if (typeof xml !== 'string' || xml.length > 4 * 1024 * 1024)
       return { ok: false, error: 'Invalid deck data.' }
