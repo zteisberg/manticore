@@ -46,8 +46,8 @@ const spray = sculpt(new T.PlaneGeometry(1, 1, 4, 5), (x, y) => {
   return [x, t, 0.56 * t * t + 0.32 * x * x]
 })
 
-function courtyard(part, parent, random, effects) {
-  const shadows = castle(part, parent, random, effects)
+function courtyard(part, parent, random, effects, maps) {
+  const shadows = castle(part, parent, random, effects, maps)
   contactShadows(parent, shadows, () => 0)
 }
 

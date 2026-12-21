@@ -1719,15 +1719,15 @@ export async function tabletop(canvas, events) {
     const distance = events.publicDisplay
       ? Math.max(22.6, 43 / view.aspect + 5.3 * Math.sin(pitch)) + 14 * Math.abs(Math.sin(yaw))
       : Math.max(27.6, (27.6 * 1.56) / view.aspect, seats.length === 4 ? podDistance : 0)
-    // On wide tables leave room for the gatehouse behind the far hand.
+    // On wide tables leave room for both the gatehouse and the near bell.
     // Picking, pinch anchors and rendering all use the same pose.
     const castle =
       room.courtyard && !events.publicDisplay ? T.MathUtils.smoothstep(view.aspect, 1.12, 1.52) : 0
-    const frame = Math.max(distance, castle * (33.3 + 3.8 * Math.abs(Math.sin(yaw))))
+    const frame = Math.max(distance, castle * (34.7 + 3.8 * Math.abs(Math.sin(yaw))))
     origin.set(
       x,
       0,
-      z + (events.publicDisplay ? boardCenterZ(seats.length) + 1.4 * Math.sin(pitch) : 0.32 - 0.87 * castle),
+      z + (events.publicDisplay ? boardCenterZ(seats.length) + 1.4 * Math.sin(pitch) : 0.32 - 0.36 * castle),
     )
     view.position.setFromSphericalCoords(frame / zoom, pitch, yaw).add(origin)
     view.lookAt(origin)
