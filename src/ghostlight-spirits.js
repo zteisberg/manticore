@@ -430,8 +430,8 @@ export function spirits(root, effects, maps) {
   spirit(root, effects, maps, clock, {
     name: 'Lost Pilgrim',
     side: -1,
-    z: 5.63,
-    range: 0.86,
+    z: 5.13,
+    range: 0.7,
     phase: 1.73,
     hue: 0xb294ff,
     scale: 0.87,

@@ -1,88 +1,37 @@
 import * as T from 'three'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {
+  ash,
+  chalk,
+  lead,
+  slate,
+  iron,
+  gilt,
+  aqua,
+  ice,
+  gold,
+  box,
+  flagstone,
+  post,
+  hoop,
+  bead,
+  vault,
+  haunch,
+  pane,
+  gable,
+  petal,
+  shaft,
+  finial,
+} from './ghostlight-stonework.js'
+import { belfry } from './ghostlight-belfry.js'
+import { fountain } from './ghostlight-fountain.js'
+import { approach } from './ghostlight-approach.js'
 import { banners } from './ghostlight-banners.js'
 import { garden } from './ghostlight-garden.js'
-import { churchMist } from './ghostlight-light.js'
+import { churchMist, spillway } from './ghostlight-light.js'
 import { mesh, radiance } from './paint.js'
 
 const { sin, cos, PI } = Math
 const tau = PI * 2
-const ash = 0x85969e,
-  chalk = 0xc6d3c6,
-  lead = 0x465065,
-  slate = 0x344561,
-  iron = 0x182630,
-  gilt = 0xcba367
-const aqua = 0x0bdaaa,
-  ice = 0x4ea6da,
-  gold = 0xff9231
-const box = new T.BoxGeometry()
-const flagstone = new RoundedBoxGeometry(1, 1, 1, 1, 0.055)
-const post = new T.CylinderGeometry(1, 1, 1, 8)
-const hoop = new T.TorusGeometry(1, 0.075, 5, 32)
-const bead = new T.OctahedronGeometry(1)
-
-// Cross sections in the facade plane. Both sides of the pointed arch
-// meet at a cusp, leaving a real opening through the cloister vault.
-function relief(points) {
-  const shape = new T.Shape(points.map(([x, y]) => new T.Vector2(x, y)))
-  const g = new T.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false })
-  const { position: p, uv } = g.attributes
-  for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) + 0.5, p.getY(i))
-  return g.translate(0, 0, -0.5)
-}
-function ogive(r, b, h) {
-  const points = []
-  for (const s of [-1, 1])
-    for (let i = 0; i <= 12; i++) {
-      if (s === 1 && i === 0) continue
-      const a = ((s < 0 ? i : 12 - i) * PI) / 36
-      points.push([s * r * (2 * cos(a) - 1), b + (h * sin(a)) / sin(PI / 3)])
-    }
-  return points
-}
-const vault = relief([...ogive(0.5, 0, 1), ...ogive(0.39, 0, 0.8).reverse()])
-const haunch = relief([...ogive(0.5, 0, 0.92), [0.5, 1], [-0.5, 1]])
-const pane = relief([[-0.5, 0], ...ogive(0.5, 0.56, 0.44), [0.5, 0]])
-const gable = relief([
-  [-0.5, 0],
-  [0, 1],
-  [0.5, 0],
-])
-const petal = relief(
-  Array.from({ length: 32 }, (_, i) => {
-    const a = (i * tau) / 32
-    return [0.5 * sin(a) * (0.83 - 0.17 * cos(a)), (1 - cos(a)) * 0.5]
-  }),
-)
-const shaft = new T.LatheGeometry(
-  [
-    [1, 0],
-    [1, 0.04],
-    [0.74, 0.08],
-    [0.62, 0.12],
-    [0.56, 0.86],
-    [0.84, 0.9],
-    [0.78, 0.94],
-    [1, 0.96],
-    [1, 1],
-  ].map(([x, y]) => new T.Vector2(x, y)),
-  10,
-)
-const finial = new T.LatheGeometry(
-  [
-    [1, 0],
-    [0.93, 0.08],
-    [0.68, 0.11],
-    [0.72, 0.16],
-    [0.27, 0.65],
-    [0.36, 0.7],
-    [0.15, 0.76],
-    [0, 1],
-  ].map(([x, y]) => new T.Vector2(x, y)),
-  8,
-)
-
 // All panes and lantern flames share one luminous mesh. Grain and a
 // traveling sweep of light stay in the local coordinates of the castle.
 function glazing(root, clock) {
@@ -91,10 +40,10 @@ function glazing(root, clock) {
     indices = []
   const v = new T.Vector3(),
     color = new T.Color()
-  function glass(shape, tint, x, y, z, w, h, d, yaw, roll) {
+  function glass(shape, tint, x, y, z, w, h, d, yaw, roll, pitch = 0) {
     const start = points.length / 3
     const p = shape.attributes.position
-    const rotation = new T.Euler(0, yaw, roll, 'YXZ')
+    const rotation = new T.Euler(pitch, yaw, roll, 'YXZ')
     color.set(tint)
     for (let i = 0; i < p.count; i++) {
       v.set(p.getX(i) * w, p.getY(i) * h, p.getZ(i) * d).applyEuler(rotation)
@@ -145,7 +94,7 @@ function glazing(root, clock) {
   return { glass, finish }
 }
 
-export function castle(part, root, random, effects) {
+export function castle(part, root, random, effects, maps) {
   const clock = { value: 0 }
   effects.tick.push((t) => (clock.value = t))
   const { glass, finish } = glazing(root, clock)
@@ -158,7 +107,7 @@ export function castle(part, root, random, effects) {
     return (shape, tint, u, y, v, w, h, d, roll = 0, texture = 'granite', pitch = 0) => {
       const px = x + c * u + s * v,
         pz = z - s * u + c * v
-      if (texture === 'glass') glass(shape, tint, px, y, pz, w, h, d, yaw, roll)
+      if (texture === 'glass') glass(shape, tint, px, y, pz, w, h, d, yaw, roll, pitch)
       else part(shape, texture, px, y, pz, w, h, d, pitch, yaw, roll, tint)
     }
   }
@@ -294,7 +243,6 @@ export function castle(part, root, random, effects) {
     tower(s * 12.37, -7.95, 1.36, s < 0 ? 4.47 : 4.04, s < 0 ? 2.74 : 0, 1)
     tower(s * 3.17, -8.5, 1.015, 3.82, s < 0 ? 2.02 : 2.52, 0)
     tower(s * 13.49, s < 0 ? 0.54 : -0.35, 0.91, s < 0 ? 2.57 : 3.25, s < 0 ? 0 : 1.96, 1)
-    tower(s * 12.78, 7.89, 1.14, s < 0 ? 1.28 : 1.67, 0, 1)
   }
 
   const gate = facade(0, -8.63)
@@ -386,8 +334,6 @@ export function castle(part, root, random, effects) {
       shadows.push([s * 13.58, s * x, 1.22, 1.59, 0.78])
     }
   }
-  // The near wall is a broken balustrade. Its central breach leaves the
-  // hand fan unobstructed. Lanterns mark the two ends of the old bridge.
   function brazier(x, z, y, r) {
     const f = facade(x, z)
     f(shaft, lead, 0, y, 0, r, 0.67, r)
@@ -417,37 +363,8 @@ export function castle(part, root, random, effects) {
     })
   }
   for (const s of [-1, 1]) {
-    const front = facade(s * 8.44, 8.87)
-    front(box, ash, 0, 0.12, 0, 7.38, 0.27, 0.94, 0, 'masonry')
-    for (let i = 0; i < 20; i++) {
-      const x = (i - 9.5) * 0.358
-      front(shaft, chalk, x, 0.23, 0, 0.133, 0.48, 0.133)
-    }
-    for (let i = -3; i <= 3; i++) front(box, ash, i * 1.034, 0.75, 0, 1.02, 0.18, 0.68)
-    for (const x of [-3.54, 0.16, 3.54]) {
-      front(box, ash, x, 0.5, 0, 0.55, 1.04, 0.61, 0, 'masonry')
-      front(box, chalk, x, 1.01, 0, 0.64, 0.14, 0.71)
-    }
-    brazier(s * 4.9, 8.87, 1.08, 0.18)
     brazier(s * 2.02, -7.04, 0.03, 0.22)
-    for (const z of [-5.23, -1.11, 3.88, 6.72]) brazier(s * 12.69, z, 0.23, 0.163)
-    // Votive candles and worn headstones tucked into the lower court.
-    for (const [i, u] of [6.42, 7.21, 7.89, 10.2, 10.89].entries()) {
-      const x = u * s
-      const f = facade(x, 8.16 + 0.19 * sin(i * 5.8), s * 0.34 * cos(i * 2))
-      const h = 0.49 + 0.45 * random()
-      f(box, ash, 0, 0.104, 0, 0.63, 0.23, 0.45)
-      f(pane, chalk, 0, 0.19, 0, 0.43, h, 0.172, 0.086 * sin(4 * i))
-      f(pane, lead, 0, 0.26, 0.084, 0.32, h * 0.81, 0.046)
-      f(hoop, gilt, 0, 0.21 + h * 0.59, 0.114, 0.086, 0.086, 0.18, 0, 'brass')
-      for (let n = 0; n < 3; n++) {
-        const dx = (n - 1) * 0.14,
-          dy = 0.13 + 0.18 * random()
-        f(post, 0xffd48d, dx, dy / 2 + 0.03, 0.39, 0.052, dy, 0.052, 0, 'plaster')
-        f(bead, 0xffcb59, dx, dy + 0.09, 0.39, 0.034, 0.081, 0.034, 0, 'glass')
-      }
-      radiance(root, 0xff9b36, 1.32, x, 0.32, 8.59 + 0.19 * sin(i * 5.8), 0.82)
-    }
+    for (const z of [-5.23, -1.11, 3.88]) brazier(s * 12.69, z, 0.23, 0.163)
     // Light spilling through the gallery and the larger chapel windows.
     for (let i = -2; i <= 2; i++) {
       radiance(root, (s + i) % 3 ? 0x26ffba : 0xff993c, 2.83, s * 7.57 + i * 1.4, 1.16, -7.78, 0.44)
@@ -457,61 +374,12 @@ export function castle(part, root, random, effects) {
     root.add(lamp)
     effects.tick.push((t) => (lamp.intensity = 4.48 + 0.62 * sin(5.4 * t + s) + 0.39 * cos(12.6 * t)))
   }
-  // Stagger the courses on the approach. The last few flags have
-  // subsided into the fog below the end of the chains.
-  for (let i = 0; i < 10; i++) {
-    const stair = facade(0, 8.47 + 0.343 * i)
-    const y = 0.055 - 0.12 * Math.max(0, i - 4)
-    const stagger = i % 2
-    const extent = i < 7 ? 3.23 : 3.19 - 0.44 * (i - 6)
-    stair(box, lead, 0, y - 0.32, 0, extent * 2 - 0.21, 0.33, 0.34, 0, 'masonry')
-    const count = 9 - stagger
-    let left = -extent
-    for (let k = 0; k < count; k++) {
-      const right =
-        k === count - 1 ? extent : -extent + (2 * extent * (k + 1 + 0.27 * sin(i * 3.2 + k * 6.1))) / count
-      const sink = i < 6 ? 0.012 * random() : 0.027 * (i - 5) * random()
-      const shift = i < 6 ? 0 : 0.052 * (i - 5) * sin(i + 2 * k)
-      stair(
-        flagstone,
-        random() > 0.5 ? ash : chalk,
-        (left + right) / 2,
-        y - 0.13 - sink,
-        shift,
-        right - left - 0.009,
-        0.28,
-        0.348,
-        sink * 1.4,
-        'masonry',
-        shift,
-      )
-      left = right
-    }
-  }
-  for (const s of [-1, 1]) {
-    const stone = facade(s * 3.66, 9.26)
-    stone(box, ash, 0, 0.17, 0, 0.69, 0.36, 1.3, 0, 'masonry')
-    stone(shaft, chalk, 0, 0.34, 0, 0.31, 1.12, 0.31)
-    stone(post, lead, 0, 1.47, 0, 0.36, 0.13, 0.36)
-    stone(finial, gilt, 0, 1.52, 0, 0.17, 0.66, 0.17, 0, 'brass')
-    for (let i = 0; i < 22; i++) {
-      const t = i / 21
-      part(
-        hoop,
-        'brass',
-        s * (3.66 - 0.67 * t),
-        1.23 - 1.8 * t * t,
-        9.27 + t * 2.17,
-        0.092,
-        0.062,
-        0.13,
-        i % 2 ? PI / 2 : 0,
-        -1.29,
-        -Math.atan(1.62 * t),
-        0x8c9b8a,
-      )
-    }
-  }
+  // The near corners have separate silhouettes. Keep the middle
+  // low enough that the player's hand can fan out between them.
+  const court = { root, facade, shadows, clock, effects, random }
+  belfry(court, maps)
+  fountain(court)
+  approach(court)
   const poles = []
   function standard(x, y, z, yaw, w, h, royal) {
     const f = facade(x, z, yaw)
@@ -525,36 +393,37 @@ export function castle(part, root, random, effects) {
     for (const z of [-2.61, 2.61]) {
       standard(s * 12.8, 3.19 - z * 0.078, z, (-s * PI) / 2, 0.73, 1.55, 1)
     }
-    // The round tower tops carry a small brass compass of the order.
-    for (const [x, z, h, r] of [
-      [s * 12.78, 7.89, s < 0 ? 1.28 : 1.67, 1.14],
-      [s < 0 ? -13.49 : 12.37, s < 0 ? 0.54 : -7.95, s < 0 ? 2.57 : 4.04, s < 0 ? 0.91 : 1.36],
-    ]) {
-      const deck = facade(x, z)
-      deck(post, iron, 0, h + 0.064, 0, r * 0.73, 0.08, r * 0.73)
-      for (const scale of [0.62, 0.42])
-        deck(hoop, gilt, 0, h + 0.114, 0, r * scale, r * scale, 0.32, 0, 'brass', PI / 2)
-      for (let j = 0; j < 8; j++) {
-        const a = (j * PI) / 4
-        part(
-          bead,
-          'brass',
-          x + sin(a) * 0.31 * r,
-          h + 0.118,
-          z + cos(a) * 0.31 * r,
-          0.086,
-          0.06,
-          r * (j % 2 ? 0.22 : 0.36),
-          0,
-          a,
-        )
-      }
-      deck(bead, aqua, 0, h + 0.16, 0, 0.17, 0.29, 0.17, 0, 'glass')
-      radiance(root, 0x35ffda, 1.7, x, h + 0.36, z, 0.61)
+  }
+  // The two surviving round tower tops carry the order's compass.
+  for (const [x, z, h, r] of [
+    [-13.49, 0.54, 2.57, 0.91],
+    [12.37, -7.95, 4.04, 1.36],
+  ]) {
+    const deck = facade(x, z)
+    deck(post, iron, 0, h + 0.064, 0, r * 0.73, 0.08, r * 0.73)
+    for (const scale of [0.62, 0.42])
+      deck(hoop, gilt, 0, h + 0.114, 0, r * scale, r * scale, 0.32, 0, 'brass', PI / 2)
+    for (let j = 0; j < 8; j++) {
+      const a = (j * PI) / 4
+      part(
+        bead,
+        'brass',
+        x + sin(a) * 0.31 * r,
+        h + 0.118,
+        z + cos(a) * 0.31 * r,
+        0.086,
+        0.06,
+        r * (j % 2 ? 0.22 : 0.36),
+        0,
+        a,
+      )
     }
+    deck(bead, aqua, 0, h + 0.16, 0, 0.17, 0.29, 0.17, 0, 'glass')
+    radiance(root, 0x35ffda, 1.7, x, h + 0.36, z, 0.61)
   }
   banners(root, clock, poles)
   garden(part, root, glass, random, shadows)
+  spillway(root, clock)
   churchMist(root, clock)
   finish()
   const glow = radiance(root, 0x55ffd9, 3.93, 0, 3.79, -7.44, 0.38)

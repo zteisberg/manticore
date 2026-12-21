@@ -497,6 +497,50 @@ test('windmill taps accelerate continuously, cap repeated boosts and coast back 
 
 const ghostNames = ['Veiled Queen', 'Chapel Warden', 'Lost Pilgrim']
 
+test('Ghostlight bell wakes a passing flock and the fountain and spillway share the scene clock', async (t) => {
+  const { room, mat, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'hollow'))
+  const bell = mat.getObjectByName('Vesper bell')
+  const flock = mat.getObjectByName('Belfry bats')
+  const pool = mat.getObjectByName('Mourner pool')
+  const cascade = mat.getObjectByName('Breach cascade')
+  const clock = pool.material.uniforms.clock
+  assert.equal(clock, cascade.material.uniforms.clock)
+  const { x, z } = bell.position
+  const tap = pickAt(room, mat, x, z)
+  assert.equal(typeof tap, 'function')
+  assert.equal(flock.visible, false)
+  tap()
+  room.update(0.05, 0.14)
+  assert.ok(Math.abs(bell.rotation.z) > 0.5)
+  assert.ok(flock.visible)
+  const wings = flock.geometry.attributes.position.array.slice()
+  const flight = flock.instanceMatrix.array.slice()
+  const time = clock.value
+  motion.matches = true
+  assert.equal(pickAt(room, mat, x, z), undefined)
+  room.update(0.2, 4)
+  assert.equal(clock.value, time)
+  assert.deepEqual(flock.instanceMatrix.array, flight)
+  motion.matches = false
+  room.update(0.05, 0.89)
+  assert.ok(clock.value > time)
+  assert.notDeepEqual(flock.geometry.attributes.position.array, wings)
+  assert.notDeepEqual(flock.instanceMatrix.array, flight)
+  pickAt(room, mat, x, z)()
+  room.update(0.05, 2.4)
+  assert.ok(flock.visible)
+  room.update(0.05, 1)
+  assert.ok(!flock.visible && Math.abs(bell.rotation.z) < 0.04)
+  const disposed = new Set()
+  for (const object of [flock, flock.geometry, pool.material, cascade.material]) {
+    object.addEventListener('dispose', () => disposed.add(object))
+  }
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(disposed.size, 4)
+  assert.equal(pickAt(room, mat, x, z), undefined)
+})
+
 test('Ghostlight spirits can be tapped independently in motion and during their return', async (t) => {
   const { room, mat, motion } = setup(t)
   await room.select(playmats.find((m) => m.id === 'hollow'))
@@ -775,6 +819,8 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
       for (let step = 0; step < 4; step++) {
         room.update(1.25)
         if (theme.id === 'hollow') {
+          const bell = mat.getObjectByName('Vesper bell')
+          pickAt(room, mat, bell.position.x, bell.position.z)()
           for (const name of ghostNames) {
             const { x, z } = mat.getObjectByName(name).position
             pickAt(room, mat, x, z)()

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { radiance } from './paint.js'
+import { rail } from './ghostlight-stonework.js'
 
 const { PI, sin, cos } = Math
 const tau = 2 * PI
@@ -135,7 +136,7 @@ export function garden(part, root, glass, random, shadows) {
   // the balustrade leans out over the water.
   tree(-13.12, 4.57, 1.05, 1.18)
   tree(13.16, -4.97, 0.93, -1.14)
-  tree(9.01, 8.31, 0.74, 0.28)
+  tree(8.91, 8.54, 0.71, 0.71)
 
   function lily(x, z, r) {
     for (let j = 0; j < 7; j++) {
@@ -201,20 +202,99 @@ export function garden(part, root, glass, random, shadows) {
         ivy(s * 12.84, 3.28 - z * 0.078, z, 1.42, 1.38 * random() + 0.47, (-s * PI) / 2)
       ivy(s * 12.7, 0.51, z, 1.12, 0.65, (-s * PI) / 2)
     }
-    for (let j = 0; j < 7; j++) {
-      const x = s * (5.42 + 0.92 * j)
-      ivy(x, 0.83, 9.19, 1.31, 0.78, 0)
-    }
     for (const [x, z, r] of [
       [10.72, -5.66, 0.39],
       [11.39, -5.98, 0.26],
       [10.62, 0.03, 0.25],
-      [11.07, 5.06, 0.38],
-      [9.71, 7.46, 0.52],
-      [9.02, 7.14, 0.29],
-      [6.06, 8.07, 0.32],
+      [10.56, 5.26, 0.32],
     ]) {
       lily(s * x, z + 0.16 * random(), r)
     }
   }
+  // Trailing growth bridges the joins in the ruin. Small clusters of
+  // unfurling red roses echo the silk standards across the courtyard.
+  for (const [x, y, z, w, h, a] of [
+    [-12.007, 4.18, 8.43, 0.68, 1.31, 0.34],
+    [-10.003, 2.49, 7.827, 0.48, 0.92, 0.33],
+    [-9.46, 0.73, 9.41, 0.7, 1.032, 0.48],
+    [-8.736, 1.942, 8.427, 0.61, 1.24, -0.14],
+    [-4.122, 1.088, 9.38, 1.24, 1.51, -0.22],
+    [-3.08, 0.658, 9.587, 1.57, 1.19, -0.026],
+    [3.47, 0.587, 9.905, 1.38, 1.39, 0.096],
+    [4.944, 0.668, 9.792, 1.42, 1.29, 0.04],
+    [7.67, 0.501, 9.883, 1.42, 1.46, 0.15],
+    [8.72, 0.685, 9.726, 1.41, 1.28, 0.24],
+    [12.83, 0.697, 9.394, 1.426, 1.28, 0.87],
+    [13.18, 0.578, 8.427, 1.326, 1.03, 1.18],
+  ])
+    ivy(x, y, z, w, h, a)
+
+  function briar(path) {
+    const stem = rail(path, 0.029, 28)
+    part(stem, 'bark', 0, 0, 0, 1, 1, 1)
+    const vine = stem.parameters.path
+    for (let i = 0; i < 18; i++) {
+      const u = i / 17,
+        a = i * 2.4
+      const { x, y, z } = vine.getPointAt(u)
+      part(petal, 'moss', x, y, z, 0.214, 0.083, 0.35, 0.35 * sin(i), a, 0.22, 0xaeda84)
+      if (i % 3 !== 1) continue
+      const size = 0.108 + random() * 0.125
+      // Cupped outer petals and a tighter spiral of inner petals.
+      for (let j = 0; j < 13; j++) {
+        const k = j / 13
+        part(
+          petal,
+          'plaster',
+          x + 0.05 * cos(a),
+          y + 0.049,
+          z + 0.061,
+          size * (1 - 0.42 * k),
+          size * 0.91,
+          size * (0.89 - 0.446 * k),
+          -k * 0.97,
+          2.4 * j + a,
+          0.16 * cos(j),
+          j < 6 ? 0xb01943 : 0xff4e6b,
+        )
+      }
+    }
+  }
+  briar([
+    [-9.174, 0.201, 8.29],
+    [-8.734, 0.866, 8.412],
+    [-8.815, 1.611, 8.27],
+    [-8.46, 1.938, 8.4],
+  ])
+  briar([
+    [4.18, 0.628, 9.43],
+    [4.792, 0.776, 9.672],
+    [5.466, 0.755, 9.322],
+    [6.139, 0.583, 9.614],
+    [6.81, 0.22, 9.984],
+  ])
+  briar([
+    [5.121, 0.162, 7.46],
+    [5.024, 0.936, 7.151],
+    [5.52, 1.121, 7.18],
+    [6.064, 1.145, 7.262],
+  ])
+  briar([
+    [8.78, 0.172, 8.268],
+    [8.9, 0.51, 8.43],
+    [8.72, 0.974, 8.421],
+    [8.99, 1.32, 8.653],
+  ])
+  for (const [x, z, r] of [
+    [-13.841, 8.625, 0.45],
+    [-10.39, 6.71, 0.42],
+    [-9.79, 7.018, 0.246],
+    [-4.39, 7.654, 0.339],
+    [-2.95, 8.618, 0.254],
+    [2.877, 8.804, 0.396],
+    [2.47, 8.298, 0.219],
+    [7.975, 6.931, 0.286],
+    [13.75, 9.31, 0.26],
+  ])
+    lily(x, z, r)
 }
