@@ -3,6 +3,7 @@ import { mesh, radiance, sharedGlow } from './paint.js'
 import { finishMaterial, landscape } from './model-materials.js'
 import { pulse } from './playmat-effects.js'
 import { frostfallProps } from './frostfall.js'
+import { spirits } from './ghostlight-spirits.js'
 import { kraken } from './kraken.js'
 
 const { sin, cos, PI } = Math
@@ -13,8 +14,36 @@ const luminous = (color) => new T.MeshBasicMaterial({ color })
 // the world and the standard material still receives the cards' shadows.
 const lighting = {
   hollow: `
-    float veil = sin(uv.y * 28.0 + 4.0 * sin(uv.x * 12.0 + t * 0.5) - t);
-    diffuseColor.rgb += vec3(0.0, 0.1, 0.065) * edge * pow(veil * 0.5 + 0.5, 5.0);
+    vec2 p=(uv-0.5)*vec2(27.6,17.8);
+    // Keep the paving in the center of the original painting and let the
+    // last two courses of flagstones sink into shallow water at the walls.
+    vec2 a=abs(p);
+    vec2 stoneUV=0.5+p*vec2(0.017,0.033);
+    float rim=smoothstep(9.1,11.1,a.x)+smoothstep(6.3,7.7,a.y);
+    vec3 stone=texture2D(map,stoneUV).rgb;
+    vec2 slab=p*vec2(1.06,1.25);
+    slab.x+=mod(floor(slab.y),2.0)*0.5;
+    vec2 grooves=abs(fract(slab)-0.5);
+    float joint=smoothstep(0.466,0.5,max(grooves.x,grooves.y));
+    vec2 q=p+0.17*sin(2.5*p.yx+0.44*t);
+    float veil=0.5+0.5*sin(q.y*4.0+q.x*2.4+2.7*sin(q.x*1.2+t*0.45)-0.52*t);
+    float light=pow(veil,11.0)*0.25+0.31+0.34*sin(p.x*1.3+p.y*1.9+0.21*t);
+    diffuseColor.rgb=stone*(1.22-0.37*joint)+vec3(0.006,0.015,0.024);
+    diffuseColor.rgb+=min(1.0,rim)*vec3(0.012,0.129,0.11)*light;
+    // Reflected panes break up in shallow ripples. Keep the heraldic
+    // inlay subdued beneath the zones and retain every card shadow.
+    float pane=clamp(floor((a.x-7.57)/1.4+0.5),-2.0,2.0);
+    vec2 ray=vec2((a.x-7.57-pane*1.4)+0.074*sin(p.y*37.0+t*1.9),p.y-7.85);
+    float windows=exp(-dot(ray*vec2(2.55,0.98),ray*vec2(2.55,0.98)));
+    vec3 glass=mod(pane+sign(p.x),3.0)<0.5?vec3(0.91,0.28,0.037):vec3(0.04,0.87,0.59);
+    totalEmissiveRadiance+=glass*windows*(0.3+0.27*veil);
+    float circle=length(p);
+    float angle=atan(p.y,p.x);
+    float petals=abs(0.44*sin(8.0*angle));
+    float rings=min(abs(circle-3.28),abs(circle-3.46));
+    float seal=min(rings,min(abs(circle-2.48-petals),abs(circle-2.48+petals)));
+    float etched=1.0-smoothstep(0.0,0.025+fwidth(circle),seal);
+    diffuseColor.rgb+=vec3(0.07,0.148,0.115)*etched*(0.3+0.35*veil);
   `,
   tides: `
     // Fit the original engraved coasts to the widened paper. Keep the rose
@@ -247,7 +276,9 @@ function drift(parent, color, size, speed, count = 110) {
 
 // Broken stone spires cradle levitating soul lights. A trailing helix of
 // emissive mist curls around each one.
-function ghostlight(root, { tick, onTap }, maps) {
+function ghostlight(root, effects, maps) {
+  const { tick, onTap } = effects
+  spirits(root, effects, maps)
   const stone = finishMaterial(maps, 'tracery', { color: 0x77969a }),
     trim = finishMaterial(maps, 'brass', { color: 0xb4caba })
   const core = finishMaterial(maps, 'jade', { roughness: 0.13, envMapIntensity: 0.94, flatShading: true })

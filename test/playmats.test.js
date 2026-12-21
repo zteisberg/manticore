@@ -495,6 +495,59 @@ test('windmill taps accelerate continuously, cap repeated boosts and coast back 
   assert.ok(Math.abs(speed() - idle) < 0.001)
 })
 
+const ghostNames = ['Veiled Queen', 'Chapel Warden', 'Lost Pilgrim']
+
+test('Ghostlight spirits can be tapped independently in motion and during their return', async (t) => {
+  const { room, mat, motion } = setup(t)
+  await room.select(playmats.find((m) => m.id === 'hollow'))
+  assert.equal(room.courtyard, true)
+  const ghosts = ghostNames.map((name) => mat.getObjectByName(name))
+  const bodies = ghosts.map((ghost) => ghost.getObjectByName('Apparition'))
+  const pick = ({ position: p }) => pickAt(room, mat, p.x, p.z)
+  const start = ghosts.map((ghost) => ghost.position.clone())
+  const taps = ghosts.map(pick)
+  assert.equal(new Set(taps).size, ghosts.length)
+  room.update(2)
+  ghosts.forEach((ghost, i) => {
+    assert.ok(ghost.position.distanceTo(start[i]) > 0.2)
+    assert.equal(pick(ghost), taps[i])
+  })
+  const layers = ['Cloister mist', 'Ghostlight stained glass', 'Eclipse standards'].map(
+    (name) => mat.getObjectByName(name).material,
+  )
+  const clock = layers[0].uniforms.clock
+  assert.ok(layers.every((m) => m.uniforms.clock === clock))
+  const initialTime = clock.value
+  taps[1]()
+  room.update(0.05, 0.8)
+  assert.ok(clock.value > initialTime)
+  assert.deepEqual(
+    bodies.map((body) => body.visible),
+    [true, false, true],
+  )
+  motion.matches = true
+  const paused = clock.value
+  room.update(0.1, 3)
+  assert.equal(clock.value, paused)
+  assert.equal(pick(ghosts[1]), undefined)
+  assert.equal(bodies[1].visible, false)
+  motion.matches = false
+  ghosts.forEach((ghost) => pick(ghost)())
+  room.update(0.1)
+  assert.ok(bodies.every((body) => body.visible))
+  room.update(0.1, 0.8)
+  assert.ok(bodies.every((body) => !body.visible))
+  room.update(0.1, 2)
+  assert.ok(bodies.every((body) => body.visible && body.scale.x > 0.8))
+  const released = []
+  for (const m of layers) m.addEventListener('dispose', () => released.push(m))
+  await room.select(playmats.find((m) => m.color))
+  assert.equal(room.courtyard, false)
+  assert.equal(released.length, layers.length)
+  assert.equal(new Set(released).size, layers.length)
+  assert.ok(ghosts.every((ghost) => !mat.getObjectByName(ghost.name) && !pick(ghost)))
+})
+
 test('Caldera summits charge separately, erupt on tap three and cool before rearming', async (t) => {
   const { room, mat, motion } = setup(t)
   await room.select(playmats.find((m) => m.id === 'caldera'))
@@ -721,6 +774,13 @@ test('3D scenery leaves the battlefield and outer columns clear at each camera a
       room.align(-0.55, clear)
       for (let step = 0; step < 4; step++) {
         room.update(1.25)
+        if (theme.id === 'hollow') {
+          for (const name of ghostNames) {
+            const { x, z } = mat.getObjectByName(name).position
+            pickAt(room, mat, x, z)()
+          }
+          room.update([0.21, 0.44, 0.79, 1.65][step])
+        }
         if (theme.id === 'caldera' && step % 2 === 0) {
           for (const tap of [pickAt(room, mat, -11.84, -5.56), pickAt(room, mat, 11.84, -5.14)]) {
             for (let i = 0; i < 3; i++) tap()

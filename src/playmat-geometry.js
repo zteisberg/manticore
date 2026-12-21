@@ -110,7 +110,7 @@ export function playmatContour({ id, color }) {
   const tailored = Boolean(color) || id === 'classic'
   const chart = id === 'tides'
   const radius = tailored ? 1.26 : chart ? 1.55 : 2.12
-  const path = outline(radius, chart ? 1 : 0, chart ? 10 : id === 'caldera' ? 3 : 1)
+  const path = outline(radius, chart ? 1 : id === 'hollow' ? 1.25 : 0, chart ? 10 : id === 'caldera' ? 3 : 1)
   const wear = chart && tornPaper(path.length)
   // Periodic detail meets cleanly at the seam and stays put on reload.
   const contour = path.map(([cx, cy, nx, ny], i) => {
@@ -129,6 +129,10 @@ export function playmatContour({ id, color }) {
       ? Math.max(0, 0.086 + 0.13 * swell + 0.037 * chip + 0.21 * Math.abs(nx * ny))
       : (hand ? 0.1 : 0.32) * (1 - swell + chip * 0.5)
     let lift = id === 'frost' ? 0 : tailored ? 0.025 : rise
+    if (id === 'hollow') {
+      inset = 0.12 + 0.062 * chip
+      lift = 0.04 + 0.021 * swell
+    }
     // The same low sill carries the lava sheet over the face and down
     // the wall. Keep the broken outline between the four outlets.
     if (id === 'caldera') {

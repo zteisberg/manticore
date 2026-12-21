@@ -163,9 +163,9 @@ const themeLighting = {
     rim: [0x8ad8f0, 0.52, [11, 5.5, 8.5]],
   },
   hollow: {
-    hemi: [0x9ab8d8, 0x184438, 0.68],
+    hemi: [0x9ab8d8, 0x225c51, 0.89],
     key: [0xc6ddff, 2.25, [-11, 10.2, -7.2]],
-    rim: [0x46e6b0, 0.58, [10.5, 5.2, 8]],
+    rim: [0x70efcf, 1.08, [10.5, 5.2, 8]],
   },
   caldera: {
     hemi: [0x8d8398, 0x6b220c, 0.7],
@@ -242,6 +242,7 @@ export function sceneSetting(scene, centerZ) {
     maps,
     effects,
     alignProps,
+    courtyard = false,
     clearCorner,
     request = 0
   async function select(theme) {
@@ -284,6 +285,7 @@ export function sceneSetting(scene, centerZ) {
     mat.map?.dispose()
     mat.map = art ? texture(art) : felt()
     mat.color.set(theme.color ?? 0xffffff)
+    courtyard = theme.id === 'hollow'
     applyLights(theme.image ? theme.id : 'felt')
     surfaceLighting(mat, theme.id, time)
     props = new T.Group()
@@ -303,6 +305,9 @@ export function sceneSetting(scene, centerZ) {
   }
   return {
     select,
+    get courtyard() {
+      return courtyard
+    },
     align(z, clear) {
       playmat.position.z = z - PLAYMAT_LINE_Z
       clearCorner = clear
