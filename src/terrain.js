@@ -8,6 +8,8 @@ import { millPlants } from './mill-plants.js'
 import { archipelago } from './corsair.js'
 import { frostShore } from './frost-shore.js'
 import { snowPatch, overhang } from './frostfall.js'
+import { weatheredStone } from './ghostlight-light.js'
+import { castle } from './ghostlight-castle.js'
 import { caldera } from './caldera.js'
 
 const tau = Math.PI * 2
@@ -16,11 +18,9 @@ const block = new T.BoxGeometry()
 const stonework = new RoundedBoxGeometry(1, 1, 1, 1, 0.065)
 const pillar = new T.CylinderGeometry(1, 1, 1, 16)
 const tower = new T.CylinderGeometry(0.64, 1, 1, 20)
-const spire = new T.ConeGeometry(1, 1, 16)
 const branch = new T.CylinderGeometry(0.36, 1, 1, 7)
 const petal = new T.SphereGeometry(1, 6, 4)
 const berry = new T.SphereGeometry(1, 9, 7)
-const arch = new T.TorusGeometry(1, 0.14, 10, 32, Math.PI)
 const ring = new T.TorusGeometry(1, 0.09, 8, 24)
 
 // The same displacement at both sides of each UV seam keeps the mesh closed.
@@ -46,55 +46,9 @@ const spray = sculpt(new T.PlaneGeometry(1, 1, 4, 5), (x, y) => {
   return [x, t, 0.56 * t * t + 0.32 * x * x]
 })
 
-function ruins(part, parent) {
-  for (const side of [-1, 1]) {
-    const x = side * 11.35,
-      z = side === 1 ? -5.76 : -1.75
-    for (const sign of [-1, 1]) {
-      const px = x + sign * 0.84
-      part(stonework, 'masonry', px, 0.24, z, 0.68, 0.48, 0.78)
-      part(tower, 'tracery', px, 1.05, z, 0.29, 1.68, 0.29)
-      for (let j = 0; j < 8; j++) {
-        const a = (j * tau) / 8
-        part(pillar, 'granite', px + 0.21 * cos(a), 1.05, z + 0.21 * sin(a), 0.057, 1.27, 0.057)
-      }
-      part(stonework, 'tracery', px, 1.8, z, 0.68, 0.32, 0.68)
-      part(spire, 'jade', px, 2.34, z, 0.27, 0.86, 0.27)
-      for (const y of [0.48, 1.64, 1.93]) part(pillar, 'brass', px, y, z, 0.34, 0.066, 0.34)
-      for (let j = 0; j < 5; j++)
-        part(spray, 'ivy', px, 1.97, z + 0.24, 0.5, 0.7 + j * 0.085, 0.56, 2.45, sign * (j - 2) * 0.64)
-    }
-    part(arch, 'masonry', x, 1.87, z, 0.86, 1.19, 1.64)
-    part(arch, 'granite', x, 1.87, z + 0.18, 0.82, 1.12, 0.66)
-    part(arch, 'brass', x, 1.87, z + 0.24, 0.75, 1.06, 0.16)
-    part(ring, 'brass', x, 2.45, z + 0.19, 0.36, 0.36, 0.45)
-    for (let i = 0; i < 6; i++) {
-      const a = (tau * i) / 6
-      part(ring, 'granite', x + 0.2 * sin(a), 2.45 + 0.2 * cos(a), z + 0.2, 0.13, 0.13, 0.28)
-    }
-    part(stonework, 'tracery', x, 2.97, z + 0.18, 0.32, 0.55, 0.26)
-    radiance(parent, 0x14ffbc, 1.64, x, 2.47, z + 0.29, 0.94)
-    for (let i = 0; i < 7; i++)
-      part(
-        stonework,
-        'granite',
-        x - 0.06 * side * i,
-        0.31 - 0.05 * i,
-        z + i * 0.26,
-        1.58,
-        0.16,
-        0.29,
-        0,
-        side * i * 0.045,
-      )
-    for (let i = 0; i < 7; i++) {
-      const px = side * (11.32 + 0.51 * sin(i * 8)),
-        pz = side * 4.93 + i * 0.37
-      const h = 0.56 + 0.24 * cos(i * 7)
-      part(stonework, 'tracery', px, h / 2, pz, 0.48, h, 0.22, 0, i, 0.17 * sin(i))
-      part(rocks[i % 6], 'granite', px, h, pz, 0.25, 0.15, 0.14, 0, i)
-    }
-  }
+function courtyard(part, parent, random, effects) {
+  const shadows = castle(part, parent, random, effects)
+  contactShadows(parent, shadows, () => 0)
 }
 
 function islands(part, parent, random, effects, maps) {
@@ -918,32 +872,13 @@ function ivy(part) {
     }
 }
 
-const regions = {
-  classic: [ivy],
-  hollow: [ruins, 'granite', 'moss'],
-  meadow: [orchard],
-  tides: [islands],
-  frost: [glacier],
-}
+const regions = { classic: ivy, hollow: courtyard, meadow: orchard, tides: islands, frost: glacier }
 
 export function terrain(parent, id, maps, effects) {
   let seed = 911
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   if (id === 'caldera') return caldera(parent, maps, effects, random)
-  const [build, low, high] = regions[id]
   const { part, finish } = landscape(maps, id === 'tides')
-  if (low) {
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 100; i++) {
-        const x = side * (11.36 + random() * 1.45),
-          z = -7.18 + 14.36 * random()
-        const size = 0.11 + 0.52 * random()
-        const height = size * (0.37 + random())
-        part(rocks[i % 6], i % 4 ? low : high, x, 0.045, z, size, height * 0.85, size, 0, i)
-        if (id === 'hollow') part(spray, 'ivy', x, 0.19, z, size * 1.45, size * 1.2, size, 1.04, i)
-      }
-    }
-  }
-  build(part, parent, random, effects, maps)
-  finish(parent)
+  regions[id](part, parent, random, effects, maps)
+  finish(parent, id === 'hollow' ? weatheredStone : undefined)
 }

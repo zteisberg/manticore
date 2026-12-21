@@ -255,7 +255,7 @@ export function landscape(maps, chart = false) {
     if (shape.index) for (const i of shape.index.array) indices.push(start + i)
     else for (let i = 0; i < a.position.count; i++) indices.push(start + i)
   }
-  function finish(parent) {
+  function finish(parent, finishStone) {
     for (const [layer, b] of batches) {
       const geo = new T.BufferGeometry()
       for (const [name, array, size] of [
@@ -294,6 +294,7 @@ export function landscape(maps, chart = false) {
             )
         }
       }
+      if (layer === 'granite') finishStone?.(material)
       delete material.userData.cell
       if (layer === 'lava') {
         material.emissive.setHex(0xffd3a8)
