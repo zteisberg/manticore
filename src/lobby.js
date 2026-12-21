@@ -1,6 +1,7 @@
 // Standalone Cockatrice auth menus and server lobby controller.
 
 export const CREATE_GAME_STORAGE_KEY = 'manticore:createGameDefaults'
+export const LOBBY_PANES = Object.freeze(['games', 'rooms', 'chat', 'players', 'info'])
 
 export const DEFAULT_CREATE_GAME_PREFS = Object.freeze({
   maxPlayers: 4,
@@ -150,10 +151,61 @@ export function createLobby({
   let lastMotdRaw = ''
   let lastUsersKey = ''
   let lastUsersRoomId = null
+  let activePane = 'games'
+  const seenChatCounts = new Map()
   let lastCreateGamePrefs = loadCreateGamePrefs(storage)
   let formInitialized = false
   let connectGeneration = 0
   let silentAutoReconnect = false
+
+  const LOBBY_TAB_IDS = {
+    games: 'lobbyTabGames',
+    rooms: 'lobbyTabRooms',
+    chat: 'lobbyTabChat',
+    players: 'lobbyTabPlayers',
+    info: 'lobbyTabInfo',
+  }
+
+  function isCompactViewport() {
+    return Boolean(globalThis.window?.matchMedia?.('(max-width: 860px), (max-height: 560px)')?.matches)
+  }
+
+  function updateConnectAdvanced({ autoCollapse = false } = {}) {
+    const details = el('connectAdvanced')
+    const summary = el('connectAdvancedSummary')
+    const host = String(el('serverHost').value || '').trim()
+    const port = String(el('serverPort').value || '').trim()
+    const transport = String(el('serverTransport').value || 'auto')
+    if (host) {
+      const suffix = transport !== 'auto' ? ` · ${transport.toUpperCase()}` : ''
+      summary.textContent = `Connection details · ${host}${port ? ':' + port : ''}${suffix}`
+    } else {
+      summary.textContent = 'Connection details'
+    }
+    if (autoCollapse) {
+      const isCustom = el('serverPreset').value === '__custom__' || !host
+      details.open = isCustom || !isCompactViewport()
+    }
+  }
+
+  function setLobbyPane(pane) {
+    const next = LOBBY_PANES.includes(pane) ? pane : 'games'
+    activePane = next
+    el('lobby').dataset.pane = next
+    for (const key of LOBBY_PANES) {
+      el(LOBBY_TAB_IDS[key]).setAttribute('aria-selected', String(key === next))
+    }
+    if (next === 'chat') {
+      const active = currentRoom()
+      if (active?.joined) {
+        seenChatCounts.set(active.id, (active.chat || []).length)
+      }
+      el('lobbyChatUnread').hidden = true
+      el('lobbyChatUnread').textContent = ''
+      const log = el('chatLog')
+      log.scrollTop = log.scrollHeight
+    }
+  }
 
   const MOTD_TAGS = new Set([
     'B',
@@ -371,6 +423,7 @@ export function createLobby({
       }
       formInitialized = true
       updatePasswordPlaceholder()
+      updateConnectAdvanced({ autoCollapse: true })
       return
     }
 
@@ -387,6 +440,7 @@ export function createLobby({
       el('rememberSecret').checked = Boolean(saved.rememberSecret)
       formInitialized = true
       updatePasswordPlaceholder()
+      updateConnectAdvanced({ autoCollapse: true })
       return
     }
     if (preset) {
@@ -407,6 +461,7 @@ export function createLobby({
     }
     formInitialized = true
     updatePasswordPlaceholder()
+    updateConnectAdvanced({ autoCollapse: true })
   }
 
   async function storeBrowserCredential({ username, password, host }) {
@@ -547,18 +602,29 @@ export function createLobby({
     if (!serverState.connected) {
       lastUsersKey = ''
       lastUsersRoomId = null
+      seenChatCounts.clear()
+      setLobbyPane('games')
       if (el('lobby').open) el('lobby').close()
       if (el('createGameDialog').open) el('createGameDialog').close()
       if (el('joinPassDialog').open) el('joinPassDialog').close()
       return
     }
     const s = serverState.server || {}
-    el('lobbyMeta').textContent =
-      `${s.host}:${s.port} · ${(s.transport || 'tcp').toUpperCase()}${s.version ? ' · ' + s.version : ''}`
-    el('lobbyTitle').textContent = s.name || s.host || 'Cockatrice Server'
-    el('lobbyUserPill').textContent = serverState.user?.name || 'Player'
+    const metaText = `${s.host}:${s.port} · ${(s.transport || 'tcp').toUpperCase()}${s.version ? ' · ' + s.version : ''}`
+    const titleText = s.name || s.host || 'Cockatrice Server'
+    const userText = serverState.user?.name || 'Player'
+    const pingText = serverState.latencyMs != null ? `${serverState.latencyMs} ms` : ''
+    el('lobbyMeta').textContent = metaText
+    el('lobbyTitle').textContent = titleText
+    el('lobbyUserPill').textContent = userText
     el('lobbyPingPill').hidden = serverState.latencyMs == null
-    if (serverState.latencyMs != null) el('lobbyPingPill').textContent = `${serverState.latencyMs} ms`
+    if (pingText) el('lobbyPingPill').textContent = pingText
+
+    el('lobbyInfoTitle').textContent = titleText
+    el('lobbyInfoMeta').textContent = metaText
+    el('lobbyInfoUser').textContent = userText
+    el('lobbyInfoPing').hidden = serverState.latencyMs == null
+    if (pingText) el('lobbyInfoPing').textContent = pingText
 
     const motdRaw = s.message || ''
     el('lobbyMotd').hidden = !motdRaw
@@ -594,6 +660,8 @@ export function createLobby({
     // Rooms sidebar
     const roomList = el('roomList')
     roomList.replaceChildren()
+    el('lobbyRoomsCount').hidden = !serverState.rooms.length
+    el('lobbyRoomsCount').textContent = serverState.rooms.length ? String(serverState.rooms.length) : ''
     if (!serverState.rooms.length) {
       const empty = document.createElement('div')
       empty.className = 'empty-state'
@@ -615,11 +683,28 @@ export function createLobby({
       const meta = document.createElement('span')
       meta.textContent = `${room.playerCount} players · ${room.gameCount} games`
       btn.append(title, meta)
-      btn.onclick = () => selectRoom(room.id)
+      btn.onclick = () => {
+        if (room.id === serverState.activeRoomId && room.joined) {
+          if (activePane === 'rooms') setLobbyPane('games')
+          return
+        }
+        selectRoom(room.id)
+      }
       roomList.append(btn)
     }
 
     const active = currentRoom()
+    const roomChip = el('lobbyRoomChip')
+    if (active) {
+      roomChip.hidden = false
+      roomChip.textContent = `${active.name} ▾`
+    } else if (serverState.rooms.length) {
+      roomChip.hidden = false
+      roomChip.textContent = 'Rooms ▾'
+    } else {
+      roomChip.hidden = true
+      roomChip.textContent = ''
+    }
     el('openCreateGame').disabled = !active?.joined
     el('openCreateGame').title = active?.joined
       ? `Host a new table in ${active.name}`
@@ -629,6 +714,8 @@ export function createLobby({
     const usersEl = el('roomUsers')
     const roomUsers = active?.joined ? active.users || [] : []
     el('roomUsersTitle').textContent = active?.joined ? `Players (${roomUsers.length})` : 'Players'
+    el('lobbyPlayersCount').hidden = !active?.joined || !roomUsers.length
+    el('lobbyPlayersCount').textContent = active?.joined && roomUsers.length ? String(roomUsers.length) : ''
     if (active?.joined) {
       const sorted = roomUsers
         .filter((u) => u?.name)
@@ -668,6 +755,21 @@ export function createLobby({
     el('chatInput').disabled = !active?.joined
     const log = el('chatLog')
     const messages = active?.chat || []
+    if (active?.joined) {
+      if (
+        !seenChatCounts.has(active.id) ||
+        activePane === 'chat' ||
+        messages.length < seenChatCounts.get(active.id)
+      ) {
+        seenChatCounts.set(active.id, messages.length)
+      }
+      const unread = Math.max(0, messages.length - (seenChatCounts.get(active.id) || 0))
+      el('lobbyChatUnread').hidden = unread === 0
+      el('lobbyChatUnread').textContent = unread > 99 ? '99+' : unread ? String(unread) : ''
+    } else {
+      el('lobbyChatUnread').hidden = true
+      el('lobbyChatUnread').textContent = ''
+    }
     const shouldScroll =
       log.scrollHeight - log.scrollTop - log.clientHeight < 48 || messages.length !== lastChatCount
     lastChatCount = messages.length
@@ -690,9 +792,19 @@ export function createLobby({
     const list = el('gameList')
     list.replaceChildren()
     if (!active || !active.joined) {
+      el('lobbyGamesCount').hidden = true
+      el('lobbyGamesCount').textContent = ''
+      el('lobbyGamesSummary').textContent = ''
       const empty = document.createElement('div')
       empty.className = 'empty-state'
-      empty.textContent = 'Select a room on the left to view open games.'
+      const msg = document.createElement('p')
+      msg.textContent = 'Select a room to view open games.'
+      const pickBtn = document.createElement('button')
+      pickBtn.type = 'button'
+      pickBtn.className = 'action lobby-empty-rooms-btn'
+      pickBtn.textContent = 'Browse rooms'
+      pickBtn.onclick = () => setLobbyPane('rooms')
+      empty.append(msg, pickBtn)
       list.append(empty)
       return
     }
@@ -700,6 +812,7 @@ export function createLobby({
     const openOnly = el('openGamesOnly').checked
     const typeNames = new Map((active.gameTypes || []).map((t) => [t.id, t.name]))
 
+    const openTotal = active.games.filter((g) => !g.started && g.playerCount < g.maxPlayers).length
     const games = active.games.filter((g) => {
       if (openOnly && (g.started || g.playerCount >= g.maxPlayers)) return false
       if (!query) return true
@@ -709,6 +822,14 @@ export function createLobby({
         g.host.toLowerCase().includes(query)
       )
     })
+
+    el('lobbyGamesCount').hidden = !active.games.length
+    el('lobbyGamesCount').textContent = active.games.length ? String(games.length) : ''
+    el('lobbyGamesSummary').textContent = !active.games.length
+      ? 'No games yet'
+      : query || openOnly
+        ? `${games.length} of ${active.games.length} games`
+        : `${openTotal} open · ${active.games.length} total`
 
     if (!games.length) {
       const empty = document.createElement('div')
@@ -803,7 +924,10 @@ export function createLobby({
     el('lobbyNotice').textContent = ''
     const res = await api.joinRoom(roomId)
     if (!res.ok) el('lobbyNotice').textContent = res.error
-    else onServerState(res.state)
+    else {
+      onServerState(res.state)
+      if (activePane === 'rooms') setLobbyPane('games')
+    }
   }
 
   async function requestJoinGame(roomId, g, spectator) {
@@ -865,10 +989,15 @@ export function createLobby({
   el('modeActivate').onclick = () => setAuthMode('activate')
 
   el('serverPreset').onchange = () => applyPresetSelection(el('serverPreset').value)
-  el('serverHost').oninput =
-    el('serverPort').oninput =
-    el('serverUser').oninput =
-      () => updatePasswordPlaceholder()
+  el('serverHost').oninput = el('serverPort').oninput = () => {
+    updatePasswordPlaceholder()
+    updateConnectAdvanced()
+  }
+  el('serverTransport').onchange = () => updateConnectAdvanced()
+  el('serverUser').oninput = () => updatePasswordPlaceholder()
+  el('serverHost').oninvalid = el('serverPort').oninvalid = () => {
+    el('connectAdvanced').open = true
+  }
   el('saveProfile').onchange = () => {
     if (!el('saveProfile').checked) el('rememberSecret').checked = false
   }
@@ -960,14 +1089,20 @@ export function createLobby({
     }
     void storeBrowserCredential({ username, password, host })
     el('connect').close()
+    setLobbyPane('games')
     el('lobby').showModal()
     toast(`Connected to ${res.state?.server?.name || host}`)
   }
 
-  el('openLobbyFromConnect').onclick = () => {
-    el('connect').close()
+  function showLobby() {
+    setLobbyPane('games')
     renderLobby()
     el('lobby').showModal()
+  }
+
+  el('openLobbyFromConnect').onclick = () => {
+    el('connect').close()
+    showLobby()
   }
   async function disconnect() {
     connectGeneration++
@@ -985,16 +1120,36 @@ export function createLobby({
     if (res.state) onServerState(res.state)
     if (el('lobby').open) el('lobby').close()
   }
-  el('disconnectFromConnect').onclick = el('lobbyDisconnect').onclick = disconnect
-  el('lobbyBtn').onclick = () => {
-    renderLobby()
-    el('lobby').showModal()
-  }
-  el('lobbyRefresh').onclick = async () => {
+  async function refreshRooms() {
     el('lobbyNotice').textContent = ''
     const res = await api.listRooms()
     if (!res.ok) el('lobbyNotice').textContent = res.error
     else onServerState(res.state)
+  }
+  el('disconnectFromConnect').onclick =
+    el('lobbyDisconnect').onclick =
+    el('lobbyInfoDisconnect').onclick =
+      disconnect
+  el('lobbyBtn').onclick = showLobby
+  el('lobbyRefresh').onclick = el('lobbyInfoRefresh').onclick = refreshRooms
+  el('lobbyRoomChip').onclick = () => setLobbyPane(activePane === 'rooms' ? 'games' : 'rooms')
+  for (const pane of LOBBY_PANES) {
+    const tabBtn = el(LOBBY_TAB_IDS[pane])
+    tabBtn.onclick = () => setLobbyPane(pane)
+    tabBtn.onkeydown = (e) => {
+      const idx = LOBBY_PANES.indexOf(pane)
+      let nextIdx = -1
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') nextIdx = (idx + 1) % LOBBY_PANES.length
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp')
+        nextIdx = (idx - 1 + LOBBY_PANES.length) % LOBBY_PANES.length
+      else if (e.key === 'Home') nextIdx = 0
+      else if (e.key === 'End') nextIdx = LOBBY_PANES.length - 1
+      if (nextIdx < 0) return
+      e.preventDefault?.()
+      const nextPane = LOBBY_PANES[nextIdx]
+      setLobbyPane(nextPane)
+      el(LOBBY_TAB_IDS[nextPane]).focus()
+    }
   }
 
   el('gameFilter').oninput = () => renderGames()
@@ -1155,6 +1310,7 @@ export function createLobby({
       onServerState(state)
       if (!state.error) el('serverError').textContent = ''
       setTab(tab)
+      updateConnectAdvanced({ autoCollapse: true })
       el('connect').showModal()
       if (!state.connected && activeTab === 'standalone' && authMode === 'login') {
         void trySilentBrowserCredential()
@@ -1163,10 +1319,9 @@ export function createLobby({
         else if (!el('serverPass').value && !matched?.hasSecret) el('serverPass').focus()
       }
     },
-    openLobby: () => {
-      renderLobby()
-      el('lobby').showModal()
-    },
+    openLobby: showLobby,
+    setLobbyPane,
+    activePane: () => activePane,
     leaveGame,
     disconnect,
     selectDeck: (gameId, xml) => api.selectDeck(gameId, xml),
