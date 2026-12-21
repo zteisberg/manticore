@@ -56,6 +56,7 @@ import {
   Shield,
   Sparkles,
   Sunset,
+  Users,
 } from 'lucide'
 import { version } from '../package.json'
 import { tabletop } from './table.js'
@@ -212,6 +213,13 @@ for (const [id, shape] of Object.entries({
   dlEditorBtn: Layers,
   openCreateGame: Plus,
   lobbyRefresh: RefreshCw,
+  lobbyInfoRefresh: RefreshCw,
+  lobbyInfoDisconnect: LogOut,
+  lobbyTabGames: Swords,
+  lobbyTabRooms: Layers,
+  lobbyTabChat: MessageSquare,
+  lobbyTabPlayers: Users,
+  lobbyTabInfo: Globe,
   handSortBtn: ArrowUpDown,
   openingSortBtn: ArrowUpDown,
   drawerChatBtn: MessageSquare,

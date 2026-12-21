@@ -1231,44 +1231,47 @@
             </button>
           </div>
 
-          <div class="field-grid">
-            <label class="field span-2">
-              <span>Host</span>
-              <input
-                id="serverHost"
-                name="host"
-                type="text"
-                placeholder="server.cockatrice.us"
-                autocomplete="off"
-                autocapitalize="none"
-                autocorrect="off"
-                spellcheck="false"
-                required
-              />
-            </label>
-            <label class="field">
-              <span>Port</span>
-              <input
-                id="serverPort"
-                name="port"
-                type="number"
-                min="1"
-                max="65535"
-                value="443"
-                autocomplete="off"
-                required
-              />
-            </label>
-            <label class="field">
-              <span>Transport</span>
-              <select id="serverTransport" name="transport" aria-label="Transport" autocomplete="off">
-                <option value="auto">Auto</option>
-                <option value="tcp">TCP (4747)</option>
-                <option value="wss">WSS (443)</option>
-                <option value="ws">WS (4748)</option>
-              </select>
-            </label>
-          </div>
+          <details id="connectAdvanced" class="connect-advanced" open>
+            <summary id="connectAdvancedSummary">Connection details</summary>
+            <div class="field-grid">
+              <label class="field span-2">
+                <span>Host</span>
+                <input
+                  id="serverHost"
+                  name="host"
+                  type="text"
+                  placeholder="server.cockatrice.us"
+                  autocomplete="off"
+                  autocapitalize="none"
+                  autocorrect="off"
+                  spellcheck="false"
+                  required
+                />
+              </label>
+              <label class="field">
+                <span>Port</span>
+                <input
+                  id="serverPort"
+                  name="port"
+                  type="number"
+                  min="1"
+                  max="65535"
+                  value="443"
+                  autocomplete="off"
+                  required
+                />
+              </label>
+              <label class="field">
+                <span>Transport</span>
+                <select id="serverTransport" name="transport" aria-label="Transport" autocomplete="off">
+                  <option value="auto">Auto</option>
+                  <option value="tcp">TCP (4747)</option>
+                  <option value="wss">WSS (443)</option>
+                  <option value="ws">WS (4748)</option>
+                </select>
+              </label>
+            </div>
+          </details>
 
           <div class="field-grid two-col">
             <label class="field">
@@ -1402,12 +1405,22 @@
       </div>
     </dialog>
 
-    <dialog id="lobby" class="panel lobby-panel">
+    <dialog id="lobby" class="panel lobby-panel" data-pane="games">
       <button class="close" title="Close (Esc)"></button>
       <div class="lobby-head">
-        <div>
+        <div class="lobby-brand">
           <small id="lobbyMeta">Server lobby</small>
-          <h2 id="lobbyTitle">Cockatrice Server</h2>
+          <div class="lobby-title-row">
+            <h2 id="lobbyTitle">Cockatrice Server</h2>
+            <button
+              type="button"
+              class="lobby-room-chip"
+              id="lobbyRoomChip"
+              aria-label="Switch room"
+              title="Switch to another server room"
+              hidden
+            ></button>
+          </div>
         </div>
         <div class="lobby-head-actions">
           <span class="pill" id="lobbyUserPill"></span>
@@ -1416,60 +1429,121 @@
             type="button"
             class="action"
             id="lobbyRefresh"
+            aria-label="Refresh rooms and games"
             title="Reload rooms and active games from the server"
           >
-            Refresh
+            <span>Refresh</span>
           </button>
           <button type="button" class="action danger" id="lobbyDisconnect">Disconnect</button>
         </div>
       </div>
 
-      <div id="lobbyMotd" class="motd" hidden></div>
       <div id="lobbyNotice" class="form-error"></div>
-
       <div id="joinedGamesBar" class="joined-bar" hidden></div>
 
-      <div class="lobby-body">
-        <aside class="lobby-sidebar">
-          <div class="section-head">
-            <small>Rooms</small>
-          </div>
-          <div id="roomList" class="room-list"></div>
-          <div class="section-head users-head">
-            <small id="roomUsersTitle">Players</small>
-          </div>
-          <div id="roomUsers" class="user-list"></div>
-        </aside>
+      <div class="lobby-shell">
+        <div id="lobbyNav" class="lobby-nav" role="tablist" aria-label="Lobby sections">
+          <button type="button" id="lobbyTabGames" role="tab" data-pane="games" aria-selected="true">
+            <span class="lobby-tab-label">Games</span>
+            <span class="lobby-tab-badge" id="lobbyGamesCount" hidden></span>
+          </button>
+          <button type="button" id="lobbyTabRooms" role="tab" data-pane="rooms" aria-selected="false">
+            <span class="lobby-tab-label">Rooms</span>
+            <span class="lobby-tab-badge" id="lobbyRoomsCount" hidden></span>
+          </button>
+          <button type="button" id="lobbyTabChat" role="tab" data-pane="chat" aria-selected="false">
+            <span class="lobby-tab-label">Chat</span>
+            <span class="lobby-tab-badge unread" id="lobbyChatUnread" hidden></span>
+          </button>
+          <button type="button" id="lobbyTabPlayers" role="tab" data-pane="players" aria-selected="false">
+            <span class="lobby-tab-label">Players</span>
+            <span class="lobby-tab-badge" id="lobbyPlayersCount" hidden></span>
+          </button>
+          <button type="button" id="lobbyTabInfo" role="tab" data-pane="info" aria-selected="false">
+            <span class="lobby-tab-label">Server</span>
+          </button>
+        </div>
 
-        <section class="lobby-main">
-          <div class="games-toolbar">
-            <input id="gameFilter" type="search" placeholder="Filter games by title or host..." />
-            <label class="check compact">
-              <input type="checkbox" id="openGamesOnly" /> Open seats only
-            </label>
-            <button
-              type="button"
-              class="action primary small-btn"
-              id="openCreateGame"
-              title="Host a new table in this room"
-            >
-              Create game
-            </button>
-          </div>
-
-          <div id="gameList" class="game-list"></div>
-
-          <div class="chat-panel">
-            <div class="section-head">
-              <small id="chatTitle">Room chat</small>
+        <div class="lobby-workspace">
+          <section class="lobby-pane lobby-info-pane" data-pane="info" aria-label="Server details">
+            <div class="lobby-server-card">
+              <div class="lobby-server-details">
+                <small>Connected server</small>
+                <strong id="lobbyInfoTitle">Cockatrice Server</strong>
+                <p id="lobbyInfoMeta"></p>
+                <div class="lobby-info-pills">
+                  <span class="pill" id="lobbyInfoUser"></span>
+                  <span class="pill muted" id="lobbyInfoPing" hidden></span>
+                </div>
+              </div>
+              <div class="lobby-info-actions">
+                <button
+                  type="button"
+                  class="action"
+                  id="lobbyInfoRefresh"
+                  title="Reload rooms and active games from the server"
+                >
+                  Refresh rooms
+                </button>
+                <button type="button" class="action danger" id="lobbyInfoDisconnect">Disconnect</button>
+              </div>
             </div>
-            <div id="chatLog" class="chat-log"></div>
-            <form id="chatForm" class="chat-form">
-              <input id="chatInput" type="text" placeholder="Message room..." autocomplete="off" />
-              <button type="submit" class="action">Send</button>
-            </form>
+            <div id="lobbyMotd" class="motd" hidden></div>
+          </section>
+
+          <div class="lobby-body">
+            <aside class="lobby-sidebar">
+              <section class="lobby-pane lobby-rooms-pane" data-pane="rooms" aria-label="Rooms">
+                <div class="section-head">
+                  <small>Rooms</small>
+                </div>
+                <div id="roomList" class="room-list"></div>
+              </section>
+              <section class="lobby-pane lobby-players-pane" data-pane="players" aria-label="Players">
+                <div class="section-head users-head">
+                  <small id="roomUsersTitle">Players</small>
+                </div>
+                <div id="roomUsers" class="user-list"></div>
+              </section>
+            </aside>
+
+            <section class="lobby-main">
+              <section class="lobby-pane lobby-games-pane" data-pane="games" aria-label="Games">
+                <div class="games-toolbar">
+                  <div class="games-search-row">
+                    <input id="gameFilter" type="search" placeholder="Filter games or host…" />
+                    <button
+                      type="button"
+                      class="action primary small-btn"
+                      id="openCreateGame"
+                      title="Host a new table in this room"
+                    >
+                      <span>Create game</span>
+                    </button>
+                  </div>
+                  <div class="games-filter-row">
+                    <label class="check compact games-open-toggle">
+                      <input type="checkbox" id="openGamesOnly" /> Open seats only
+                    </label>
+                    <span id="lobbyGamesSummary" class="games-summary"></span>
+                  </div>
+                </div>
+                <div id="gameList" class="game-list"></div>
+              </section>
+
+              <section class="lobby-pane lobby-chat-pane chat-panel" data-pane="chat" aria-label="Room chat">
+                <div class="section-head">
+                  <small id="chatTitle">Room chat</small>
+                </div>
+                <div id="chatLog" class="chat-log"></div>
+                <form id="chatForm" class="chat-form">
+                  <input id="chatInput" type="text" placeholder="Message room..." autocomplete="off" />
+                  <button type="submit" class="action">Send</button>
+                </form>
+              </section>
+            </section>
           </div>
-        </section>
+        </div>
       </div>
     </dialog>
 

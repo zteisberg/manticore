@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import {
   CREATE_GAME_STORAGE_KEY,
   DEFAULT_CREATE_GAME_PREFS,
+  LOBBY_PANES,
   createLobby,
   loadCreateGamePrefs,
   sanitizeCreateGamePrefs,
@@ -853,4 +854,279 @@ test('lobby user rows cannot collapse vertically inside the flex-column user lis
     /\bflex\s*:\s*0\s+0\s+auto\b|\bflex-shrink\s*:\s*0\b/,
     '.user-row has overflow: hidden inside a column flex container and must disable flex-shrink',
   )
+})
+
+test('mobile lobby defaults to games, switches panes, tracks unread chat, and returns to games after picking a room', async () => {
+  const dom = installFakeDom()
+  let onStateCb = null
+  const joinRoomCalls = []
+  let listRoomsCalls = 0
+  let disconnectCalls = 0
+
+  const makeState = ({ activeRoomId = 1, room1Joined = true, room2Joined = false, chat = null } = {}) => ({
+    status: 'connected',
+    connected: true,
+    server: {
+      name: 'Rooster Ranges',
+      host: 'server.cockatrice.us',
+      port: 443,
+      transport: 'wss',
+      version: '2.10',
+      message: 'Welcome!',
+    },
+    user: { name: 'Alice' },
+    latencyMs: 42,
+    activeRoomId,
+    rooms: [
+      {
+        id: 1,
+        name: 'Magic',
+        joined: room1Joined,
+        playerCount: 12,
+        gameCount: 2,
+        users: [{ name: 'Alice' }, { name: 'Bob' }],
+        games: [
+          {
+            id: 10,
+            description: 'Casual Commander',
+            creator: 'Bob',
+            host: 'Bob',
+            playerCount: 2,
+            maxPlayers: 4,
+            started: false,
+            withPassword: false,
+            spectatorsAllowed: true,
+            spectatorsNeedPassword: false,
+            gameTypes: [],
+          },
+          {
+            id: 11,
+            description: 'Full Pod',
+            creator: 'Cara',
+            host: 'Cara',
+            playerCount: 4,
+            maxPlayers: 4,
+            started: true,
+            withPassword: false,
+            spectatorsAllowed: true,
+            spectatorsNeedPassword: false,
+            gameTypes: [],
+          },
+        ],
+        chat: chat ?? [{ name: '', message: 'Welcome', type: 'Welcome' }],
+        gameTypes: [],
+      },
+      {
+        id: 2,
+        name: 'CompEDH',
+        joined: room2Joined,
+        playerCount: 5,
+        gameCount: 1,
+        users: [{ name: 'Alice' }],
+        games: [],
+        chat: [],
+        gameTypes: [],
+      },
+    ],
+    joinedGames: [],
+    error: '',
+    needsActivation: null,
+  })
+
+  let currentState = makeState()
+
+  try {
+    globalThis.window = {
+      trice: {
+        isWeb: true,
+        server: {
+          onState: (cb) => {
+            onStateCb = cb
+          },
+          profiles: async () => ({ presets: [], saved: [], lastProfileId: '', canSaveSecrets: false }),
+          state: async () => currentState,
+          joinRoom: async (roomId) => {
+            joinRoomCalls.push(roomId)
+            currentState = makeState({ activeRoomId: roomId, room1Joined: true, room2Joined: roomId === 2 })
+            return { ok: true, state: currentState }
+          },
+          listRooms: async () => {
+            listRoomsCalls++
+            return { ok: true, state: currentState }
+          },
+          disconnect: async () => {
+            disconnectCalls++
+            return {
+              ok: true,
+              state: { ...currentState, connected: false, status: 'disconnected' },
+              profiles: { presets: [], saved: [], lastProfileId: '', canSaveSecrets: false },
+            }
+          },
+        },
+      },
+    }
+
+    const lobby = createLobby({
+      el: dom.el,
+      toast: () => {},
+      onEnterGame: () => {},
+      onLeaveLive: () => {},
+      onStateChange: () => {},
+      storage: mockStorage(),
+    })
+    await lobby.init()
+    lobby.openLobby()
+
+    // Defaults to games pane with synced counts, room chip, and Server Info fields
+    assert.deepEqual(LOBBY_PANES, ['games', 'rooms', 'chat', 'players', 'info'])
+    assert.equal(lobby.activePane(), 'games')
+    assert.equal(dom.el('lobby').dataset.pane, 'games')
+    assert.equal(dom.el('lobbyTabGames').getAttribute('aria-selected'), 'true')
+    assert.equal(dom.el('lobbyTabRooms').getAttribute('aria-selected'), 'false')
+    assert.equal(dom.el('lobbyGamesCount').textContent, '2')
+    assert.equal(dom.el('lobbyGamesSummary').textContent, '1 open · 2 total')
+    assert.equal(dom.el('lobbyRoomsCount').textContent, '2')
+    assert.equal(dom.el('lobbyPlayersCount').textContent, '2')
+    assert.equal(dom.el('lobbyRoomChip').textContent, 'Magic ▾')
+    assert.equal(dom.el('lobbyInfoTitle').textContent, 'Rooster Ranges')
+    assert.equal(dom.el('lobbyInfoUser').textContent, 'Alice')
+    assert.equal(dom.el('lobbyInfoPing').textContent, '42 ms')
+    assert.equal(dom.el('lobbyChatUnread').hidden, true)
+
+    // Filtering games updates count & summary
+    dom.el('openGamesOnly').checked = true
+    dom.el('openGamesOnly').onchange()
+    assert.equal(dom.el('lobbyGamesCount').textContent, '1')
+    assert.equal(dom.el('lobbyGamesSummary').textContent, '1 of 2 games')
+    dom.el('openGamesOnly').checked = false
+    dom.el('openGamesOnly').onchange()
+
+    // Incoming chat while on Games increments unread badge; opening Chat clears it
+    currentState = makeState({
+      chat: [
+        { name: '', message: 'Welcome', type: 'Welcome' },
+        { name: 'Bob', message: 'Hey!', type: 'UserMessage' },
+        { name: 'Cara', message: 'Ready?', type: 'UserMessage' },
+      ],
+    })
+    onStateCb(currentState)
+    assert.equal(dom.el('lobbyChatUnread').hidden, false)
+    assert.equal(dom.el('lobbyChatUnread').textContent, '2')
+
+    dom.el('chatLog').scrollHeight = 500
+    dom.el('lobbyTabChat').onclick()
+    assert.equal(lobby.activePane(), 'chat')
+    assert.equal(dom.el('lobby').dataset.pane, 'chat')
+    assert.equal(dom.el('lobbyChatUnread').hidden, true)
+    assert.equal(dom.el('chatLog').scrollTop, 500)
+
+    // Keyboard tab navigation cycles cleanly
+    dom.el('lobbyTabChat').onkeydown({ key: 'ArrowRight', preventDefault() {} })
+    assert.equal(lobby.activePane(), 'players')
+    dom.el('lobbyTabPlayers').onkeydown({ key: 'End', preventDefault() {} })
+    assert.equal(lobby.activePane(), 'info')
+    dom.el('lobbyTabInfo').onkeydown({ key: 'Home', preventDefault() {} })
+    assert.equal(lobby.activePane(), 'games')
+
+    // Room chip opens Rooms; tapping already-active room returns straight to Games
+    dom.el('lobbyRoomChip').onclick()
+    assert.equal(lobby.activePane(), 'rooms')
+    dom.el('roomList').children[0].onclick()
+    assert.equal(lobby.activePane(), 'games')
+    assert.deepEqual(joinRoomCalls, [])
+
+    // Picking a different room from Rooms joins it and switches back to Games
+    dom.el('lobbyTabRooms').onclick()
+    await dom.el('roomList').children[1].onclick()
+    assert.deepEqual(joinRoomCalls, [2])
+    assert.equal(lobby.activePane(), 'games')
+    assert.equal(dom.el('lobbyRoomChip').textContent, 'CompEDH ▾')
+
+    // Reopening lobby always resets back to Games
+    dom.el('lobbyTabInfo').onclick()
+    assert.equal(lobby.activePane(), 'info')
+    await dom.el('lobbyInfoRefresh').onclick()
+    assert.equal(listRoomsCalls, 1)
+    lobby.openLobby()
+    assert.equal(lobby.activePane(), 'games')
+
+    // Server Info disconnect works and resets state
+    await dom.el('lobbyInfoDisconnect').onclick()
+    assert.equal(disconnectCalls, 1)
+    assert.equal(lobby.activePane(), 'games')
+  } finally {
+    dom.restore()
+  }
+})
+
+test('connect dialog collapses connection details on compact viewports unless custom server is selected', async () => {
+  const dom = installFakeDom()
+  let compact = true
+  try {
+    globalThis.window = {
+      matchMedia: () => ({ matches: compact }),
+      trice: {
+        isWeb: true,
+        server: {
+          onState: () => {},
+          profiles: async () => ({
+            presets: [
+              {
+                id: 'rooster-ranges',
+                name: 'Rooster Ranges',
+                location: 'USA (WSS)',
+                host: 'server.cockatrice.us',
+                port: 443,
+              },
+            ],
+            saved: [],
+            lastProfileId: 'rooster-ranges',
+            canSaveSecrets: true,
+          }),
+          state: async () => ({
+            status: 'disconnected',
+            connected: false,
+            server: null,
+            user: null,
+            latencyMs: null,
+            activeRoomId: null,
+            rooms: [],
+            joinedGames: [],
+            error: '',
+            needsActivation: null,
+          }),
+        },
+      },
+    }
+
+    const lobby = createLobby({
+      el: dom.el,
+      toast: () => {},
+      onEnterGame: () => {},
+      onLeaveLive: () => {},
+      onStateChange: () => {},
+      storage: mockStorage(),
+    })
+    await lobby.init()
+    await lobby.openConnect('standalone')
+
+    assert.equal(dom.el('connectAdvanced').open, false)
+    assert.equal(
+      dom.el('connectAdvancedSummary').textContent,
+      'Connection details · server.cockatrice.us:443',
+    )
+
+    // Switching to Custom server opens connection details automatically
+    dom.el('serverPreset').value = '__custom__'
+    dom.el('serverPreset').onchange()
+    assert.equal(dom.el('connectAdvanced').open, true)
+
+    // On desktop viewport, preset keeps connection details open
+    compact = false
+    dom.el('serverPreset').value = 'rooster-ranges'
+    dom.el('serverPreset').onchange()
+    assert.equal(dom.el('connectAdvanced').open, true)
+  } finally {
+    dom.restore()
+  }
 })

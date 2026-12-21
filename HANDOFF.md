@@ -2,7 +2,7 @@
 
 > **For agents:** Read this file at the start of a run and update it before finishing whenever code, plans, or builds change. Keep it high-level and scannable: track what changed, why, verification status, and what is planned next.
 
-**Last Updated:** 2026-12-19
+**Last Updated:** 2026-12-21
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
 **Integration branch:** `master` (package `manticore@0.5.1`). Use a separate [worktree and branch per task](AGENTS.md#start-each-task-in-its-own-worktree).
 **Latest Packaged Build:** `builds/Manticore-0.5.1/Manticore.exe` in the `t3/manticore-logo-concepts` worktree. The shared 0.5.0 build is unchanged.
@@ -10,6 +10,13 @@
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-21 — Rework server lobby and connect screen for mobile portrait and landscape
+
+- Reworked the Server Lobby (`#lobby` in `src/index.html`, `src/lobby.js`, `src/style.css`, `src/ui.js`) on mobile and short viewports (`max-width: 860px` or `max-height: 560px`) into a full-viewport (`100dvh`) single-pane menu showing the **Games** list by default, collapsing Rooms, Chat (with live unread count badge), Players, and Server details/MOTD/Disconnect into a 5-section navigation menu (`#lobbyNav`) plus a quick room-switcher chip in the compact header.
+- Adapted navigation to both orientations: portrait uses a compact top tab bar with full-width stacked game cards and touch-sized Join/Spectate buttons, while mobile landscape (`max-height: 560px` and `min-width: 540px`) switches `#lobbyNav` to a slim left navigation rail with a single-row games toolbar and horizontal game cards so ~75% of screen height stays dedicated to the games list. Picking a room from the Rooms tab automatically returns to Games.
+- Made the Connect, Create Game, and Join Password dialogs mobile-friendly in both orientations, collapsing Connection details (Host/Port/Transport) into a disclosure on compact viewports when a preset or saved profile is selected (auto-expanding for Custom server) and using 16px touch inputs to prevent mobile browser zoom while preserving the multi-pane desktop layout.
+- Verified `f75e92d` merged onto `37ca8a2` on `0.5.1`: 236/236 tests (including new mobile lobby & connect coverage in `test/lobby.test.js`), desktop & web builds, Electron `Table ready` (exit 0), and Electron visual captures across `390×844` portrait, `844×390` & `667×375` landscape, and `1280×800` desktop. No live public server test or new Windows package.
 
 ### 2026-12-19 — Make shared matches easier to follow
 
