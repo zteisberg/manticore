@@ -39,7 +39,14 @@ import { cardAnnotation } from './annotation.js'
 import { sceneSetting, targeting, discard } from './setting.js'
 import { playmats, loadPlaymat } from './playmats.js'
 import { shouldUseCustomSleeve, loadSleeveScope, normalizeSleeveScope } from './sleeves.js'
-import { playerArrowCurve, drawPlayerArrow, hitTestPolyline, hitTestPlayerArrow } from './arrows.js'
+import {
+  playerArrowCurve,
+  cursorArrowCurve,
+  drawPlayerArrow,
+  drawArrowOriginGlow,
+  hitTestPolyline,
+  hitTestPlayerArrow,
+} from './arrows.js'
 import { bindTableInput } from './table-input.js'
 import { tableCardBadgePt } from './card-stats.js'
 import { canDragTableCard } from './card-moves.js'
@@ -209,6 +216,9 @@ export async function tabletop(canvas, events) {
   const arrowHitProj = new T.Vector3()
   let playerArrows = []
   let previewPlayerArrow = null
+  let attachSourceUid = null
+  let attachCursor = null
+  let lastClientPointer = null
   let hoveredArrow = null
   let arrowHoverSide = null
   let arrowHoverColor = ''
@@ -530,6 +540,32 @@ export async function tabletop(canvas, events) {
     previewPlayerArrow = null
     setArrowHoverPlayer(null)
   }
+  const isValidAttachTarget = (card) =>
+    Boolean(attachSourceUid != null && card && card.zone === 'table' && card.uid !== attachSourceUid)
+  function setAttachSource(uid, point = null) {
+    attachSourceUid = uid ?? null
+    if (attachSourceUid == null) {
+      attachCursor = null
+    } else if (point) {
+      attachCursor = point.pointerType === 'touch' ? null : { x: point.x, y: point.y }
+    } else if (lastClientPointer) {
+      attachCursor = { ...lastClientPointer }
+    } else {
+      attachCursor = null
+    }
+    if (attachSourceUid != null) {
+      hoveredArrow = null
+      canvas.style.cursor = 'crosshair'
+    } else {
+      if (!drag) canvas.style.cursor = hover || hoveredArrow ? 'pointer' : 'grab'
+      drawPlayerArrows()
+    }
+  }
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'touch') return
+    lastClientPointer = { x: e.clientX, y: e.clientY }
+    if (attachSourceUid != null) attachCursor = { x: e.clientX, y: e.clientY }
+  })
   function setDropFeedback(target, clientX = 0, clientY = 0, dragged = [], point = null) {
     const count = dragged.length || 1
     const sourceSide = dragged[0]?.side ?? 0
@@ -696,7 +732,7 @@ export async function tabletop(canvas, events) {
       arrowProj.copy(node.group.position)
       arrowProj.y += 0.22
       arrowProj.project(camera)
-      if (arrowProj.z > 1) return null
+      if (arrowProj.z < -1 || arrowProj.z > 1) return null
       return {
         x: canvasRect.left - overlayRect.left + (arrowProj.x * 0.5 + 0.5) * canvasRect.width,
         y: canvasRect.top - overlayRect.top + (-arrowProj.y * 0.5 + 0.5) * canvasRect.height,
@@ -775,7 +811,11 @@ export async function tabletop(canvas, events) {
   }
   function drawPlayerArrows() {
     if (!arrowOverlay || !arrowCtx) return
-    const hasArrows = playerArrows.length > 0 || Boolean(previewPlayerArrow)
+    const attachNode = attachSourceUid != null ? cards.get(attachSourceUid) : null
+    const hasAttachArrow = Boolean(
+      attachNode && attachNode.group.visible && attachNode.card?.zone === 'table' && attachCursor,
+    )
+    const hasArrows = playerArrows.length > 0 || Boolean(previewPlayerArrow) || hasAttachArrow
     if (!hasArrows) {
       if (overlayHasContent) {
         arrowCtx.setTransform(1, 0, 0, 1, 0, 0)
@@ -809,6 +849,27 @@ export async function tabletop(canvas, events) {
         const curve = playerArrowCurve(start, portrait, { px: geom.px })
         if (curve) {
           drawPlayerArrow(arrowCtx, curve, previewPlayerArrow.color, now, geom.px)
+          drew = true
+        }
+      }
+    }
+    if (hasAttachArrow) {
+      const start = geom.projectNode(attachNode)
+      if (start) {
+        const cursorPt = {
+          x: attachCursor.x - geom.overlayRect.left,
+          y: attachCursor.y - geom.overlayRect.top,
+        }
+        const onValidTarget = isValidAttachTarget(hover?.card)
+        const color = onValidTarget ? '#67e5ca' : '#f5cd56'
+        const curve = cursorArrowCurve(start, cursorPt, { px: geom.px })
+        if (curve) {
+          drawPlayerArrow(arrowCtx, curve, color, reducedMotion.matches ? 0 : now, geom.px, {
+            highlighted: onValidTarget,
+          })
+          drew = true
+        } else {
+          drawArrowOriginGlow(arrowCtx, start.x, start.y, color, geom.px)
           drew = true
         }
       }
@@ -1510,6 +1571,10 @@ export async function tabletop(canvas, events) {
       const n = cards.get(uid)
       if (!n || !selectable(n.card)) selectedUids.delete(uid)
     }
+    if (attachSourceUid != null) {
+      const attachNode = cards.get(attachSourceUid)
+      if (!attachNode || attachNode.card.zone !== 'table') setAttachSource(null)
+    }
     hasScene = true
   }
   function pointRay(e, view) {
@@ -1534,10 +1599,11 @@ export async function tabletop(canvas, events) {
   }
   // Props only use the ray after a card miss and never claim a drag or pinch.
   function hoverAt(e, cardHit) {
-    const prop = !cardHit && room.pick(ray.ray)
+    const attaching = attachSourceUid != null
+    const prop = !cardHit && !attaching && room.pick(ray.ray)
     setHover(cardHit?.node || null)
-    hoveredArrow = events.editable() ? hitArrow(e, cardHit)?.arrow || null : null
-    canvas.style.cursor = hover || hoveredArrow || prop ? 'pointer' : 'grab'
+    hoveredArrow = !attaching && events.editable() ? hitArrow(e, cardHit)?.arrow || null : null
+    canvas.style.cursor = attaching ? 'crosshair' : hover || hoveredArrow || prop ? 'pointer' : 'grab'
     return prop
   }
   const interactive = (card) =>
@@ -1560,12 +1626,20 @@ export async function tabletop(canvas, events) {
   function start(e) {
     const cardHit = pointerHit(e)
     const node = cardHit?.node || null
-    const arrowHit = e.button === 2 && events.editable() ? hitArrow(e, cardHit) : null
+    const attaching = attachSourceUid != null
+    const arrowHit = !attaching && e.button === 2 && events.editable() ? hitArrow(e, cardHit) : null
     drag = {
       node,
       arrow: arrowHit?.arrow || null,
       prop:
-        !node && e.button === 0 && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && room.pick(ray.ray),
+        !attaching &&
+        !node &&
+        e.button === 0 &&
+        !e.shiftKey &&
+        !e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        room.pick(ray.ray),
       x: e.clientX,
       y: e.clientY,
       button: e.button,
@@ -1576,10 +1650,13 @@ export async function tabletop(canvas, events) {
       baseSelection: new Set(selectedUids),
       marquee: false,
     }
-    if (node && e.button === 0 && interactive(node.card)) setHover(node)
+    if (node && e.button === 0 && (interactive(node.card) || isValidAttachTarget(node.card))) setHover(node)
     return !!node
   }
   function move(e, moved) {
+    if (attachSourceUid != null && e.pointerType !== 'touch') {
+      attachCursor = { x: e.clientX, y: e.clientY }
+    }
     const cardHit = pointerHit(e)
     const hit = cardHit?.node || null
     if (!drag) {
@@ -1591,7 +1668,12 @@ export async function tabletop(canvas, events) {
     if (moved) drag.moved = true
     if (!drag.moved) return
     hoveredArrow = null
+    if (attachSourceUid != null && drag.node) {
+      hoverAt(e, cardHit)
+      return
+    }
     const isArrowDrag =
+      attachSourceUid == null &&
       drag.node &&
       events.editable() &&
       drag.node.card.zone !== 'deck' &&
@@ -1627,7 +1709,7 @@ export async function tabletop(canvas, events) {
       }
       return
     }
-    if (!drag.node && drag.button === 0 && events.editable() && !drag.alt) {
+    if (attachSourceUid == null && !drag.node && drag.button === 0 && events.editable() && !drag.alt) {
       drag.marquee = true
       canvas.style.cursor = 'crosshair'
       updateSelectionBox(drag.x, drag.y, e.clientX, e.clientY, drag.shift, drag.baseSelection)
@@ -1672,6 +1754,16 @@ export async function tabletop(canvas, events) {
     hideSelectionBox()
     const endHit = pointerHit(e)
     const end = endHit?.node || null
+    if (attachSourceUid != null) {
+      if (!moved && button === 0) {
+        if (node) events.pickTarget?.(node.card)
+        else events.cancelAttach?.()
+      } else if (!moved && button === 2) {
+        events.cancelAttach?.()
+      }
+      hoverAt(e, endHit)
+      return
+    }
     if (!moved && button === 2 && downArrow && events.deleteArrow?.(downArrow)) {
       hoveredArrow = null
       setHover(end)
@@ -1767,11 +1859,16 @@ export async function tabletop(canvas, events) {
     setDropFeedback(null)
     hideSelectionBox()
     setHover(null)
-    canvas.style.cursor = 'grab'
+    canvas.style.cursor = attachSourceUid != null ? 'crosshair' : 'grab'
   }
   function hold(e) {
     const node = drag?.node
+    const attaching = attachSourceUid != null
     cancel()
+    if (attaching) {
+      events.cancelAttach?.()
+      return
+    }
     if (node && cards.get(node.card.uid) === node && !events.inMenu()) context(node, e)
   }
 
@@ -1974,10 +2071,22 @@ export async function tabletop(canvas, events) {
         if (!reduced && !held) sparks.start(n.arrival, dest, n.scale, n.yaw)
         n.arrival = null
       }
+      const isAttachSource = attachSourceUid != null && card.uid === attachSourceUid
+      const isAttachTarget = hover === n && isValidAttachTarget(card)
       const sheen = n.front.material.userData.sheen
       sheen.value = (held || raised) && !card.hidden && !card.faceDown ? 1 : 0
-      n.aura.visible = !!raised || !!card.attacking || isSelected
-      n.aura.material.color.set(isSelected ? 0x67e5ca : card.attacking ? 0xff7341 : 0xffdda0)
+      n.aura.visible = !!raised || !!card.attacking || isSelected || isAttachSource || isAttachTarget
+      n.aura.material.color.set(
+        isAttachTarget
+          ? 0x67e5ca
+          : isAttachSource
+            ? 0xf5cd56
+            : isSelected
+              ? 0x67e5ca
+              : card.attacking
+                ? 0xff7341
+                : 0xffdda0,
+      )
       const shadow = n.shadow
       shadow.rotation.z = g.rotation.y
       const scale = g.scale.x
@@ -2142,5 +2251,6 @@ export async function tabletop(canvas, events) {
     clearArrowHover: () => {
       hoveredArrow = null
     },
+    setAttachSource,
   }
 }

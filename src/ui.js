@@ -1052,7 +1052,10 @@ function toast(message) {
   timer = setTimeout(() => el('toast').classList.remove('visible'), 1900)
 }
 function updateMenu() {
-  if (inMenu) turnNotice.clear()
+  if (inMenu) {
+    turnNotice.clear()
+    menus?.cancelAttach?.({ silent: true })
+  }
   const s = lobby?.state()
   const connected = !!s?.connected
   const busy = ['connecting', 'identifying', 'authenticating', 'registering', 'activating'].includes(
@@ -1097,6 +1100,7 @@ function menu() {
   pause()
   commanderOverlay.clear()
   commanderTracker.reset(null)
+  menus?.cancelAttach?.({ silent: true })
   opening.sync(null)
   deck = null
   live = false
@@ -1423,6 +1427,7 @@ function render(instant = false) {
       : displayGame,
     instant,
   )
+  menus?.syncAttach?.()
   opening.sync(game, !!deck, privateHand)
 }
 function pause() {
@@ -2764,6 +2769,10 @@ window.onkeydown = (e) => {
     return
   }
 
+  if (key === 'escape' && menus?.cancelAttach?.()) {
+    e.preventDefault()
+    return
+  }
   if (key === 'escape' && table?.selected?.().length) {
     e.preventDefault()
     table.clearSelection()
@@ -3433,6 +3442,7 @@ async function start() {
     context: (card, x, y) => menus?.handleTableContext(card, x, y),
     contextMany: (cards, x, y) => menus?.openMultiCardMenu(cards, x, y),
     pickTarget: (card) => menus?.tryCompleteAttach(card) || false,
+    cancelAttach: (opts) => menus?.cancelAttach?.(opts) || false,
     hover: (card) => {
       hoveredCard = card
       if (canSeeCardFace(card)) renderDrawer(card)
@@ -3541,6 +3551,10 @@ async function start() {
   playersBox.addEventListener('pointerdown', (e) => {
     if (e.button !== 2 || e.pointerType === 'touch') return
     if (overCounter(e)) return
+    if (menus?.isAttaching?.()) {
+      menus.cancelAttach()
+      return
+    }
     const targetArrow = table?.hitPlayerArrowAt?.(e.clientX, e.clientY)
     if (!targetArrow) return
     playersArrowDown = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, arrow: targetArrow }
@@ -3560,7 +3574,7 @@ async function start() {
     playersArrowDown = null
   })
   playersBox.addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'touch' || !game.arrows?.length) return
+    if (e.pointerType === 'touch' || !game.arrows?.length || menus?.isAttaching?.()) return
     if (overCounter(e)) table?.clearArrowHover?.()
     else table?.hoverArrowAt?.(e.clientX, e.clientY)
   })
