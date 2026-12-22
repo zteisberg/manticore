@@ -1258,6 +1258,34 @@ footer svg {
 #demo {
   gap: 1rem;
 }
+.playable #demo {
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+.playable #demo #caption {
+  display: none;
+}
+.playable:has(#demo:not([hidden])) #status {
+  display: none;
+}
+@media (max-width: 1850px) {
+  .playable:has(#demo:not([hidden])) #liveInfo kbd,
+  .playable:has(#redeal:not([hidden])) #liveInfo kbd {
+    display: none;
+  }
+}
+@media (max-width: 1440px) {
+  .playable:has(#demo:not([hidden])) .phase-turn-actions kbd,
+  .playable:has(#redeal:not([hidden])) .phase-turn-actions kbd,
+  .playable:has(#demo:not([hidden])) #liveInfo button:not(#privacy) svg,
+  .playable:has(#redeal:not([hidden])) #liveInfo button:not(#privacy) svg {
+    display: none;
+  }
+  .playable:has(#demo:not([hidden])) #liveInfo button,
+  .playable:has(#redeal:not([hidden])) #liveInfo button {
+    padding-inline: 0.48rem;
+  }
+}
 #count {
   pointer-events: auto;
   cursor: pointer;

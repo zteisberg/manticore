@@ -33,8 +33,8 @@ export function pod(step, size) {
         note,
         side,
         zone: i === 6 ? 'grave' : 'table',
-        x: i < 2 ? (i - 0.5) * 2.84 : (i - 3.5) * 2.43,
-        z: i < 2 ? 1.48 : 4.24,
+        gx: i < 2 ? (i === 0 ? 3 : 9) : (i - 2) * 3,
+        gy: i < 2 ? 0 : 2,
         tapped: i === 2 || (i === 0 && step >= 4),
         counters: i === 1 ? { [side % 3]: side } : undefined,
       })

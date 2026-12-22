@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-22 — Live-parity local game engine for Practice and Demo matches
+
+- Added an in-memory live-parity game engine (`src/local-game.js` with `LocalMatch`, `createPracticeMatch`, `createDemoMatch`, and `allocateTableSlot`) emitting the exact `Match.view()` state shape and implementing the full `window.trice.game` command surface (`moveCard`, `drawCards`, `undoDraw`, `shuffle`, `mulligan`, `rollDie`, `setCardAttr`, `flipCard`, `incCardCounter`, `setCardCounter`, `attachCard`, `createToken`, `createArrow`, `deleteArrow`, `incCounter`, `setCounter`, `setActivePhase`, `nextTurn`, `concede`, `dumpZone`, `changeZoneProperties`, `revealCards`, `revealRandomCards`, `say`).
+- Moved Demo showcase/pod battlefield cards (`src/showcase.js`, `src/pods.js`) onto designated `(gx, gy)` grid slots and wired Practice and Demo across `src/ui.js`, `src/menus.js`, `src/opening-hand.js`, `src/annotation.js`, and `src/style.css` to run through the unified live command, grid-slot/right-edge-expansion, context-menu, library-viewer, mana-counter, phase/turn, and match-log pipeline (keeping Demo flavor text separate from explicit annotations and forwarding Demo card artwork into Library Viewer and Revealed Cards).
+- Verified `dace6f2` merged onto `dc359f0` on `0.5.1`: 268/268 tests (including 6 new suites in `test/local-game.test.js`), desktop & web builds, Electron `Table ready` (exit 0), and an interactive Electron verification pass capturing Demo and Practice at `1536×900` and `1280×800` with zero footer overflow, zero console errors, aligned grid slots, all 20 battlefield context-menu actions, Library Viewer with artwork, Opening Hand modal, and token creation. No new Windows package.
+
 ### 2026-12-22 — Cursor-tracking arrow for card attach interaction
 
 - Added `cursorArrowCurve` and `drawArrowOriginGlow` in `src/arrows.js` and wired live attach-targeting feedback across `src/table.js`, `src/menus.js`, and `src/ui.js`: clicking **Attach to card…** now immediately stretches an animated glowing gold arrow from the source card to the cursor on `#arrowOverlay`, switches to a `crosshair` cursor, keeps a steady gold aura on the source card, and highlights both the arrow and hovered card in mint-teal (`#67e5ca`) when aiming at a valid battlefield target (including opponents’ face-down permanents).

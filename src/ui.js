@@ -62,7 +62,7 @@ import { version } from '../package.json'
 import { tabletop } from './table.js'
 import { createSharing } from './sharing.js'
 import { phases, beats, library } from './showcase.js'
-import { pod } from './pods.js'
+import { createDemoMatch, createPracticeMatch } from './local-game.js'
 import { layout, seatAt, accents, worldToGrid, fieldOffset, battlefieldFrame } from './layout.js'
 import {
   LAND_ROW,
@@ -87,7 +87,7 @@ import { animateMenuHair } from './menu-hair.js'
 import { createMenuMusic } from './menu-music.js'
 import { showCost, playerCounterRows } from './mana.js'
 import { panel, button, node } from './brew.js'
-import { startPractice, rotatePractice, castCommander, syncPracticeDeckTops } from './practice.js'
+import { castCommander, syncPracticeDeckTops } from './practice.js'
 import { shuffle as shuffleCards } from './commander.js'
 import { commanderMove, createOpeningHand } from './opening-hand.js'
 import { effectiveCardPt, tableMetaTargets } from './card-stats.js'
@@ -140,7 +140,6 @@ import {
   drawerView,
 } from './drawer.js'
 const sfx = createSfx({ panFor: (opts) => table?.soundPan(opts) ?? 0 })
-const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
 const phaseIcons = [
   RotateCcw,
@@ -308,6 +307,7 @@ let step = 0,
   activeSession = false,
   game = emptyTable(),
   live = false,
+  localMatch = null,
   table,
   lobby,
   menus,
@@ -327,7 +327,6 @@ let step = 0,
   drawerChatSignature = '',
   playmatGrid = loadPlaymatGrid(),
   commanderEntranceEnabled = loadCommanderEntranceEnabled(),
-  practiceSessionSeq = 0,
   board = loadBoard(),
   handSort = loadHandSortSettings(),
   handManualOrder = [],
@@ -654,7 +653,18 @@ async function getCardMetaOne(name) {
   if (!cardMetaCache.has(name)) await ensureCardMeta([{ name }], { forceRetry: true })
   return cardMetaCache.get(name) || null
 }
-const isChatAvailable = () => live && !!game.interactive
+const activeGameApi = () => (localMatch ? localMatch.api : window.trice.game)
+const gameApiProxy = new Proxy(
+  {},
+  {
+    get:
+      (_target, prop) =>
+      (...args) =>
+        activeGameApi()?.[prop]?.(...args),
+  },
+)
+const isServerGame = () => live && !!game.interactive
+const isChatAvailable = () => (live || Boolean(localMatch)) && !!game.interactive
 const isDrawerChatVisible = () =>
   !inMenu && !el('hud').hidden && drawerState.open && drawerState.chat && isChatAvailable()
 const isChatVisible = () => el('gameChatDialog').open || isDrawerChatVisible()
@@ -758,7 +768,13 @@ async function renderDrawer(card = previewCard, opts = {}) {
     active.attacking ? 'Attacking' : '',
     active.locked ? 'Doesn’t untap' : '',
     counts.length ? 'Counters: ' + counts.join(' / ') : '',
-    active.note && active.art == null ? `Note: ${active.note}` : '',
+    active.art != null
+      ? active.annotation
+        ? `Note: ${active.annotation}`
+        : ''
+      : active.note
+        ? `Note: ${active.note}`
+        : '',
   ].filter(Boolean)
   el('drawerStatus').hidden = !badges.length
   el('drawerStatus').textContent = badges.join(' · ')
@@ -909,13 +925,14 @@ function onPhaseClick(i) {
     return
   }
   lastPhaseClick = { phase: i, at: now }
-  if (game.phase !== i) runGameCmd(window.trice.game.setActivePhase(game.gameId, i))
+  if (game.phase !== i) runGameCmd(activeGameApi().setActivePhase(game.gameId, i))
 }
-const canPlay = () => !inMenu && live && !!game.interactive && !!game.started && !game.spectating
+const canPlay = () =>
+  !inMenu && (live || Boolean(localMatch)) && !!game.interactive && !!game.started && !game.spectating
 const isMyTurn = () => canControlTurn(game, canPlay())
 opening = createOpeningHand({
   el,
-  api: window.trice.game,
+  api: gameApiProxy,
   picture: (pic, card) => loadArt(pic, table.picture(card)),
   uid: () => 'practice' + uid++,
   refreshPractice: () => {
@@ -1111,6 +1128,7 @@ function menu() {
   opening.sync(null)
   deck = null
   live = false
+  localMatch = null
   activeSession = false
   inMenu = true
   privateHand = false
@@ -1270,19 +1288,25 @@ function render(instant = false) {
       portrait,
       player: p,
       seatIndex: idx,
-      editable: Boolean(deck || (playable && idx === 0)),
+      editable: Boolean((deck && localMatch) || (playable && idx === 0)),
       onFocus: () => table.focus(idx),
       onAdjustLife: (change) => {
+        if (playable && idx === 0) {
+          runGameCmd(activeGameApi().incCounter(game.gameId, p.lifeId ?? 0, change))
+          return
+        }
+        if (deck && localMatch) {
+          localMatch.adjustPlayerCounter(p.id, p.lifeId ?? 0, change)
+          return
+        }
         if (deck) {
           p.life += change
           render()
-          return
         }
-        runGameCmd(window.trice.game.incCounter(game.gameId, p.lifeId ?? 0, change))
       },
       onModifyLife: () => {
-        if (deck) el('practiceCounters').click()
-        else openLifeDialog()
+        if (playable && idx === 0) openLifeDialog()
+        else if (deck) el('practiceCounters').click()
       },
     })
     const numbers = box.querySelector('.numbers')
@@ -1307,7 +1331,7 @@ function render(instant = false) {
       n.textContent = num
       numbers.append(createElement(shape), n)
     }
-    if (deck && p.tax?.some(Boolean)) {
+    if (deck && p.tax?.length > 1 && p.tax.some(Boolean)) {
       const tax = node('span', 'Tax +' + p.tax.join(' / +'))
       tax.title = p.leaders.map((name, i) => name + ' +' + p.tax[i]).join('\n')
       numbers.append(tax)
@@ -1338,12 +1362,12 @@ function render(instant = false) {
         if (c.editable) {
           pill.onclick = (e) => {
             e.stopPropagation()
-            runGameCmd(window.trice.game.incCounter(game.gameId, c.id, e.shiftKey ? 5 : 1))
+            runGameCmd(activeGameApi().incCounter(game.gameId, c.id, e.shiftKey ? 5 : 1))
           }
           pill.oncontextmenu = (e) => {
             e.preventDefault()
             e.stopPropagation()
-            runGameCmd(window.trice.game.incCounter(game.gameId, c.id, e.shiftKey ? -5 : -1))
+            runGameCmd(activeGameApi().incCounter(game.gameId, c.id, e.shiftKey ? -5 : -1))
           }
           pill.onmousedown = (e) => {
             if (e.button === 1) {
@@ -1366,27 +1390,28 @@ function render(instant = false) {
   }
   arrangePlayers(summarySeat)
   previousLife = game.players.map((p) => p.life)
-  const interactive = live && !!game.interactive
-  const joinedMeta = interactive ? lobby?.state()?.joinedGames?.find((g) => g.id === game.gameId) : null
+  const serverGame = isServerGame()
+  const chatAvailable = isChatAvailable()
+  const joinedMeta = serverGame ? lobby?.state()?.joinedGames?.find((g) => g.id === game.gameId) : null
   const isHost = Boolean(joinedMeta && joinedMeta.hostId === joinedMeta.playerId)
   el('demo').hidden = live || !!deck
-  el('liveInfo').hidden = !live && !deck
+  el('liveInfo').hidden = !live && !deck && !localMatch
   el('redeal').hidden = !deck
   el('practiceEdit').hidden = !deck
   el('practiceCounters').hidden = !deck
   el('practiceSeat').hidden = !deck || deck.length < 2
-  el('loadGameDeck').hidden = !(interactive && !game.started && !game.spectating)
-  el('readyBtn').hidden = !(interactive && !game.started && !game.spectating)
-  el('forceStartBtn').hidden = !(interactive && !game.started && !game.spectating && isHost)
+  el('loadGameDeck').hidden = !(serverGame && !game.started && !game.spectating)
+  el('readyBtn').hidden = !(serverGame && !game.started && !game.spectating)
+  el('forceStartBtn').hidden = !(serverGame && !game.started && !game.spectating && isHost)
   el('untapBtn').hidden = !playable
   el('drawBtn').hidden = !playable
   el('shuffleBtn').hidden = !playable
   el('tokenBtn').hidden = !playable
   el('rollBtn').hidden = !playable
-  el('gameChatBtn').hidden = !interactive
-  syncDrawerVisibility({ forceChatScroll: reset })
+  el('gameChatBtn').hidden = !chatAvailable
+  syncDrawerVisibility({ forceChatScroll: false })
   el('moreActionsBtn').hidden = !playable
-  el('leaveGameBtn').hidden = !interactive
+  el('leaveGameBtn').hidden = !serverGame
   if (joinedMeta) {
     el('readyBtn').textContent = joinedMeta.ready ? 'Ready ✓' : 'Ready'
     el('readyBtn').setAttribute('aria-pressed', String(!!joinedMeta.ready))
@@ -1402,15 +1427,17 @@ function render(instant = false) {
   }
   el('status').textContent = deck
     ? 'Practice'
-    : !status.running && !status.standalone
-      ? 'Offline'
-      : interactive
-        ? game.started
-          ? 'Server · ' + total + ' seats'
-          : 'Lobby · ' + total + ' seats'
-        : game.started
-          ? 'Live · ' + total + ' seats'
-          : 'Waiting'
+    : localMatch
+      ? 'Demo'
+      : !status.running && !status.standalone
+        ? 'Offline'
+        : serverGame
+          ? game.started
+            ? 'Server · ' + total + ' seats'
+            : 'Lobby · ' + total + ' seats'
+          : game.started
+            ? 'Live · ' + total + ' seats'
+            : 'Waiting'
   icon('privacy', privateHand ? EyeOff : Eye)
   el('privacy').title = privateHand ? 'Show your hand (P)' : 'Hide your hand for screen sharing (P)'
   el('privacy').setAttribute('aria-pressed', String(privateHand))
@@ -1437,7 +1464,7 @@ function render(instant = false) {
     instant,
   )
   menus?.syncAttach?.()
-  opening.sync(game, !!deck, privateHand)
+  opening.sync(game, false, privateHand)
 }
 function pause() {
   clearTimeout(autotimer)
@@ -1455,13 +1482,16 @@ function schedule() {
 }
 function advance(by) {
   if (live || deck || inMenu) return
-  const prev = game
   step = (step + by + beats.length) % beats.length
-  game = showcase(step)
-  render()
-  const change = tableTransition(prev, game)
-  if (change) turnNotice.show(game, change)
-  sfx.play(change?.cue ?? 'play')
+  const seats = Number(el('count').value)
+  const key = localMatch?.mode === 'demo' ? localMatch.key : `demo-${seats}`
+  localMatch = createDemoMatch(step, seats, {
+    key,
+    onUpdate: () => syncLocalMatch(),
+  })
+  lastLogId = 0
+  lastRevealId = 0
+  syncLocalMatch({ fromDemoBeat: true })
   toast(beats[step])
 }
 function edit() {
@@ -1475,7 +1505,7 @@ function tap(card) {
     if (card.ownerId !== game.meId) return
     sfx.play(card.tapped ? 'untap' : 'tap', { local: true, uid: card.uid })
     runGameCmd(
-      window.trice.game.setCardAttr(game.gameId, {
+      activeGameApi().setCardAttr(game.gameId, {
         zone: 'table',
         cardId: card.cardId,
         attribute: 'AttrTapped',
@@ -1541,7 +1571,7 @@ function moveCards(cards, target, point = null) {
         echoCount: moves.length,
       })
       const results = await Promise.all(
-        moves.map((opts) => runGameCmd(window.trice.game.moveCard(gameId, opts))),
+        moves.map((opts) => runGameCmd(activeGameApi().moveCard(gameId, opts))),
       )
       if (!results.every((res) => res?.ok)) return
       if (crossPlayer) toast(transferNote(moves.length))
@@ -1712,7 +1742,7 @@ function dblclickMany(cards) {
       }
       for (const c of owned) {
         runGameCmd(
-          window.trice.game.setCardAttr(game.gameId, {
+          activeGameApi().setCardAttr(game.gameId, {
             zone: 'table',
             cardId: c.cardId,
             attribute: 'AttrTapped',
@@ -1744,7 +1774,7 @@ function dblclickMany(cards) {
       for (const c of activeOwned) {
         const { x, y } = liveTableCoordsForPlay(c, { meta: lookupCachedMeta(c) })
         runGameCmd(
-          window.trice.game.moveCard(game.gameId, {
+          activeGameApi().moveCard(game.gameId, {
             startPlayerId: game.meId,
             startZone: c.zone,
             cardId: c.cardId,
@@ -1774,7 +1804,7 @@ function dblclick(card) {
         const { x, y } = liveTableCoordsForPlay(current, { meta: lookupCachedMeta(current) })
         sfx.play('play', { local: true })
         runGameCmd(
-          window.trice.game.moveCard(game.gameId, {
+          activeGameApi().moveCard(game.gameId, {
             startPlayerId: game.meId,
             startZone: current.zone,
             cardId: current.cardId,
@@ -1825,7 +1855,7 @@ function draw(side) {
   if (canPlay()) {
     if (side !== 0) return
     sfx.play('draw', { local: true, side })
-    runGameCmd(window.trice.game.drawCards(game.gameId, 1))
+    runGameCmd(activeGameApi().drawCards(game.gameId, 1))
     return
   }
   if (!edit()) return
@@ -1852,13 +1882,13 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
       existing?.id != null && (!color?.hex || existing.color?.toLowerCase() === color.hex.toLowerCase())
     sfx.play(deleting ? 'arrowClear' : 'arrow', { local: true, uid: a.uid })
     if (deleting) {
-      runGameCmd(window.trice.game.deleteArrow(game.gameId, existing.id))
+      runGameCmd(activeGameApi().deleteArrow(game.gameId, existing.id))
     } else {
       if (existing?.id != null) {
-        runGameCmd(window.trice.game.deleteArrow(game.gameId, existing.id))
+        runGameCmd(activeGameApi().deleteArrow(game.gameId, existing.id))
       }
       runGameCmd(
-        window.trice.game.createArrow(game.gameId, {
+        activeGameApi().createArrow(game.gameId, {
           startPlayerId: a.ownerId,
           startZone: a.zone,
           startCardId: a.cardId,
@@ -1886,7 +1916,8 @@ const pendingArrowDeletes = new Set()
 function canDeleteArrow(a) {
   if (!a) return false
   if (canPlay()) {
-    return a.ownerId === game.meId && a.id != null && !pendingArrowDeletes.has(`${game.gameId}:${a.id}`)
+    const ownedOrLocal = Boolean(localMatch) || a.ownerId === game.meId
+    return ownedOrLocal && a.id != null && !pendingArrowDeletes.has(`${game.gameId}:${a.id}`)
   }
   return !live && !inMenu
 }
@@ -1896,9 +1927,7 @@ function deleteArrow(a) {
     const key = `${game.gameId}:${a.id}`
     pendingArrowDeletes.add(key)
     sfx.play('arrowClear', { local: true })
-    runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id)).finally(() =>
-      pendingArrowDeletes.delete(key),
-    )
+    runGameCmd(activeGameApi().deleteArrow(game.gameId, a.id)).finally(() => pendingArrowDeletes.delete(key))
     return true
   }
   if (!edit()) return false
@@ -1916,7 +1945,7 @@ function clearArrows() {
     for (const a of mine) {
       const key = `${game.gameId}:${a.id}`
       pendingArrowDeletes.add(key)
-      runGameCmd(window.trice.game.deleteArrow(game.gameId, a.id)).finally(() =>
+      runGameCmd(activeGameApi().deleteArrow(game.gameId, a.id)).finally(() =>
         pendingArrowDeletes.delete(key),
       )
     }
@@ -1954,7 +1983,7 @@ async function requestSideboardDump() {
   lastSbDumpKey = key
   lastSbDumpAt = now
   try {
-    await window.trice.game.dumpZone(game.gameId, {
+    await activeGameApi().dumpZone(game.gameId, {
       playerId: game.meId,
       zoneName: 'sb',
       numberCards: -1,
@@ -2015,7 +2044,7 @@ function refreshZones() {
             .filter(({ card }) => !card.hidden)
             .sort((a, b) => b.id - a.id)
           for (const { id } of toMove) {
-            const res = await runGameCmd(window.trice.game.moveCard(game.gameId, commanderMove(game, id)))
+            const res = await runGameCmd(activeGameApi().moveCard(game.gameId, commanderMove(game, id)))
             if (!res?.ok) break
           }
         } finally {
@@ -2187,7 +2216,7 @@ function inspect(card, img) {
               y: extra.y,
             })
             return runGameCmd(
-              window.trice.game.moveCard(game.gameId, {
+              activeGameApi().moveCard(game.gameId, {
                 startPlayerId: game.meId,
                 startZone: current.zone,
                 cardId: current.cardId,
@@ -2204,7 +2233,7 @@ function inspect(card, img) {
         )
       }
       return runGameCmd(
-        window.trice.game.moveCard(game.gameId, {
+        activeGameApi().moveCard(game.gameId, {
           startPlayerId: game.meId,
           startZone: card.zone,
           cardId: card.cardId,
@@ -2221,7 +2250,7 @@ function inspect(card, img) {
       action(card.tapped ? 'Untap' : 'Tap', () => tap(card))
       action(card.attacking ? 'Stop attacking' : 'Attack', () =>
         runGameCmd(
-          window.trice.game.setCardAttr(game.gameId, {
+          activeGameApi().setCardAttr(game.gameId, {
             zone: 'table',
             cardId: card.cardId,
             attribute: 'AttrAttacking',
@@ -2231,7 +2260,7 @@ function inspect(card, img) {
       )
       action(card.faceDown ? 'Flip face up' : 'Flip face down', () =>
         runGameCmd(
-          window.trice.game.flipCard(game.gameId, {
+          activeGameApi().flipCard(game.gameId, {
             zone: 'table',
             cardId: card.cardId,
             faceDown: !card.faceDown,
@@ -2249,7 +2278,7 @@ function inspect(card, img) {
         card.locked ? 'Allow untap' : 'Doesn’t untap',
         () =>
           runGameCmd(
-            window.trice.game.setCardAttr(game.gameId, {
+            activeGameApi().setCardAttr(game.gameId, {
               zone: 'table',
               cardId: card.cardId,
               attribute: 'AttrDoesntUntap',
@@ -2264,7 +2293,7 @@ function inspect(card, img) {
         '+ Counter',
         () =>
           runGameCmd(
-            window.trice.game.incCardCounter(game.gameId, {
+            activeGameApi().incCardCounter(game.gameId, {
               zone: 'table',
               cardId: card.cardId,
               counterId: 0,
@@ -2277,7 +2306,7 @@ function inspect(card, img) {
         '− Counter',
         () =>
           runGameCmd(
-            window.trice.game.incCardCounter(game.gameId, {
+            activeGameApi().incCardCounter(game.gameId, {
               zone: 'table',
               cardId: card.cardId,
               counterId: 0,
@@ -2301,7 +2330,8 @@ function inspect(card, img) {
       ptInput.defaultValue = initialPt
       const noteInput = document.createElement('input')
       noteInput.placeholder = 'Annotation…'
-      noteInput.value = card.note || ''
+      const initialNote = card.art != null ? card.annotation || '' : card.note || ''
+      noteInput.value = initialNote
       const saveBtn = document.createElement('button')
       saveBtn.type = 'submit'
       saveBtn.textContent = 'Set P/T & note'
@@ -2310,7 +2340,7 @@ function inspect(card, img) {
         d.close()
         if (ptInput.value.trim() !== ptInput.defaultValue) {
           await runGameCmd(
-            window.trice.game.setCardAttr(game.gameId, {
+            activeGameApi().setCardAttr(game.gameId, {
               zone: 'table',
               cardId: card.cardId,
               attribute: 'AttrPT',
@@ -2318,9 +2348,9 @@ function inspect(card, img) {
             }),
           )
         }
-        if (noteInput.value !== (card.note || '')) {
+        if (noteInput.value !== initialNote) {
           await runGameCmd(
-            window.trice.game.setCardAttr(game.gameId, {
+            activeGameApi().setCardAttr(game.gameId, {
               zone: 'table',
               cardId: card.cardId,
               attribute: 'AttrAnnotation',
@@ -2343,7 +2373,7 @@ function inspect(card, img) {
           'Reveal to all',
           () =>
             runGameCmd(
-              window.trice.game.revealCards(game.gameId, {
+              activeGameApi().revealCards(game.gameId, {
                 zoneName: 'hand',
                 cardId: card.cardId,
               }),
@@ -2419,9 +2449,12 @@ el('reset').onclick = () => {
   clearPreview()
   resetHandManualOrder()
   step = 0
-  game = showcase(0)
+  const seats = Number(el('count').value)
+  localMatch = createDemoMatch(0, seats, {
+    onUpdate: () => syncLocalMatch(),
+  })
   table.reset()
-  render(true)
+  syncLocalMatch({ reset: true, instant: true, fromDemoBeat: true })
   toast('Demo reset')
 }
 el('sound').onclick = () => {
@@ -2560,7 +2593,7 @@ window.onkeydown = (e) => {
       e.preventDefault()
       for (const c of tableTargets) {
         runGameCmd(
-          window.trice.game.incCardCounter(game.gameId, {
+          activeGameApi().incCardCounter(game.gameId, {
             zone: 'table',
             cardId: c.cardId,
             counterId: 0,
@@ -2572,7 +2605,7 @@ window.onkeydown = (e) => {
       e.preventDefault()
       for (const c of tableTargets) {
         runGameCmd(
-          window.trice.game.incCardCounter(game.gameId, {
+          activeGameApi().incCardCounter(game.gameId, {
             zone: 'table',
             cardId: c.cardId,
             counterId: 0,
@@ -2593,17 +2626,7 @@ window.onkeydown = (e) => {
       el('full').click()
       return
     }
-    if (deck && key === 'l') {
-      e.preventDefault()
-      el('practiceCounters').click()
-      return
-    }
-    if (deck && key === 'd') {
-      e.preventDefault()
-      draw(0)
-      return
-    }
-    if (key === 'f3' && (deck || canPlay())) {
+    if (key === 'f3' && canPlay()) {
       e.preventDefault()
       browse(0, 'stack')
       return
@@ -2614,7 +2637,7 @@ window.onkeydown = (e) => {
       el('untapBtn').click()
     } else if (key === 'd' && e.shiftKey) {
       e.preventDefault()
-      runGameCmd(window.trice.game.undoDraw(game.gameId))
+      runGameCmd(activeGameApi().undoDraw(game.gameId))
     } else if (key === 'd') {
       e.preventDefault()
       el('drawBtn').click()
@@ -2660,7 +2683,7 @@ window.onkeydown = (e) => {
       e.preventDefault()
       for (const c of ownTargets) {
         runGameCmd(
-          window.trice.game.moveCard(game.gameId, {
+          activeGameApi().moveCard(game.gameId, {
             startPlayerId: game.meId,
             startZone: c.zone,
             cardId: c.cardId,
@@ -2676,7 +2699,7 @@ window.onkeydown = (e) => {
       e.preventDefault()
       for (const c of ownTargets) {
         runGameCmd(
-          window.trice.game.moveCard(game.gameId, {
+          activeGameApi().moveCard(game.gameId, {
             startPlayerId: game.meId,
             startZone: c.zone,
             cardId: c.cardId,
@@ -2693,7 +2716,7 @@ window.onkeydown = (e) => {
       for (const c of ownTargets) {
         if (c.zone !== 'table') continue
         runGameCmd(
-          window.trice.game.incCardCounter(game.gameId, {
+          activeGameApi().incCardCounter(game.gameId, {
             zone: 'table',
             cardId: c.cardId,
             counterId: 0,
@@ -2706,7 +2729,7 @@ window.onkeydown = (e) => {
       for (const c of ownTargets) {
         if (c.zone !== 'table') continue
         runGameCmd(
-          window.trice.game.incCardCounter(game.gameId, {
+          activeGameApi().incCardCounter(game.gameId, {
             zone: 'table',
             cardId: c.cardId,
             counterId: 0,
@@ -2742,7 +2765,7 @@ window.onkeydown = (e) => {
         toast(notYourTurnToast(game))
         return
       }
-      if (game.phase !== phaseKey) runGameCmd(window.trice.game.setActivePhase(game.gameId, phaseKey))
+      if (game.phase !== phaseKey) runGameCmd(activeGameApi().setActivePhase(game.gameId, phaseKey))
       return
     }
     if (key === 'tab') {
@@ -2753,7 +2776,7 @@ window.onkeydown = (e) => {
     if (key === 'f11' || key === 'f12') {
       e.preventDefault()
       const me = game.players[0]
-      if (me) runGameCmd(window.trice.game.incCounter(game.gameId, me.lifeId ?? 0, key === 'f12' ? 1 : -1))
+      if (me) runGameCmd(activeGameApi().incCounter(game.gameId, me.lifeId ?? 0, key === 'f12' ? 1 : -1))
       return
     }
     if (isConcedeShortcut(e)) {
@@ -2855,33 +2878,22 @@ function updateSources() {
   if (status.errors)
     el('connection').textContent = 'Some events could not be read. Rejoin the game to resync.'
 }
-function follow(data, reset = false) {
+function applyGameSnapshot(next, { reset = false, instant = false } = {}) {
   const last = game
-  opening.prune(data.games)
-  if (live && data.errors > (status.errors || 0)) toast('Missed a game event · Rejoin to resync')
-  status = data
-  updateSources()
-  if (!live) return
   if (
     inspecting &&
     !(
-      (inspecting.zone === 'deck' &&
-        data.current?.players?.[inspecting.side]?.deckTop?.name === inspecting.name) ||
-      data.current?.cards.some(
+      (inspecting.zone === 'deck' && next?.players?.[inspecting.side]?.deckTop?.name === inspecting.name) ||
+      next?.cards.some(
         (c) =>
           c.uid === inspecting.uid &&
           ((!c.hidden && c.name === inspecting.name) ||
-            (c.faceDown && c.ownerId === data.current?.meId && c.zone === 'table')),
+            (c.faceDown && c.ownerId === next?.meId && c.zone === 'table')),
       )
     )
   )
     el('details').close()
-  if (!data.running && !data.standalone) {
-    menu()
-    toast('Session ended · Back to menu')
-    return
-  }
-  game = data.current || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [], reveals: [] }
+  game = next || { phase: -1, active: -1, players: [], cards: [], arrows: [], log: [], reveals: [] }
   if (el('mirrorDialog').open) {
     sharing.update()
     return
@@ -2943,7 +2955,7 @@ function follow(data, reset = false) {
     commanderOverlay.clear()
     turnNotice.clear()
   }
-  render(reset || last.key !== game.key)
+  render(instant || reset || last.key !== game.key)
   for (const cast of commanderCasts) commanderOverlay.enqueue(cast)
   if (pendingPeekUid) {
     const peeked = game.cards?.find((c) => c.uid === pendingPeekUid && c.peeked && c.name)
@@ -2954,9 +2966,28 @@ function follow(data, reset = false) {
     }
   }
 }
+function syncLocalMatch({ reset = false, instant = false, fromDemoBeat = false } = {}) {
+  if (!localMatch) return
+  if (!fromDemoBeat && playing) pause()
+  applyGameSnapshot(localMatch.view(), { reset, instant })
+}
+function follow(data, reset = false) {
+  opening.prune(data.games)
+  if (live && data.errors > (status.errors || 0)) toast('Missed a game event · Rejoin to resync')
+  status = data
+  updateSources()
+  if (!live) return
+  if (!data.running && !data.standalone) {
+    menu()
+    toast('Session ended · Back to menu')
+    return
+  }
+  applyGameSnapshot(data.current, { reset })
+}
 function watch(data) {
   pause()
   deck = null
+  localMatch = null
   inMenu = false
   live = true
   activeSession = true
@@ -2968,7 +2999,6 @@ function demo() {
   sharing.stop()
   pause()
   commanderOverlay.clear()
-  commanderTracker.reset('demo')
   deck = null
   live = false
   inMenu = false
@@ -2983,7 +3013,6 @@ function practice() {
   if (!deck) return
   pause()
   commanderOverlay.clear()
-  commanderTracker.reset(`practice-${++practiceSessionSeq}`)
   turnNotice.clear()
   clearPreview()
   live = false
@@ -2993,9 +3022,12 @@ function practice() {
   resetHandManualOrder()
   updateMenu()
   step = 0
-  game = startPractice(deck, () => 'practice' + uid++, Number(el('count').value))
+  localMatch = createPracticeMatch(deck, {
+    seats: Number(el('count').value),
+    onUpdate: () => syncLocalMatch(),
+  })
   table.reset()
-  render(true)
+  syncLocalMatch({ reset: true, instant: true })
   updateSources()
   el('connect').close()
   sfx.play('shuffle')
@@ -3008,16 +3040,11 @@ function launchPractice(decks, recordId = null) {
   practice()
 }
 el('practiceSeat').onclick = () => {
-  if (!deck || deck.length < 2) return
+  if (!deck || deck.length < 2 || !localMatch) return
   clearPreview()
   resetHandManualOrder()
-  const prev = { ...game }
-  rotatePractice(game)
   table.reset()
-  render(true)
-  const change = tableTransition(prev, game)
-  turnNotice.show(game, change)
-  sfx.play(change.cue)
+  localMatch.rotateSeat()
 }
 el('practiceEdit').onclick = () => {
   deckEditor.open(practiceRecordId ? { recordId: practiceRecordId } : null)
@@ -3026,12 +3053,13 @@ el('practiceCounters').onclick = () => {
   const { row, heading, line } = panel('Life & commander tax')
   for (const p of game.players) {
     heading(p.name)
-    const counter = (label, obj, k, step) => {
-      const value = node('strong', String(obj[k]))
+    const counter = (label, initial, step, onChange) => {
+      let current = initial
+      const value = node('strong', String(current))
       function change(delta) {
-        obj[k] = step === 2 ? Math.max(0, obj[k] + delta) : obj[k] + delta
-        value.textContent = obj[k]
-        render()
+        current = step === 2 ? Math.max(0, current + delta) : current + delta
+        value.textContent = current
+        onChange(delta)
       }
       row(
         node('span', label),
@@ -3040,8 +3068,10 @@ el('practiceCounters').onclick = () => {
         button('+' + step, () => change(step), `Increase ${label} by ${step}`),
       )
     }
-    counter('Life', p, 'life', 1)
-    p.leaders?.forEach((name, i) => counter(name, p.tax, i, 2))
+    counter('Life', p.life, 1, (delta) => localMatch?.adjustPlayerCounter(p.id, p.lifeId ?? 0, delta))
+    p.leaders?.forEach((name, i) =>
+      counter(name, p.tax?.[i] ?? 0, 2, (delta) => localMatch?.adjustCommanderTax(p.id, i, delta)),
+    )
   }
   line(
     'Playing a commander from the command zone adds two to its next tax. Adjust here for moves that were not casts.',
@@ -3105,19 +3135,19 @@ el('nextPhaseBtn').onclick = () => {
   if (!canPlay()) return
   if (!isMyTurn()) return toast(notYourTurnToast(game))
   const next = game.phase + 1
-  if (next >= phases.length) runGameCmd(window.trice.game.nextTurn(game.gameId))
-  else runGameCmd(window.trice.game.setActivePhase(game.gameId, next))
+  if (next >= phases.length) runGameCmd(activeGameApi().nextTurn(game.gameId))
+  else runGameCmd(activeGameApi().setActivePhase(game.gameId, next))
 }
 el('nextTurnBtn').onclick = () => {
   if (!canPlay()) return
   if (!canPassTurn(game, true)) return toast(notYourTurnToast(game))
-  runGameCmd(window.trice.game.nextTurn(game.gameId))
+  runGameCmd(activeGameApi().nextTurn(game.gameId))
 }
 el('untapBtn').onclick = () => {
   if (!canPlay()) return
   sfx.play('untapAll', { local: true })
   runGameCmd(
-    window.trice.game.setCardAttr(game.gameId, {
+    activeGameApi().setCardAttr(game.gameId, {
       zone: 'table',
       attribute: 'AttrTapped',
       value: '0',
@@ -3127,12 +3157,12 @@ el('untapBtn').onclick = () => {
 el('drawBtn').onclick = () => {
   if (!canPlay()) return
   sfx.play('draw', { local: true })
-  runGameCmd(window.trice.game.drawCards(game.gameId, 1))
+  runGameCmd(activeGameApi().drawCards(game.gameId, 1))
 }
 el('shuffleBtn').onclick = () => {
   if (!canPlay()) return
   sfx.play('shuffle', { local: true })
-  runGameCmd(window.trice.game.shuffle(game.gameId))
+  runGameCmd(activeGameApi().shuffle(game.gameId))
 }
 let counterDialogState = { id: 0, label: 'life', base: 40 }
 function syncCounterDialog(nextVal) {
@@ -3200,7 +3230,7 @@ el('lifeForm').onsubmit = (e) => {
   if (!Number.isFinite(nextVal)) return
   el('lifeDialog').close()
   if (nextVal !== counterDialogState.base) {
-    runGameCmd(window.trice.game.setCounter(game.gameId, counterDialogState.id, nextVal))
+    runGameCmd(activeGameApi().setCounter(game.gameId, counterDialogState.id, nextVal))
   }
 }
 function syncDicePresets() {
@@ -3229,7 +3259,7 @@ el('rollForm').onsubmit = (e) => {
   const sides = Math.max(2, Math.min(1000, Number(el('rollSides').value) || 20))
   const count = Math.max(1, Math.min(20, Number(el('rollCount').value) || 1))
   el('rollDialog').close()
-  runGameCmd(window.trice.game.rollDie(game.gameId, sides, count))
+  runGameCmd(activeGameApi().rollDie(game.gameId, sides, count))
 }
 el('tokenBtn').onclick = () => menus?.openTokenDialog()
 async function sendTableChat(inputEl) {
@@ -3237,7 +3267,7 @@ async function sendTableChat(inputEl) {
   const msg = inputEl.value.trim()
   if (!msg) return
   inputEl.value = ''
-  await runGameCmd(window.trice.game.say(game.gameId, msg))
+  await runGameCmd(activeGameApi().say(game.gameId, msg))
 }
 el('gameChatBtn').onclick = () => {
   unreadChat = false
@@ -3285,17 +3315,17 @@ el('moreActionsBtn').onclick = () => {
 el('actDrawBtn').onclick = () => {
   if (!canPlay()) return
   el('tableActionsDialog').close()
-  runGameCmd(window.trice.game.drawCards(game.gameId, Number(el('actDrawNum').value) || 1))
+  runGameCmd(activeGameApi().drawCards(game.gameId, Number(el('actDrawNum').value) || 1))
 }
 el('actMullBtn').onclick = () => {
   if (!canPlay()) return
   el('tableActionsDialog').close()
-  runGameCmd(window.trice.game.mulligan(game.gameId, Number(el('actMullNum').value)))
+  runGameCmd(activeGameApi().mulligan(game.gameId, Number(el('actMullNum').value)))
 }
 el('actUndoDraw').onclick = () => {
   if (!canPlay()) return
   el('tableActionsDialog').close()
-  runGameCmd(window.trice.game.undoDraw(game.gameId))
+  runGameCmd(activeGameApi().undoDraw(game.gameId))
 }
 el('actAlwaysRevealTop').onclick = () => {
   if (!canPlay()) return
@@ -3310,12 +3340,12 @@ el('actAlwaysLookTop').onclick = () => {
 el('actRevealHand').onclick = () => {
   if (!canPlay()) return
   el('tableActionsDialog').close()
-  runGameCmd(window.trice.game.revealCards(game.gameId, { zoneName: 'hand' }))
+  runGameCmd(activeGameApi().revealCards(game.gameId, { zoneName: 'hand' }))
 }
 el('actRevealRandomHand').onclick = () => {
   if (!canPlay()) return
   el('tableActionsDialog').close()
-  runGameCmd(window.trice.game.revealCards(game.gameId, { zoneName: 'hand', cardId: -2 }))
+  runGameCmd(activeGameApi().revealCards(game.gameId, { zoneName: 'hand', cardId: -2 }))
 }
 let concedeDialogState = null
 function syncConcedeDialog() {
@@ -3360,7 +3390,7 @@ el('concedeConfirm').onclick = () => {
   el('concedeDialog').close()
   if (!pending || !canPlay() || game.gameId !== pending.gameId) return
   if (Boolean(game.players[0]?.conceded) !== pending.unconcede) return
-  runGameCmd(window.trice.game.concede(game.gameId, pending.unconcede))
+  runGameCmd(activeGameApi().concede(game.gameId, pending.unconcede))
 }
 el('actConcede').onclick = () => {
   if (!canPlay()) return
@@ -3505,7 +3535,7 @@ async function start() {
       hoveredCard = card
       if (canSeeCardFace(card)) renderDrawer(card)
     },
-    live: () => live,
+    live: () => live || Boolean(localMatch),
     art: (card, img) => {
       if (el('library').open || el('openingHand').open) {
         for (const pic of document.querySelectorAll(
@@ -3527,7 +3557,7 @@ async function start() {
         el('preview').querySelector('img').src = img.src
       commanderOverlay.updateArt(card, img)
     },
-    editable: () => !live || canPlay(),
+    editable: () => canPlay() || (!live && !localMatch && !inMenu),
     cardMeta: lookupCachedMeta,
     selectingByTouch,
     playmatGrid,
@@ -3641,6 +3671,7 @@ async function start() {
     el,
     toast,
     getGame: () => game,
+    getGameApi: activeGameApi,
     canPlay,
     runGameCmd,
     getTable: () => table,
@@ -3648,7 +3679,7 @@ async function start() {
     tap,
     moveCards,
     playCards,
-    isLive: () => live,
+    isLive: () => live || Boolean(localMatch),
     getCardMeta: lookupCachedMeta,
     withHandPlayMeta,
     browse,
