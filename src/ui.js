@@ -3458,6 +3458,20 @@ async function start() {
       el('camera').title = `Camera: ${name} · Click to cycle angles (C)`
     },
   })
+  if (table.supportsDetail) {
+    const option = el('optDetail')
+    el('detailRow').hidden = false
+    try {
+      option.checked = localStorage.getItem('manticore:detail') === '1'
+    } catch {}
+    table.setDetail(option.checked)
+    option.onchange = () => {
+      table.setDetail(option.checked)
+      try {
+        localStorage.setItem('manticore:detail', option.checked ? '1' : '0')
+      } catch {}
+    }
+  }
   setupPlaymats(el('playmats'), table.initialPlaymat, table.setPlaymat)
   sleeveUi = setupSleeveSettings(
     {

@@ -97,11 +97,13 @@ export async function tabletop(canvas, events) {
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) bloom.dispose()
     })
+  let detailed = false
   function renderTable() {
     const glow = bloom && (room.hasBloom || arcs.size || previewArc)
-    if (glow) bloom.prepare(scene, camera, room.setDepth)
+    const useDepth = glow || (detailed && room.hasScenery)
+    if (useDepth) bloom.prepare(scene, camera, room.setDepth)
     renderer.render(scene, camera)
-    if (glow) bloom.composite()
+    if (useDepth) bloom.composite(camera, !!glow)
   }
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
@@ -2085,6 +2087,11 @@ export async function tabletop(canvas, events) {
     selected: selectedCards,
     clearSelection,
     initialPlaymat: playmat,
+    supportsDetail: !!bloom,
+    setDetail(enabled) {
+      detailed = !!bloom && enabled
+      bloom?.setOcclusion(detailed)
+    },
     setPlaymat: room.select,
     setPlaymatGrid: (enabled) => {
       playmatEnabled = Boolean(enabled)

@@ -324,6 +324,9 @@ export function sceneSetting(scene, centerZ) {
     get setDepth() {
       return setDepth
     },
+    get hasScenery() {
+      return !!maps
+    },
     get hasBloom() {
       return hasBloom
     },

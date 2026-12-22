@@ -1,3 +1,4 @@
+import { groundOcclusion } from './occlusion.js'
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 
@@ -145,9 +146,16 @@ export function createBloom(renderer) {
       originals.clear()
     }
   }
-  function compositeLight() {
+  let ao
+  function compositeLight(camera, glow = true) {
     const clear = renderer.autoClear
     try {
+      if (ao) {
+        renderer.autoClear = false
+        ao.render(draw, hdr, camera)
+        renderer.autoClear = clear
+      }
+      if (!glow) return
       draw(extract, near)
       draw(soften, mid)
       draw(spread, far)
@@ -159,7 +167,19 @@ export function createBloom(renderer) {
     }
   }
   function dispose() {
+    ao?.dispose()
     for (const item of [...targets, extract, soften, spread, composite, quad]) item.dispose()
   }
-  return { prepare, composite: compositeLight, dispose }
+  return {
+    prepare,
+    composite: compositeLight,
+    dispose,
+    setOcclusion(enabled) {
+      if (enabled) ao ??= groundOcclusion()
+      else {
+        ao?.dispose()
+        ao = null
+      }
+    },
+  }
 }
