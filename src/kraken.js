@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { mesh } from './paint.js'
-import { reflections } from './model-materials.js'
 
 const { PI, sin, cos } = Math
 const tau = 2 * PI
@@ -85,11 +84,11 @@ const arms = [
   ],
 ]
 
-function skin() {
+function skin(envMap) {
   const material = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.49,
-    envMap: reflections(),
+    envMap,
     envMapIntensity: 0.52,
   })
   // Fine chromatophores stay registered to the skin as the arms bend.
@@ -123,7 +122,7 @@ function skin() {
   return material
 }
 
-function tentacles(root, onTap, strike) {
+function tentacles(root, onTap, strike, probe) {
   const xyz = [],
     colors = [],
     index = [],
@@ -220,7 +219,7 @@ function tentacles(root, onTap, strike) {
   g.setAttribute('rest', rest)
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   g.setIndex(index)
-  const armsMesh = mesh(root, g, skin())
+  const armsMesh = mesh(root, g, skin(probe))
   armsMesh.name = 'Kraken tentacles'
   armsMesh.frustumCulled = false
   const rotation = new T.Quaternion()
@@ -293,14 +292,14 @@ function mantle() {
   return g
 }
 
-export function kraken(parent, { tick, onTap }) {
+export function kraken(parent, { tick, onTap }, probe) {
   const root = new T.Group(),
     head = new T.Group()
   root.name = 'Kraken'
   root.position.set(12.09, 0, -5.68)
   parent.add(root)
   root.add(head)
-  mesh(head, mantle(), skin()).name = 'Kraken mantle'
+  mesh(head, mantle(), skin(probe)).name = 'Kraken mantle'
   const dark = new T.MeshStandardMaterial({ color: 0x290b2c, roughness: 0.49 })
   const gold = new T.MeshStandardMaterial({
     color: 0xffbd2b,
@@ -327,7 +326,7 @@ export function kraken(parent, { tick, onTap }) {
     age = Math.min(age, Math.max(0, 2.35 - age))
   }
   onTap(head, 1.03, 0, strike)
-  const wave = tentacles(root, onTap, strike)
+  const wave = tentacles(root, onTap, strike, probe)
   tick.push((time, dt, elapsed) => {
     age += elapsed
     const u = Math.min(1, age / 2.35)

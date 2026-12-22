@@ -32,33 +32,48 @@ export async function loadDetails(id) {
   return () => Object.fromEntries(files.map((name, i) => [name, texture(images[i])]))
 }
 
-// A small HDR reflection probe for the scenery only. Soft sky, dark ground,
-// a warm window and cool strip of rim light in the polished metal, water and ice.
-let probe
-export function reflections() {
-  if (probe) return probe
+// Three builds and caches the PMREM for a standard material's equirectangular
+// map. Disposing the source on a mat switch also releases its filtered cube.
+export function reflections({ key, rim, probe: [sky, ground, horizon] }) {
   const w = 256,
-    h = 128,
-    data = new Uint16Array(w * h * 4)
-  for (let y = 0; y < h; y++)
+    h = 128
+  const data = new Uint16Array(w * h * 4)
+  const rgb = (hex) => new T.Vector3().setFromColor(new T.Color(hex))
+  const upper = rgb(sky),
+    lower = rgb(ground),
+    band = rgb(horizon)
+  const sun = rgb(key[0]),
+    back = rgb(rim[0])
+  const axis = new T.Vector3(...key[2]).normalize(),
+    edge = new T.Vector3(...rim[2]).normalize()
+  const ray = new T.Vector3(),
+    light = new T.Vector3()
+  for (let y = 0; y < h; y++) {
+    const latitude = Math.PI * ((y + 0.5) / h - 0.5)
+    const height = Math.sin(latitude),
+      radius = Math.cos(latitude)
+    const blend = T.MathUtils.smoothstep(height, -0.18, 0.68)
+    const bounce = Math.exp(-32 * (height + 0.08) ** 2)
     for (let x = 0; x < w; x++) {
-      const u = x / w,
-        v = y / h
-      const sky = T.MathUtils.smoothstep(v, 0.42, 0.74)
-      const key = 10 * Math.exp(-((u - 0.3) ** 2 * 420 + (v - 0.68) ** 2 * 64))
-      const rim = 7.5 * Math.exp(-((u - 0.87) ** 2 * 1800 + (v - 0.58) ** 2 * 30))
-      const values = [
-        0.06 + sky * 0.52 + key * 1.08 + rim * 0.52,
-        0.05 + sky * 0.68 + key * 0.86 + rim * 0.82,
-        0.05 + sky * 0.94 + key * 0.54 + rim * 1.05,
-        1,
-      ]
-      data.set(values.map(T.DataUtils.toHalfFloat), (y * w + x) * 4)
+      const azimuth = 2 * Math.PI * ((x + 0.5) / w - 0.5)
+      ray.set(radius * Math.cos(azimuth), height, radius * Math.sin(azimuth))
+      light
+        .copy(lower)
+        .lerp(upper, blend)
+        .addScaledVector(band, bounce)
+        .addScaledVector(sun, 9 * key[1] * Math.exp(34 * (axis.dot(ray) - 1)))
+        .addScaledVector(back, 14 * rim[1] * Math.exp(18 * (edge.dot(ray) - 1)))
+      const i = 4 * (y * w + x)
+      data[i] = T.DataUtils.toHalfFloat(light.x)
+      data[i + 1] = T.DataUtils.toHalfFloat(light.y)
+      data[i + 2] = T.DataUtils.toHalfFloat(light.z)
+      data[i + 3] = 0x3c00 // 1.0
     }
-  probe = new T.DataTexture(data, w, h, T.RGBAFormat, T.HalfFloatType)
-  probe.mapping = T.EquirectangularReflectionMapping
-  probe.needsUpdate = true
-  return probe
+  }
+  const map = new T.DataTexture(data, w, h, T.RGBAFormat, T.HalfFloatType)
+  map.mapping = T.EquirectangularReflectionMapping
+  map.needsUpdate = true
+  return map
 }
 
 function cell(name) {
@@ -70,13 +85,28 @@ function cell(name) {
   return [((index % n) + inset) / n, 1 - (1 + Math.floor(index / n) - inset) / n, (1 - 2 * inset) / n]
 }
 
+// AgX rolls bright colors towards white. Keep some of the original hue in
+// luminous surfaces and anchor the dark end of the illustrated playmats.
+export const sceneryTone = `
+  #ifdef TONE_MAPPING
+  {
+    vec3 sceneLight = max(gl_FragColor.rgb, vec3(0.0));
+    float peak = max(max(sceneLight.r,sceneLight.g),sceneLight.b);
+    vec3 film = pow(toneMapping(sceneLight), vec3(1.16));
+    float level = max(max(film.r,film.g),film.b);
+    vec3 hue = sceneLight * (level / max(peak,0.0001));
+    gl_FragColor.rgb = mix(film, hue, 0.23 + 0.31 * smoothstep(0.6,3.0,peak));
+  }
+  #endif
+`
+
 export function finishMaterial(maps, name, options = {}) {
   const leaves = foliage.includes(name)
   const map = leaves ? maps.foliage : maps.surfaces
   const metal = name === 'brass'
   const material = new T.MeshStandardMaterial({
     map,
-    envMap: reflections(),
+    envMap: maps.probe,
     envMapIntensity: metal ? 0.92 : leaves ? 0.28 : 0.34,
     roughness: metal ? 0.3 : leaves ? 0.74 : 0.82,
     metalness: metal ? 0.78 : 0,
@@ -89,9 +119,11 @@ export function finishMaterial(maps, name, options = {}) {
   // translucency on foliage canopies that automatically follows the active key light.
   material.customProgramCacheKey = () => (leaves ? 'scenery-foliage' : 'scenery-rim')
   material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <tonemapping_fragment>', sceneryTone)
+      .replace(
+        '#include <opaque_fragment>',
+        `
       #if NUM_DIR_LIGHTS > 0
       {
         vec3 keyDir = directionalLights[0].direction;
@@ -119,7 +151,7 @@ export function finishMaterial(maps, name, options = {}) {
       #endif
       #include <opaque_fragment>
       `,
-    )
+      )
   }
   material.userData.cell = cell(name)
   return material

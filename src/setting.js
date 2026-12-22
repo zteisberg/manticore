@@ -5,7 +5,7 @@ import { playmatGeometry } from './playmat-geometry.js'
 import { playmatEffects, pulse } from './playmat-effects.js'
 import { basalt } from './caldera-materials.js'
 import { terrain } from './terrain.js'
-import { loadDetails, dressProps, finishMaterial } from './model-materials.js'
+import { loadDetails, dressProps, finishMaterial, reflections } from './model-materials.js'
 import { skybox } from './skybox.js'
 
 const tau = 2 * Math.PI
@@ -146,33 +146,40 @@ function felt() {
   return map
 }
 
+// Probe colors are the upper sky, ground and reflected band at the horizon.
 const themeLighting = {
   meadow: {
+    probe: [0xa8d8fa, 0x52652a, 0xffbb58],
     hemi: [0xbddbff, 0x243844, 0.62],
     key: [0xffcd82, 3.15, [-13.5, 9.4, -7.8]],
     rim: [0x8cc4f4, 0.56, [12, 5.2, 9.5]],
   },
   classic: {
+    probe: [0x788ecf, 0x4b243c, 0xffac50],
     hemi: [0xdbe5f4, 0x36465c, 0.96],
     key: [0xffe2b6, 2.35, [-7.5, 11.8, -5.5]],
     rim: [0x84b6dc, 0.42, [10, 6, 8]],
   },
   tides: {
+    probe: [0x86cdff, 0x066486, 0x58f5df],
     hemi: [0xd6eeff, 0x265c74, 0.8],
     key: [0xffe0ad, 2.85, [-11.5, 10.2, -6.8]],
     rim: [0x8ad8f0, 0.52, [11, 5.5, 8.5]],
   },
   hollow: {
+    probe: [0x577db3, 0x09483e, 0x28dda2],
     hemi: [0x9ab8d8, 0x225c51, 0.89],
     key: [0xc6ddff, 2.25, [-11, 10.2, -7.2]],
     rim: [0x70efcf, 1.08, [10.5, 5.2, 8]],
   },
   caldera: {
+    probe: [0x644659, 0xe2430d, 0xff6311],
     hemi: [0x8d8398, 0x6b220c, 0.7],
     key: [0xffc896, 2.35, [-11, 10, -6.8]],
     rim: [0xff6828, 0.68, [10.5, 4.6, 8]],
   },
   frost: {
+    probe: [0xd6f6ff, 0x318ac2, 0x78eeff],
     hemi: [0xc8ebff, 0x204d78, 0.74],
     key: [0xffeed9, 2.75, [-12, 9.5, -7.2]],
     rim: [0x7ce6ff, 0.68, [10.5, 5.5, 8.5]],
@@ -275,6 +282,7 @@ export function sceneSetting(scene, centerZ) {
     if (props) discard(props)
     if (maps) for (const map of Object.values(maps)) map.dispose()
     maps = createMaps?.()
+    if (maps) maps.probe = reflections(themeLighting[theme.id])
     if (rim.material !== binding) rim.material.dispose()
     rim.material = binding
     if (theme.id === 'caldera') {

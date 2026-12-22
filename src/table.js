@@ -73,8 +73,8 @@ export async function tabletop(canvas, events) {
   })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.06
+  renderer.toneMapping = T.AgXToneMapping
+  renderer.toneMappingExposure = 1.08
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)

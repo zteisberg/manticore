@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
-import { finishMaterial, landscape } from './model-materials.js'
+import { finishMaterial, landscape, sceneryTone } from './model-materials.js'
 import { pulse } from './playmat-effects.js'
 import { frostfallProps } from './frostfall.js'
 import { spirits } from './ghostlight-spirits.js'
@@ -186,7 +186,7 @@ export function surfaceLighting(material, id, time) {
     shader.uniforms.playmatTime = time
     shader.fragmentShader =
       'uniform float playmatTime;\n' +
-      shader.fragmentShader.replace(
+      shader.fragmentShader.replace('#include <tonemapping_fragment>', sceneryTone).replace(
         '#include <map_fragment>',
         `#include <map_fragment>
       {
@@ -393,7 +393,7 @@ function ghostlight(root, effects, maps) {
 
 function voyage(root, effects, maps) {
   const { tick, onTap } = effects
-  kraken(root, effects)
+  kraken(root, effects, maps.probe)
   const wood = finishMaterial(maps, 'oak', { color: 0xa67958 }),
     brass = finishMaterial(maps, 'brass')
   const sail = finishMaterial(maps, 'linen'),

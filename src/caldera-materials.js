@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { finishMaterial } from './model-materials.js'
+import { finishMaterial, sceneryTone } from './model-materials.js'
 
 // Project the atlas onto the three faces of the rock, preserving the grain
 // on vertical cuts as well as the shallow slopes around the pits.
@@ -182,7 +182,7 @@ export function molten(clock, pressure, seed, kind = 'crater') {
           color=mix(color,rock+seams,cold*0.97);
         #endif
         gl_FragColor=vec4(color,alpha);
-        #include <tonemapping_fragment>
+        ${sceneryTone}
         #include <colorspace_fragment>
       }`,
   })

@@ -142,6 +142,30 @@ test('each illustrated mat owns one sky, pauses its clock and releases it on rep
   assert.equal(new Set(released).size, released.length)
 })
 
+test('each mat shares a distinct HDR probe across its scenery and disposes it on replacement', async (t) => {
+  const { room, mat, surface } = setup(t)
+  const colors = new Set()
+  let released = 0
+  for (const theme of playmats) {
+    await room.select(theme)
+    assert.equal(released, colors.size)
+    assert.equal(surface.material.envMap, null)
+    const probes = new Set()
+    mat.traverse((o) => {
+      if (o.material?.envMap) probes.add(o.material.envMap)
+    })
+    assert.equal(probes.size, theme.image ? 1 : 0)
+    if (!theme.image) continue
+    const [map] = probes
+    assert.equal(map.mapping, T.EquirectangularReflectionMapping)
+    assert.equal(map.type, T.HalfFloatType)
+    assert.ok(map.image.data.some((v) => T.DataUtils.fromHalfFloat(v) > 4))
+    colors.add(map.image.data.slice(0, 3).join())
+    map.addEventListener('dispose', () => released++)
+  }
+  assert.equal(colors.size, 6)
+})
+
 function pickAt(room, mat, x, z) {
   mat.updateMatrixWorld()
   return room.pick(new T.Ray(new T.Vector3(x, 12, z + mat.position.z), new T.Vector3(0, -1, 0)))
