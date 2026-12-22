@@ -336,6 +336,7 @@ const commanderOverlay = createCommanderOverlay({
   getPicture: (card) => (card && table ? table.picture(card) : null),
   getCardScreenPos: (cardUid) => (cardUid && table?.projectCard ? table.projectCard(cardUid) : null),
   onLand: (uid) => table?.commanderLanded(uid),
+  getLighting: () => table?.entranceLight(),
   captureBoard: () => table?.captureFrame?.() || null,
   isFullscreenMode: () => inMenu,
   sfx: commanderSfx,

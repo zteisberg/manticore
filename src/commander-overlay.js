@@ -1,3 +1,4 @@
+import { commanderGlass } from './commander-glass.js'
 // Live-viewport shattering-glass Commander first-cast animation renderer.
 // Cracks form gradually directly over the battlefield, interlocking chunks of
 // the captured battlefield break loose and tumble away to reveal the ballooned
@@ -228,6 +229,7 @@ export function createCommanderOverlay({
   skipBtn,
   getPicture = () => null,
   getCardScreenPos = () => null,
+  getLighting = () => null,
   captureBoard = () => null,
   isFullscreenMode = () => false,
   sfx = null,
@@ -238,6 +240,7 @@ export function createCommanderOverlay({
 } = {}) {
   const ctx = canvas?.getContext?.('2d') || null
   const queue = []
+  const glass = commanderGlass()
   let active = null
   let rafId = 0
   let skipFallbackTimer = 0
@@ -274,6 +277,7 @@ export function createCommanderOverlay({
     }
     if (!active) return
     active.audioHandle?.stop?.(60)
+    glass.release()
     active = null
     if (queue.length && canPlayNow()) {
       startNext()
@@ -313,6 +317,7 @@ export function createCommanderOverlay({
     }
     queue.length = 0
     if (active) {
+      glass.release()
       active.audioHandle?.stop?.(40)
       active = null
     }
@@ -749,22 +754,22 @@ export function createCommanderOverlay({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.clearRect(0, 0, cssW, cssH)
 
-    // Layer 1: Ballooned upper card art revealed strictly behind chunks that have broken loose!
+    // Keep a trace of the live board under the smoked glass.
+    const shade = phase.backdropAlpha * (0.36 + 0.48 * phase.artReveal)
+    ctx.fillStyle = `rgba(2,6,14,${shade})`
+    ctx.fillRect(0, 0, cssW, cssH)
     drawRevealedArt(mesh, phase, detachedChunks, artImg, accent, elapsedMs, targetPos)
 
-    // Layer 2: Subtle glass-refraction displacement on chunks still clinging to the battlefield.
-    drawAttachedChunkRefractions(mesh, phase, attachedChunks, active.boardSnap, accent)
-
-    // Layer 3: Organic glass cracks gradually forming directly across the battlefield (no box border).
-    drawBattlefieldCracks(mesh, phase, detachedIds, accent)
-
-    // Layer 4: Detached chunks of the player's actual battlefield tumbling off-screen!
-    drawFallingChunks(mesh, phase, detachedChunks, active.boardSnap, accent, elapsedMs)
-
-    // Layer 5: Glittering glass micro-shards spraying from the shattered seams.
-    drawShardParticles(mesh, phase, elapsedMs)
-
-    // Layer 6: Commander nameplate.
+    if (!active.reducedMotion && active.skipStartMs == null) {
+      const hasGlass =
+        elapsedMs > ENTRANCE_TIMELINE.shatterMs + 1360 || glass.draw(ctx, active, phase, elapsedMs, dpr)
+      if (!hasGlass) drawAttachedChunkRefractions(mesh, phase, attachedChunks, active.boardSnap, accent)
+      drawBattlefieldCracks(mesh, phase, detachedIds, accent)
+      if (!hasGlass) {
+        drawFallingChunks(mesh, phase, detachedChunks, active.boardSnap, accent, elapsedMs)
+        drawShardParticles(mesh, phase, elapsedMs)
+      }
+    }
     drawNameplate(mesh, phase, active.item)
 
     ctx.restore()
@@ -781,13 +786,14 @@ export function createCommanderOverlay({
     syncCanvasSize()
     const reducedMotion = prefersReducedMotion()
     const seed = hashSeed(`${item.name}|${item.playerName}|${item.uid || ''}`)
-    const boardSnap = !full ? captureBoard() || null : null
+    const boardSnap = !full && !reducedMotion ? captureBoard() || null : null
     active = {
       item,
       seed,
       mesh: buildFractureMesh(cssW, cssH, seed),
       artImg: item.artImg || getPicture(item.card) || null,
       boardSnap,
+      probe: getLighting(),
       startedAt: performance.now(),
       skipStartMs: null,
       reducedMotion,

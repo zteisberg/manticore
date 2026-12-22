@@ -331,6 +331,9 @@ export function sceneSetting(scene, centerZ) {
     get water() {
       return water
     },
+    get probe() {
+      return maps?.probe
+    },
     get hasScenery() {
       return !!maps
     },

@@ -2101,6 +2101,7 @@ export async function tabletop(canvas, events) {
       return arrowProj.z <= 1 ? arrowProj.x * 0.72 : 0
     },
     captureFrame,
+    entranceLight: () => room.probe,
     commanderLanded(uid) {
       if (cards.get(uid)?.zone === 'table' && !reducedMotion.matches) impact.strike()
     },
