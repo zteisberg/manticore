@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { mesh } from './paint.js'
-import { reflections } from './model-materials.js'
 
 const { sin, cos, abs } = Math
 const { smoothstep } = T.MathUtils
@@ -51,7 +50,7 @@ export function millStream(parent, maps, time) {
   geometry.computeVertexNormals()
   const material = new T.MeshStandardMaterial({
     map: maps.surfaces,
-    envMap: reflections(),
+    envMap: maps.probe,
     envMapIntensity: 0.96,
     transparent: true,
     roughness: 0.16,

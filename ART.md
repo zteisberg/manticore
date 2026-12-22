@@ -51,7 +51,7 @@ Create ONE ultra-wide high resolution cinematic panoramic matte painting 3:1 asp
 
 ## 3D model textures
 
-The built-in imagegen tool produced these original textures in `assets/playmats/`. The model materials use the surface sheet for both color and bump detail. The foliage sheet retains alpha for cutout shadows. The compass uses a separate face beneath the moving needle.
+The built-in imagegen tool produced these original textures in `assets/playmats/`. The surface sheet supplies color. Run `node scripts/bake-surfaces.mjs` with FFmpeg on PATH to rebuild the linear tangent normals in `normal.webp` and the packed ambient occlusion (red) and roughness (green) in `finish.webp`. The bake estimates relief from local luminance with separate settings for each tile. The foliage sheet retains alpha for cutout shadows. The compass uses a separate face beneath the moving needle.
 
 ### surfaces.webp
 

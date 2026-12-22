@@ -1,3 +1,4 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
@@ -465,7 +466,7 @@ function orchard(part, parent, random, { tick }, maps) {
     z = -6.51
   part(block, 'plaster', x, 0.62, z, 2.14, 1.23, 1.55)
   part(stonework, 'masonry', x, 0.17, z, 2.25, 0.39, 1.68)
-  const windowGlass = new T.MeshBasicMaterial({ color: 0xffd268, toneMapped: false })
+  const windowGlass = emit(new T.MeshBasicMaterial({ color: 0xffd268, toneMapped: false }), 5)
   for (const side of [-1, 1]) {
     part(block, 'tile', x, 1.44, z + side * 0.48, 2.56, 0.15, 1.25, side * 0.62)
     part(block, 'oak', x, 1.09, z + side * 0.92, 2.57, 0.12, 0.1)

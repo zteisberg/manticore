@@ -1,3 +1,4 @@
+import { emit, prepareBloom } from './bloom.js'
 import * as T from 'three'
 import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
 import { scenery, surfaceLighting } from './scenery.js'
@@ -5,7 +6,7 @@ import { playmatGeometry } from './playmat-geometry.js'
 import { playmatEffects, pulse } from './playmat-effects.js'
 import { basalt } from './caldera-materials.js'
 import { terrain } from './terrain.js'
-import { loadDetails, dressProps, finishMaterial } from './model-materials.js'
+import { loadDetails, dressProps, finishMaterial, reflections } from './model-materials.js'
 import { skybox } from './skybox.js'
 
 const tau = 2 * Math.PI
@@ -72,7 +73,7 @@ function candle(parent, x, z, h, r, { gold, wax, dark }, onTap) {
       flameProfile.map(([u, v]) => new T.Vector2(u, v)),
       20,
     ),
-    new T.MeshBasicMaterial({ color: 0xfff8c6 }),
+    emit(new T.MeshBasicMaterial({ color: 0xfff8c6 }), 8, 0xffab39),
     0,
     h + 0.265,
   )
@@ -95,12 +96,13 @@ function crystals(scene, x, z, tint, maps, { tick, onTap }) {
   const mat = finishMaterial(maps, 'ice', {
     color: tint,
     metalness: 0.32,
-    roughness: 0.14,
+    roughness: 0.72,
     flatShading: true,
     emissive: tint,
     emissiveIntensity: 0.15,
     envMapIntensity: 0.85,
   })
+  emit(mat, 4.5, tint)
   const fill = new T.PointLight(tint, 2.3, 3.2, 1.6)
   fill.position.set(0.58, 1.65, 0.45)
   group.add(fill)
@@ -146,33 +148,40 @@ function felt() {
   return map
 }
 
+// Probe colors are the upper sky, ground and reflected band at the horizon.
 const themeLighting = {
   meadow: {
+    probe: [0xa8d8fa, 0x52652a, 0xffbb58],
     hemi: [0xbddbff, 0x243844, 0.62],
     key: [0xffcd82, 3.15, [-13.5, 9.4, -7.8]],
     rim: [0x8cc4f4, 0.56, [12, 5.2, 9.5]],
   },
   classic: {
+    probe: [0x788ecf, 0x4b243c, 0xffac50],
     hemi: [0xdbe5f4, 0x36465c, 0.96],
     key: [0xffe2b6, 2.35, [-7.5, 11.8, -5.5]],
     rim: [0x84b6dc, 0.42, [10, 6, 8]],
   },
   tides: {
+    probe: [0x86cdff, 0x066486, 0x58f5df],
     hemi: [0xd6eeff, 0x265c74, 0.8],
     key: [0xffe0ad, 2.85, [-11.5, 10.2, -6.8]],
     rim: [0x8ad8f0, 0.52, [11, 5.5, 8.5]],
   },
   hollow: {
+    probe: [0x577db3, 0x09483e, 0x28dda2],
     hemi: [0x9ab8d8, 0x225c51, 0.89],
     key: [0xc6ddff, 2.25, [-11, 10.2, -7.2]],
     rim: [0x70efcf, 1.08, [10.5, 5.2, 8]],
   },
   caldera: {
+    probe: [0x644659, 0xe2430d, 0xff6311],
     hemi: [0x8d8398, 0x6b220c, 0.7],
     key: [0xffc896, 2.35, [-11, 10, -6.8]],
     rim: [0xff6828, 0.68, [10.5, 4.6, 8]],
   },
   frost: {
+    probe: [0xd6f6ff, 0x318ac2, 0x78eeff],
     hemi: [0xc8ebff, 0x204d78, 0.74],
     key: [0xffeed9, 2.75, [-12, 9.5, -7.2]],
     rim: [0x7ce6ff, 0.68, [10.5, 5.5, 8.5]],
@@ -237,7 +246,8 @@ export function sceneSetting(scene, centerZ) {
   }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const time = { value: 0 }
-  let props,
+  let hasBloom,
+    props,
     sky,
     maps,
     effects,
@@ -275,6 +285,7 @@ export function sceneSetting(scene, centerZ) {
     if (props) discard(props)
     if (maps) for (const map of Object.values(maps)) map.dispose()
     maps = createMaps?.()
+    if (maps) maps.probe = reflections(themeLighting[theme.id])
     if (rim.material !== binding) rim.material.dispose()
     rim.material = binding
     if (theme.id === 'caldera') {
@@ -298,6 +309,7 @@ export function sceneSetting(scene, centerZ) {
         theme.id === 'classic' ? astrolabe(props, maps, effects) : scenery(props, theme.id, maps, effects)
     }
     dressProps(props)
+    hasBloom = !!maps && prepareBloom(playmat)
     alignProps?.(clearCorner)
     time.value = 0
     effects?.update(0, 0)
@@ -305,6 +317,10 @@ export function sceneSetting(scene, centerZ) {
   }
   return {
     select,
+    keyPosition: key.position,
+    get hasBloom() {
+      return hasBloom
+    },
     get courtyard() {
       return courtyard
     },
@@ -328,7 +344,7 @@ function astrolabe(playmat, maps, effects) {
   const gold = finishMaterial(maps, 'brass')
   const metals = {
     gold,
-    wax: finishMaterial(maps, 'plaster', { color: 0xfbd899, bumpScale: 0.18 }),
+    wax: finishMaterial(maps, 'plaster', { color: 0xfbd899, normalScale: new T.Vector2(0.25, 0.25) }),
     dark: finishMaterial(maps, 'brass', { color: 0x623e2c }),
   }
   const { tick, onTap } = effects
@@ -433,6 +449,7 @@ export function targeting(scene, from, to, color) {
       toneMapped: false,
     })
     mesh(group, new T.TubeGeometry(curve, 40, r, 8, false), mat)
+    if (r === 0.076) emit(mat, 5.5, color)
     layers.push(mat)
   }
   const tangent = curve.getTangent(1)
@@ -441,6 +458,8 @@ export function targeting(scene, from, to, color) {
     new T.ConeGeometry(0.19, 0.53, 10),
     new T.MeshBasicMaterial({ color, toneMapped: false }),
   )
+  emit(arrow.material, 4.5, color)
+  prepareBloom(group)
   arrow.position.copy(b)
   arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), tangent)
   const startGlow = radiance(group, color, 1.25)

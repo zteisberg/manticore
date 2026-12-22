@@ -145,7 +145,6 @@ function bell({ root, effects }, maps, x, z, yaw) {
   root.add(pivot)
   const bronze = finishMaterial(maps, 'brass', {
     color: 0xffc36e,
-    roughness: 0.36,
     metalness: 0.67,
     emissive: 0x61370c,
   })

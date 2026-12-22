@@ -1,3 +1,4 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { mesh, radiance } from './paint.js'
@@ -60,6 +61,9 @@ function silk(clock, hue, flash, phase) {
        float sheen=0.36+0.34*N.y-0.18*N.x+0.12*streak;
        float density=1.0-smoothstep(0.47,1.13,veil+0.10*streak);
        vec3 color=hue*(0.09+sheen*0.64+1.15*edge+flash*1.35)+vec3(0.16,0.59,0.64)*edge;
+       #ifndef TONE_MAPPING
+         color*=3.2;
+       #endif
        gl_FragColor=vec4(color,(0.37+0.45*edge+0.21*sheen)*density);
        #include <tonemapping_fragment>
        #include <colorspace_fragment>
@@ -330,7 +334,7 @@ function spirit(root, effects, maps, clock, { name, side, z, range, phase, hue, 
   body.name = 'Apparition'
   soul.add(body)
   const flash = { value: 0 }
-  const material = silk(clock, hue, flash, phase)
+  const material = emit(silk(clock, hue, flash, phase))
   const head = shroud(material, body)
   const arms = [sleeve(body, -1, material), sleeve(body, 1, material)]
   const silver = finishMaterial(maps, 'brass', { color: 0x9ab7cc, emissive: 0x235b56, metalness: 0.59 })

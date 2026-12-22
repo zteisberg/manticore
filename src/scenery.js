@@ -1,6 +1,7 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
-import { finishMaterial, landscape } from './model-materials.js'
+import { finishMaterial, landscape, sceneryTone } from './model-materials.js'
 import { pulse } from './playmat-effects.js'
 import { frostfallProps } from './frostfall.js'
 import { spirits } from './ghostlight-spirits.js'
@@ -186,7 +187,7 @@ export function surfaceLighting(material, id, time) {
     shader.uniforms.playmatTime = time
     shader.fragmentShader =
       'uniform float playmatTime;\n' +
-      shader.fragmentShader.replace(
+      shader.fragmentShader.replace('#include <tonemapping_fragment>', sceneryTone).replace(
         '#include <map_fragment>',
         `#include <map_fragment>
       {
@@ -281,8 +282,9 @@ function ghostlight(root, effects, maps) {
   spirits(root, effects, maps)
   const stone = finishMaterial(maps, 'tracery', { color: 0x77969a }),
     trim = finishMaterial(maps, 'brass', { color: 0xb4caba })
-  const core = finishMaterial(maps, 'jade', { roughness: 0.13, envMapIntensity: 0.94, flatShading: true })
+  const core = finishMaterial(maps, 'jade', { roughness: 0.74, envMapIntensity: 0.94, flatShading: true })
   core.emissive.setHex(0x1c976a)
+  emit(core, 3.8, 0x2dffb6)
   for (const side of [-1, 1]) {
     const shrine = group(root, side * 10.96, 0, -side * 2.45)
     turned(
@@ -393,7 +395,7 @@ function ghostlight(root, effects, maps) {
 
 function voyage(root, effects, maps) {
   const { tick, onTap } = effects
-  kraken(root, effects)
+  kraken(root, effects, maps.probe)
   const wood = finishMaterial(maps, 'oak', { color: 0xa67958 }),
     brass = finishMaterial(maps, 'brass')
   const sail = finishMaterial(maps, 'linen'),
@@ -606,7 +608,7 @@ function orchard(root, { tick, onTap }, maps) {
   const frame = landscape(maps),
     box = new T.BoxGeometry()
   frame.part(box, 'oak', 0, 0.3, 0.64, 0.32, 0.6, 0.12)
-  const glass = new T.MeshBasicMaterial({ color: 0xffd062, toneMapped: false })
+  const glass = emit(new T.MeshBasicMaterial({ color: 0xffd062, toneMapped: false }), 5)
   for (let i = 0; i < 8; i++) {
     const a = (tau * i) / 8
     const x = 0.55 * sin(a),
@@ -662,7 +664,7 @@ function orchard(root, { tick, onTap }, maps) {
     const butterfly = group(root, x, 0, z)
     const color = finishMaterial(maps, 'linen', {
       color: [0xffb53b, 0xfff3d8, 0xff9482][i % 3],
-      bumpScale: 0.2,
+      normalScale: new T.Vector2(0.42, 0.42),
     })
     mesh(butterfly, new T.SphereGeometry(0.025, 8, 5), oak).scale.z = 5
     const wings = [-1, 1].map((side) => {
@@ -692,12 +694,13 @@ function glacier(root, { tick, onTap }, maps) {
   const ice = finishMaterial(maps, 'ice', {
     emissive: 0x08254d,
     flatShading: true,
-    roughness: 0.16,
+    roughness: 0.8,
     envMapIntensity: 0.85,
     transparent: true,
     opacity: 0.78,
     side: T.DoubleSide,
   })
+  emit(ice, 1.65, 0x4bdcff)
   for (const side of [-1, 1]) {
     const floe = group(root, 10.9 * side, 0, side < 0 ? -1.92 : 1.4)
     const age = onTap(floe, 1.32, 1)

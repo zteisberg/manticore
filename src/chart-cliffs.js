@@ -111,7 +111,7 @@ function headland(seed, needle) {
 }
 
 function limestone(maps) {
-  const mat = finishMaterial(maps, 'granite', { bumpScale: 0.19 })
+  const mat = finishMaterial(maps, 'granite', { normalScale: new T.Vector2(0.66, 0.66) })
   const [u, v, size] = mat.userData.cell
   const light = mat.onBeforeCompile
   mat.customProgramCacheKey = () => 'chart-limestone'
@@ -138,6 +138,7 @@ function limestone(maps) {
       w/=max(0.0001,w.x+w.y+w.z);
       vec3 p=abs(fract(0.47*crag+0.14*crag.y)*2.0-1.0)*${size};
       vec2 base=vec2(${u},${v});
+      detailUv=base+(w.x>max(w.y,w.z) ? p.zy : (w.y>w.z ? p.xz : p.xy));
       vec3 rock = texture2D(map,base+p.xy).rgb*w.z + texture2D(map,base+p.xz).rgb*w.y + texture2D(map,base+p.zy).rgb*w.x;
       vec3 green = texture2D(map,base-vec2(0.0,0.5)+p.xz).rgb;
       float vein = 0.5+0.5*sin(crag.y*56.0+crag.x*14.0+rock.r*6.0+3.0*sin(crag.z*6.0));

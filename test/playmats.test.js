@@ -142,6 +142,30 @@ test('each illustrated mat owns one sky, pauses its clock and releases it on rep
   assert.equal(new Set(released).size, released.length)
 })
 
+test('each mat shares a distinct HDR probe across its scenery and disposes it on replacement', async (t) => {
+  const { room, mat, surface } = setup(t)
+  const colors = new Set()
+  let released = 0
+  for (const theme of playmats) {
+    await room.select(theme)
+    assert.equal(released, colors.size)
+    assert.equal(surface.material.envMap, null)
+    const probes = new Set()
+    mat.traverse((o) => {
+      if (o.material?.envMap) probes.add(o.material.envMap)
+    })
+    assert.equal(probes.size, theme.image ? 1 : 0)
+    if (!theme.image) continue
+    const [map] = probes
+    assert.equal(map.mapping, T.EquirectangularReflectionMapping)
+    assert.equal(map.type, T.HalfFloatType)
+    assert.ok(map.image.data.some((v) => T.DataUtils.fromHalfFloat(v) > 4))
+    colors.add(map.image.data.slice(0, 3).join())
+    map.addEventListener('dispose', () => released++)
+  }
+  assert.equal(colors.size, 6)
+})
+
 function pickAt(room, mat, x, z) {
   mat.updateMatrixWorld()
   return room.pick(new T.Ray(new T.Vector3(x, 12, z + mat.position.z), new T.Vector3(0, -1, 0)))
@@ -737,7 +761,23 @@ test('scenery shares local textures, keeps UVs in range and frees maps on a swit
     if (maps.has(path)) assert.equal(map, maps.get(path))
     maps.set(path, map)
     if (path.endsWith('foliage.webp')) assert.ok(alphaTest > 0)
-    else assert.equal(bumpMap, map)
+    else if (path.endsWith('dial.webp')) assert.equal(bumpMap, map)
+    else {
+      const { normalMap, roughnessMap, aoMap } = obj.material
+      assert.equal(bumpMap, null)
+      assert.equal(roughnessMap, aoMap)
+      for (const [name, atlas] of [
+        ['normal', normalMap],
+        ['finish', roughnessMap],
+      ]) {
+        const src = 'playmats/' + name + '.webp'
+        assert.ok(existsSync('assets/' + src))
+        assert.equal(atlas.image.src, src)
+        assert.equal(atlas.colorSpace, T.NoColorSpace)
+        if (maps.has(src)) assert.equal(atlas, maps.get(src))
+        maps.set(src, atlas)
+      }
+    }
     const { uv, normal, position } = obj.geometry.attributes
     assert.equal(uv.count, position.count)
     assert.equal(normal.count, position.count)
@@ -746,7 +786,9 @@ test('scenery shares local textures, keeps UVs in range and frees maps on a swit
   })
   assert.deepEqual([...maps.keys()].sort(), [
     'playmats/dial.webp',
+    'playmats/finish.webp',
     'playmats/foliage.webp',
+    'playmats/normal.webp',
     'playmats/surfaces.webp',
   ])
   const released = []

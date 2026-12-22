@@ -8,8 +8,7 @@ const { sin, cos } = Math
 export function weatheredStone(material) {
   const base = material.onBeforeCompile
   material.customProgramCacheKey = () => 'ghostlight-stone'
-  material.bumpScale = 0.14
-  material.roughness = 0.65
+  material.normalScale.setScalar(0.68)
   material.onBeforeCompile = (shader) => {
     base(shader)
     const vars = 'varying vec3 castlePoint, castleNormal;\n'
@@ -25,9 +24,17 @@ export function weatheredStone(material) {
       )
     shader.fragmentShader =
       vars +
-      shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
+      shader.fragmentShader
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `
+      #include <roughnessmap_fragment>
+      if (tile.x==0.0 && tile.y>1.5) roughnessFactor *= mix(0.42,1.0,smoothstep(0.04,1.1,castlePoint.y));
+      `,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `
      #include <map_fragment>
      vec2 tile=floor(vMapUv*4.0);
      if(tile.x==0.0 && tile.y>1.5){
@@ -36,6 +43,7 @@ export function weatheredStone(material) {
        w/=max(0.0001,dot(w,vec3(1.0)));
        vec3 grain=0.014+abs(fract(p*vec3(0.221,0.285,0.221))*2.0-1.0)*0.221;
        vec2 base=tile*0.25;
+      detailUv=base+(w.x>max(w.y,w.z) ? grain.zy : (w.y>w.z ? grain.xz : grain.xy));
        vec3 stone=texture2D(map,base+grain.zy).rgb*w.x+texture2D(map,base+grain.xz).rgb*w.y+texture2D(map,base+grain.xy).rgb*w.z;
        float lichen=smoothstep(0.35,1.32,0.41*sin(p.x*3.1+p.y)+0.38*cos(4.0*p.z+p.y*1.35)+0.62*castleNormal.y+0.7*stone.g);
        vec3 moss=texture2D(map,vec2(0.0,0.25)+grain.xz).rgb;
@@ -45,7 +53,7 @@ export function weatheredStone(material) {
        totalEmissiveRadiance+=vec3(0.008,0.041,0.032)*damp*(0.24+1.21*stone.g);
      }
    `,
-      )
+        )
   }
 }
 

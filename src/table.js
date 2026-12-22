@@ -1,3 +1,7 @@
+import { arrival, cardSparks } from './card-sparks.js'
+import { travel, turnCard, lean } from './card-motion.js'
+import { cardSurface } from './card-surface.js'
+import { createBloom, cardStencil } from './bloom.js'
 import * as T from 'three'
 import {
   layout,
@@ -68,16 +72,28 @@ export async function tabletop(canvas, events) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
+    stencil: !matchMedia('(pointer: coarse)').matches,
     alpha: false,
     powerPreference: 'high-performance',
   })
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = T.PCFShadowMap
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.06
+  renderer.toneMapping = T.AgXToneMapping
+  renderer.toneMappingExposure = 1.08
+  const bloom = createBloom(renderer)
+  if (bloom)
+    window.addEventListener('pagehide', (event) => {
+      if (!event.persisted) bloom.dispose()
+    })
+  function renderTable() {
+    renderer.render(scene, camera)
+    if (room.hasBloom || arcs.size || previewArc) bloom?.render(scene, camera)
+  }
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)
+  const sparks = cardSparks(scene)
+  let pileCounts = new Map()
   const room = sceneSetting(scene, boardCenterZ(2))
   let playmat = loadPlaymat()
   const [art, portraits] = await Promise.all([
@@ -407,7 +423,13 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: back, toneMapped: false }), 0, 0.031)
+    const front = mesh(
+      group,
+      faceGeo,
+      new T.MeshBasicMaterial({ map: back, ...cardStencil, toneMapped: false }),
+      0,
+      0.031,
+    )
     front.rotation.x = -pi / 2
     const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffdda0, toneMapped: false }))
     aura.rotation.x = -pi / 2
@@ -890,13 +912,7 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(
-      group,
-      faceGeo,
-      new T.MeshBasicMaterial({ map: getMap(card), toneMapped: false }),
-      0,
-      0.031,
-    )
+    const front = mesh(group, faceGeo, cardSurface(getMap(card), room.keyPosition), 0, 0.031)
     front.rotation.x = -pi / 2
     const shadow = mesh(
       scene,
@@ -956,7 +972,13 @@ export async function tabletop(canvas, events) {
       const m = mesh(
         group,
         new T.PlaneGeometry(width, height),
-        new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
+        new T.MeshBasicMaterial({
+          map,
+          ...cardStencil,
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+        }),
         x,
         0.074,
         z,
@@ -1272,6 +1294,10 @@ export async function tabletop(canvas, events) {
   function set(gameState, instant = false) {
     const previous = game
     game = gameState
+    if (instant || reducedMotion.matches) sparks.clear()
+    // Practice mutates counts in place. Save only the last rendered totals.
+    const previousCounts = pileCounts
+    pileCounts = new Map()
     const playedFrom = events.publicDisplay && !instant ? publicHandChanges(previous) : null
     if (!events.publicDisplay) {
       handCount = game.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
@@ -1302,14 +1328,21 @@ export async function tabletop(canvas, events) {
       if (!n) n = create(card)
       const dest = new T.Vector3(x, y, z)
       const change = !fresh && n.dest.distanceTo(dest) > 0.4
+      const pileKey = card.zone + card.side
+      if (card.zone === 'grave' || card.zone === 'rfg') pileCounts.set(pileKey, card.count)
+      if (!hasScene || instant || reducedMotion.matches) n.arrival = null
+      else if (fresh || n.zone !== card.zone || card.count > previousCounts.get(pileKey)) {
+        n.arrival = arrival(card, n.zone, previousCounts.get(pileKey) ?? 0, events.cardMeta?.(card))
+      }
       const keepPose = (hover === n || drag?.node === n) && !fresh && !change
-      if (!hasScene || (instant && !keepPose) || card.zone === 'deck') {
+      if (!hasScene || reducedMotion.matches || (instant && !keepPose) || card.zone === 'deck') {
         n.group.position.copy(dest)
         n.group.rotation.order = 'YXZ'
         n.group.rotation.set(tilt, yaw, 0)
         n.group.scale.setScalar(scale)
-        n.jump = 0
-      } else if (fresh || change) {
+        n.jump = n.turnVelocity = 0
+        n.docked = false
+      } else if (fresh || change || n.zone !== card.zone) {
         if (fresh) {
           const play = playedFrom?.get(card.side)
           if (play?.remaining && (card.zone === 'table' || card.zone === 'stack')) {
@@ -1331,8 +1364,11 @@ export async function tabletop(canvas, events) {
           n.group.rotation.order = 'YXZ'
         }
         n.start = n.group.position.clone()
-        n.jump = 1
+        n.startScale = n.group.scale.x
+        n.jump = card.zone === 'hand' && n.zone === 'hand' ? 0 : 1
       }
+      // Practice moves may mutate the existing card object in place.
+      n.zone = card.zone
       n.card = card
       n.dest = dest
       n.yaw = yaw
@@ -1769,6 +1805,7 @@ export async function tabletop(canvas, events) {
     },
     { passive: false },
   )
+  const drawOrigin = new T.Vector3()
   function frame(time) {
     // The opaque menu has its own animated portrait. Skip the covered 3D scene.
     if (events.inMenu()) {
@@ -1781,10 +1818,13 @@ export async function tabletop(canvas, events) {
     const dt = Math.min(0.067, elapsed)
     now += dt
     frameTime = time
-    const k = 1 - Math.exp(-dt * 11)
+    const reduced = reducedMotion.matches
+    const k = reduced ? 1 : 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     positionCamera(camera, cameraState)
     camera.updateMatrixWorld()
+    if (reduced) sparks.clear()
+    else sparks.update(dt, canvas.height)
     const draggingDeck = drag?.node?.card.zone === 'deck' && drag.point ? drag.node : null
     if (draggingDeck) {
       const { group: dg, front: df, shadow: ds } = deckDrag
@@ -1802,10 +1842,10 @@ export async function tabletop(canvas, events) {
       }
       dg.visible = true
       ds.visible = true
+      lean(dg, reduced ? null : drag.point, 0, k)
       dg.position.lerp(drag.point, k)
       dg.position.y += 1.22 * k
       dg.rotation.y = ease(dg.rotation.y, 0, k)
-      dg.rotation.x = ease(dg.rotation.x, 0.09, k)
       dg.scale.setScalar(ease(dg.scale.x, draggingDeck.scale, k))
       ds.position.set(dg.position.x + 0.05, 0.012, dg.position.z + 0.07)
       ds.rotation.z = dg.rotation.y
@@ -1837,6 +1877,7 @@ export async function tabletop(canvas, events) {
       const hand = card.zone === 'hand' && card.side === 0
       n.shadow.visible = !hand || !!held
       g.visible = !compactHand || !hand || !!held
+      if (held || reduced || !g.visible) n.jump = 0
       if (!g.visible) continue
       if (hand && !held) {
         // Camera-local units keep the same meshes pickable through orbit, focus and zoom.
@@ -1846,14 +1887,24 @@ export async function tabletop(canvas, events) {
         const span = (2 * depth) / camera.projectionMatrix.elements[5]
         const unit = Math.min(0.078, camera.aspect * 0.083)
         const bottom = 0.014 + handInset + (0.62 - dest.x ** 2 * 0.03 + n.lift) * unit
-        g.position
-          .set(dest.x * unit * span, (bottom + H * unit * 0.5 - 0.5) * span, -depth)
-          .applyMatrix4(camera.matrixWorld)
+        g.position.set(dest.x * unit * span, (bottom + H * unit * 0.5 - 0.5) * span, -depth)
+        // Bring a new draw from its projected pile into the camera-local
+        // hand without scaling a world-size card through the near plane.
+        let deal = 1
+        if (n.jump > 0) {
+          n.jump = Math.max(0, n.jump - dt / 0.34)
+          deal = travel(1 - n.jump)
+          drawOrigin.copy(n.start).applyMatrix4(camera.matrixWorldInverse)
+          drawOrigin.multiplyScalar(depth / Math.max(0.5, -drawOrigin.z))
+          g.position.lerp(drawOrigin, 1 - deal)
+          g.position.y += Math.sin(pi * deal) * span * 0.07
+        }
+        g.position.applyMatrix4(camera.matrixWorld)
         g.quaternion.copy(camera.quaternion)
         g.rotateX(pi / 2)
-        g.rotateY(n.yaw * 0.32 * (1 - n.lift))
-        g.scale.setScalar(unit * span * (1 + n.lift * 0.18))
-        n.jump = 0
+        g.rotateY(n.yaw * 0.32 * (1 - n.lift) + 0.17 * Math.sin(pi * deal))
+        g.scale.setScalar(unit * span * (1 + n.lift * 0.18) * (0.56 + 0.44 * deal))
+        n.turnVelocity = 0
         n.spark.material.opacity = 0
         n.docked = true
       } else {
@@ -1866,11 +1917,15 @@ export async function tabletop(canvas, events) {
           n.docked = false
           n.lift = 0
         }
+        lean(g, reduced ? null : held, n.tilt, k)
         if (n.jump > 0) {
-          n.jump = Math.max(0, n.jump - dt * 1.84)
+          n.jump = Math.max(0, n.jump - dt / 0.42)
           const u = 1 - n.jump
-          g.position.lerpVectors(n.start, dest, u * u * (3 - 2 * u))
-          g.position.y += Math.sin(pi * u) * 1.6
+          const progress = travel(u)
+          g.position.lerpVectors(n.start, dest, progress)
+          g.position.y += Math.sin(pi * progress) * 1.32
+          const settle = Math.sin(pi * Math.max(0, (u - 0.54) / 0.46))
+          g.scale.setScalar(ease(n.startScale, n.scale, progress) + n.scale * 0.042 * settle)
           n.spark.material.opacity = card.zone === 'table' ? Math.pow(u, 5) * 0.48 : 0
         } else {
           g.position.lerp(held || dest, k)
@@ -1879,13 +1934,19 @@ export async function tabletop(canvas, events) {
           if (held) g.position.y += 1.22 * k
           else if (card.parent == null) g.position.y += (raised ? 0.22 : isSelected ? 0.14 : 0) * k
           n.spark.material.opacity *= 1 - k
+          g.scale.setScalar(ease(g.scale.x, n.scale * (raised ? 1.065 : isSelected ? 1.04 : 1), k))
         }
-        g.rotation.y = ease(g.rotation.y, raised && hand ? 0 : n.yaw, k)
-        g.rotation.x = ease(g.rotation.x, held ? 0.09 : n.tilt, k)
-        g.scale.setScalar(
-          ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : isSelected ? 1.04 : 1), k),
-        )
+        if (reduced) {
+          g.rotation.y = n.yaw
+          n.turnVelocity = 0
+        } else turnCard(n, dt)
       }
+      if (n.arrival && !n.jump) {
+        if (!reduced && !held) sparks.start(n.arrival, dest, n.scale, n.yaw)
+        n.arrival = null
+      }
+      const sheen = n.front.material.userData.sheen
+      sheen.value = (held || raised) && !card.hidden && !card.faceDown ? 1 : 0
       n.aura.visible = !!raised || !!card.attacking || isSelected
       n.aura.material.color.set(isSelected ? 0x67e5ca : card.attacking ? 0xff7341 : 0xffdda0)
       n.shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)
@@ -1908,7 +1969,7 @@ export async function tabletop(canvas, events) {
     if (previewArc) previewArc.userData.animate(now)
     room.update(dt, elapsed)
     if (customSleeve?.animated) customSleeve.tick(dt * 1000, reducedMotion.matches)
-    renderer.render(scene, camera)
+    renderTable()
     // Test the rendered view, but use the destination to avoid switching through
     // intermediate seats while the camera eases across the board.
     const focusSide = summaryFocus(footprint, projectSeat, goal, summarySeat !== null)
@@ -1963,7 +2024,7 @@ export async function tabletop(canvas, events) {
     }
   }
   function captureFrame() {
-    renderer.render(scene, camera)
+    renderTable()
     const w = canvas.width
     const h = canvas.height
     if (!w || !h) return null
