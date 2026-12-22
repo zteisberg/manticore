@@ -1,3 +1,4 @@
+import { travel, turnCard, lean } from './card-motion.js'
 import { cardSurface } from './card-surface.js'
 import { createBloom, cardStencil } from './bloom.js'
 import * as T from 'three'
@@ -1321,13 +1322,14 @@ export async function tabletop(canvas, events) {
       const dest = new T.Vector3(x, y, z)
       const change = !fresh && n.dest.distanceTo(dest) > 0.4
       const keepPose = (hover === n || drag?.node === n) && !fresh && !change
-      if (!hasScene || (instant && !keepPose) || card.zone === 'deck') {
+      if (!hasScene || reducedMotion.matches || (instant && !keepPose) || card.zone === 'deck') {
         n.group.position.copy(dest)
         n.group.rotation.order = 'YXZ'
         n.group.rotation.set(tilt, yaw, 0)
         n.group.scale.setScalar(scale)
-        n.jump = 0
-      } else if (fresh || change) {
+        n.jump = n.turnVelocity = 0
+        n.docked = false
+      } else if (fresh || change || n.zone !== card.zone) {
         if (fresh) {
           const play = playedFrom?.get(card.side)
           if (play?.remaining && (card.zone === 'table' || card.zone === 'stack')) {
@@ -1349,8 +1351,11 @@ export async function tabletop(canvas, events) {
           n.group.rotation.order = 'YXZ'
         }
         n.start = n.group.position.clone()
-        n.jump = 1
+        n.startScale = n.group.scale.x
+        n.jump = card.zone === 'hand' && n.zone === 'hand' ? 0 : 1
       }
+      // Practice moves may mutate the existing card object in place.
+      n.zone = card.zone
       n.card = card
       n.dest = dest
       n.yaw = yaw
@@ -1787,6 +1792,7 @@ export async function tabletop(canvas, events) {
     },
     { passive: false },
   )
+  const drawOrigin = new T.Vector3()
   function frame(time) {
     // The opaque menu has its own animated portrait. Skip the covered 3D scene.
     if (events.inMenu()) {
@@ -1799,7 +1805,8 @@ export async function tabletop(canvas, events) {
     const dt = Math.min(0.067, elapsed)
     now += dt
     frameTime = time
-    const k = 1 - Math.exp(-dt * 11)
+    const reduced = reducedMotion.matches
+    const k = reduced ? 1 : 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     positionCamera(camera, cameraState)
     camera.updateMatrixWorld()
@@ -1820,10 +1827,10 @@ export async function tabletop(canvas, events) {
       }
       dg.visible = true
       ds.visible = true
+      lean(dg, reduced ? null : drag.point, 0, k)
       dg.position.lerp(drag.point, k)
       dg.position.y += 1.22 * k
       dg.rotation.y = ease(dg.rotation.y, 0, k)
-      dg.rotation.x = ease(dg.rotation.x, 0.09, k)
       dg.scale.setScalar(ease(dg.scale.x, draggingDeck.scale, k))
       ds.position.set(dg.position.x + 0.05, 0.012, dg.position.z + 0.07)
       ds.rotation.z = dg.rotation.y
@@ -1855,6 +1862,7 @@ export async function tabletop(canvas, events) {
       const hand = card.zone === 'hand' && card.side === 0
       n.shadow.visible = !hand || !!held
       g.visible = !compactHand || !hand || !!held
+      if (held || reduced || !g.visible) n.jump = 0
       if (!g.visible) continue
       if (hand && !held) {
         // Camera-local units keep the same meshes pickable through orbit, focus and zoom.
@@ -1864,14 +1872,24 @@ export async function tabletop(canvas, events) {
         const span = (2 * depth) / camera.projectionMatrix.elements[5]
         const unit = Math.min(0.078, camera.aspect * 0.083)
         const bottom = 0.014 + handInset + (0.62 - dest.x ** 2 * 0.03 + n.lift) * unit
-        g.position
-          .set(dest.x * unit * span, (bottom + H * unit * 0.5 - 0.5) * span, -depth)
-          .applyMatrix4(camera.matrixWorld)
+        g.position.set(dest.x * unit * span, (bottom + H * unit * 0.5 - 0.5) * span, -depth)
+        // Bring a new draw from its projected pile into the camera-local
+        // hand without scaling a world-size card through the near plane.
+        let deal = 1
+        if (n.jump > 0) {
+          n.jump = Math.max(0, n.jump - dt / 0.34)
+          deal = travel(1 - n.jump)
+          drawOrigin.copy(n.start).applyMatrix4(camera.matrixWorldInverse)
+          drawOrigin.multiplyScalar(depth / Math.max(0.5, -drawOrigin.z))
+          g.position.lerp(drawOrigin, 1 - deal)
+          g.position.y += Math.sin(pi * deal) * span * 0.07
+        }
+        g.position.applyMatrix4(camera.matrixWorld)
         g.quaternion.copy(camera.quaternion)
         g.rotateX(pi / 2)
-        g.rotateY(n.yaw * 0.32 * (1 - n.lift))
-        g.scale.setScalar(unit * span * (1 + n.lift * 0.18))
-        n.jump = 0
+        g.rotateY(n.yaw * 0.32 * (1 - n.lift) + 0.17 * Math.sin(pi * deal))
+        g.scale.setScalar(unit * span * (1 + n.lift * 0.18) * (0.56 + 0.44 * deal))
+        n.turnVelocity = 0
         n.spark.material.opacity = 0
         n.docked = true
       } else {
@@ -1884,11 +1902,15 @@ export async function tabletop(canvas, events) {
           n.docked = false
           n.lift = 0
         }
+        lean(g, reduced ? null : held, n.tilt, k)
         if (n.jump > 0) {
-          n.jump = Math.max(0, n.jump - dt * 1.84)
+          n.jump = Math.max(0, n.jump - dt / 0.42)
           const u = 1 - n.jump
-          g.position.lerpVectors(n.start, dest, u * u * (3 - 2 * u))
-          g.position.y += Math.sin(pi * u) * 1.6
+          const progress = travel(u)
+          g.position.lerpVectors(n.start, dest, progress)
+          g.position.y += Math.sin(pi * progress) * 1.32
+          const settle = Math.sin(pi * Math.max(0, (u - 0.54) / 0.46))
+          g.scale.setScalar(ease(n.startScale, n.scale, progress) + n.scale * 0.042 * settle)
           n.spark.material.opacity = card.zone === 'table' ? Math.pow(u, 5) * 0.48 : 0
         } else {
           g.position.lerp(held || dest, k)
@@ -1897,12 +1919,12 @@ export async function tabletop(canvas, events) {
           if (held) g.position.y += 1.22 * k
           else if (card.parent == null) g.position.y += (raised ? 0.22 : isSelected ? 0.14 : 0) * k
           n.spark.material.opacity *= 1 - k
+          g.scale.setScalar(ease(g.scale.x, n.scale * (raised ? 1.065 : isSelected ? 1.04 : 1), k))
         }
-        g.rotation.y = ease(g.rotation.y, raised && hand ? 0 : n.yaw, k)
-        g.rotation.x = ease(g.rotation.x, held ? 0.09 : n.tilt, k)
-        g.scale.setScalar(
-          ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : isSelected ? 1.04 : 1), k),
-        )
+        if (reduced) {
+          g.rotation.y = n.yaw
+          n.turnVelocity = 0
+        } else turnCard(n, dt)
       }
       const sheen = n.front.material.userData.sheen
       sheen.value = (held || raised) && !card.hidden && !card.faceDown ? 1 : 0
