@@ -1,0 +1,31 @@
+// Share one audio graph between pooled voices. Only attach a media element
+// after a user gesture has started the context. Blocked audio and browsers
+// without stereo panners retain normal HTMLAudioElement playback.
+export function soundField(createContext = () => new AudioContext()) {
+  let context
+  const channels = new WeakMap()
+  function unlock() {
+    try {
+      context ??= createContext()
+      if (context.state === 'suspended') context.resume().catch(() => {})
+    } catch {}
+  }
+  function position(voice, pan) {
+    if (context?.state !== 'running' || !context.createStereoPanner) return
+    let channel = channels.get(voice)
+    if (!channel) {
+      if (!pan) return
+      try {
+        channel = context.createStereoPanner()
+        channel.connect(context.destination)
+        context.createMediaElementSource(voice).connect(channel)
+        channels.set(voice, channel)
+      } catch {
+        channel?.disconnect()
+        return
+      }
+    }
+    channel.pan.value = Number.isFinite(pan) ? Math.max(-0.68, Math.min(0.68, pan)) : 0
+  }
+  return { unlock, position }
+}

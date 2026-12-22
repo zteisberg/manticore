@@ -133,7 +133,7 @@ import {
   setDrawerChatSplit,
   drawerView,
 } from './drawer.js'
-const sfx = createSfx()
+const sfx = createSfx({ panFor: (opts) => table?.soundPan(opts) ?? 0 })
 const showcase = (step) => pod(step, Number(document.getElementById('count').value))
 const el = (id) => document.getElementById(id)
 const phaseIcons = [
@@ -1456,7 +1456,7 @@ function tap(card) {
   if (card.zone !== 'table') return
   if (canPlay()) {
     if (card.ownerId !== game.meId) return
-    sfx.play(card.tapped ? 'untap' : 'tap', { local: true })
+    sfx.play(card.tapped ? 'untap' : 'tap', { local: true, uid: card.uid })
     runGameCmd(
       window.trice.game.setCardAttr(game.gameId, {
         zone: 'table',
@@ -1469,7 +1469,7 @@ function tap(card) {
   }
   if (!edit()) return
   card.tapped = !card.tapped
-  sfx.play(card.tapped ? 'tap' : 'untap')
+  sfx.play(card.tapped ? 'tap' : 'untap', { uid: card.uid })
   render()
 }
 function fieldCenter(side) {
@@ -1515,7 +1515,14 @@ function moveCards(cards, target, point = null) {
       )
       const moves = liveCardMoves(game, current, target, point, board, lookupCachedMeta)
       if (!moves.length) return
-      sfx.play(zoneCue(targetZone), { local: true, count: moves.length, echoCount: moves.length })
+      sfx.play(zoneCue(targetZone), {
+        side,
+        point,
+        uid: list[0].uid,
+        local: true,
+        count: moves.length,
+        echoCount: moves.length,
+      })
       const results = await Promise.all(
         moves.map((opts) => runGameCmd(window.trice.game.moveCard(gameId, opts))),
       )
@@ -1581,7 +1588,7 @@ function moveCards(cards, target, point = null) {
     if (!moved) return
     table?.clearSelection?.()
     render()
-    sfx.play(zoneCue(targetZone), { count: moved })
+    sfx.play(zoneCue(targetZone), { side, point, uid: list[0].uid, count: moved })
     return
   }
   withHandPlayMeta(list, (ready) => {
@@ -1666,7 +1673,8 @@ function moveCards(cards, target, point = null) {
     for (const cast of commanderCasts) {
       if (commanderOverlay.enqueue(cast)) playedEntrance = true
     }
-    if (!playedEntrance) sfx.play(zoneCue(targetZone), { count: entries.length })
+    if (!playedEntrance)
+      sfx.play(zoneCue(targetZone), { side, point, uid: list[0].uid, count: entries.length })
     if (crossPlayer) toast(transferNote(entries.length))
   })
 }
@@ -1799,7 +1807,7 @@ function takeTopDeckCard(side) {
 function draw(side) {
   if (canPlay()) {
     if (side !== 0) return
-    sfx.play('draw', { local: true })
+    sfx.play('draw', { local: true, side })
     runGameCmd(window.trice.game.drawCards(game.gameId, 1))
     return
   }
@@ -1813,7 +1821,7 @@ function draw(side) {
   Object.assign(drawn, { zone: 'hand', hidden: side !== 0 })
   game.cards.push(drawn)
   render()
-  sfx.play('draw')
+  sfx.play('draw', { side })
 }
 function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
   const targetCard = target?.card || (target?.uid ? target : null)
@@ -1825,7 +1833,7 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
     const existing = game.arrows.find((x) => x.from === a.uid && x.to === toUid && x.ownerId === game.meId)
     const deleting =
       existing?.id != null && (!color?.hex || existing.color?.toLowerCase() === color.hex.toLowerCase())
-    sfx.play(deleting ? 'arrowClear' : 'arrow', { local: true })
+    sfx.play(deleting ? 'arrowClear' : 'arrow', { local: true, uid: a.uid })
     if (deleting) {
       runGameCmd(window.trice.game.deleteArrow(game.gameId, existing.id))
     } else {
@@ -1855,7 +1863,7 @@ function arrow(a, target, color = { r: 235, g: 64, b: 64, hex: '#eb4040' }) {
   else if ((game.arrows[i].color || '').toLowerCase() === hex.toLowerCase()) game.arrows.splice(i, 1)
   else game.arrows[i].color = hex
   render()
-  sfx.play(i < 0 ? 'arrow' : 'arrowClear')
+  sfx.play(i < 0 ? 'arrow' : 'arrowClear', { uid: a.uid })
 }
 const pendingArrowDeletes = new Set()
 function canDeleteArrow(a) {

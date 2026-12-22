@@ -2086,6 +2086,13 @@ export async function tabletop(canvas, events) {
     refreshBadges,
     focus,
     projectCard,
+    soundPan({ uid, side, point }) {
+      const node = cards.get(uid)
+      const p = point || (node?.zone === 'table' && node.dest) || seats[side ?? node?.card?.side]
+      if (!p) return 0
+      arrowProj.set(p.x, 0, p.z).project(camera)
+      return arrowProj.z <= 1 ? arrowProj.x * 0.72 : 0
+    },
     captureFrame,
     commanderLanded(uid) {
       if (cards.get(uid)?.zone === 'table' && !reducedMotion.matches) impact.strike()
