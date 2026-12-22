@@ -2218,6 +2218,30 @@ button.action {
   border-radius: 0.4rem;
   font: 600 0.88rem DM;
 }
+.confirm-message {
+  margin: 0.45rem 0 1.25rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: #d7e1e5;
+}
+#concedeDialog.is-warning .confirm-message {
+  padding: 0.72rem 0.9rem;
+  background: #ff8e7212;
+  border-left: 2px solid #ff8e7280;
+  color: #f3dfd6;
+}
+#concedeDialog.is-warning #concedeMeta {
+  color: #ff9f86;
+}
+.confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+}
+.confirm-actions .action {
+  width: 100%;
+  height: 2.5rem;
+}
 #gameChatBtn.unread {
   position: relative;
   color: #93edd8;
