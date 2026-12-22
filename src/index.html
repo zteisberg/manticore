@@ -1177,6 +1177,8 @@
         <dd>Left-click / Right-click life</dd>
         <dt>Life −1 / +1 / Modify life</dt>
         <dd>F11 / F12 / Middle-click or Ctrl+L</dd>
+        <dt>Concede / unconcede game (with confirmation)</dt>
+        <dd>F2</dd>
         <dt>Hovered card: Grave / Bottom / ±Counter / Clone / Edit</dt>
         <dd>Ctrl+Del / Ctrl+B / Ctrl+. , / Ctrl+J / Ctrl+P</dd>
         <dt>Apple keyboard · Untap / Command zone / Pass / Grave</dt>
@@ -1980,10 +1982,30 @@
           type="button"
           class="action danger"
           id="actConcede"
-          title="Concede the match (you can still spectate or unconcede)"
+          aria-keyshortcuts="F2"
+          title="Concede the match (F2 · you can still spectate or unconcede)"
         >
           Concede game
         </button>
+      </div>
+    </dialog>
+
+    <dialog
+      id="concedeDialog"
+      class="panel compact-panel"
+      aria-labelledby="concedeTitle"
+      aria-describedby="concedeMessage"
+    >
+      <button class="close" title="Close (Esc)"></button>
+      <small id="concedeMeta">Warning</small>
+      <h2 id="concedeTitle">Concede game?</h2>
+      <p id="concedeMessage" class="confirm-message">
+        Are you sure you want to concede this match? You will be marked out of the game, though you can still
+        spectate or unconcede.
+      </p>
+      <div class="confirm-actions">
+        <button type="button" class="action" id="concedeCancel">Cancel</button>
+        <button type="button" class="action danger" id="concedeConfirm">Concede game</button>
       </div>
     </dialog>
 

@@ -12,6 +12,31 @@ export function isAltTokenShortcut(e) {
   return !!(e?.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && isTokenKey(e))
 }
 
+export function isConcedeShortcut(e) {
+  const key = typeof e?.key === 'string' ? e.key.toLowerCase() : ''
+  return !!(key === 'f2' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey)
+}
+
+export function concedeDialogCopy(conceded = false) {
+  if (conceded) {
+    return {
+      warning: false,
+      meta: 'Confirm action',
+      title: 'Unconcede game?',
+      message: 'Are you sure you want to unconcede and rejoin this match?',
+      confirmLabel: 'Unconcede',
+    }
+  }
+  return {
+    warning: true,
+    meta: 'Warning',
+    title: 'Concede game?',
+    message:
+      'Are you sure you want to concede this match? You will be marked out of the game, though you can still spectate or unconcede.',
+    confirmLabel: 'Concede game',
+  }
+}
+
 export function supportsKeyboardLock(nav = typeof navigator !== 'undefined' ? navigator : null) {
   return !!(nav?.keyboard && typeof nav.keyboard.lock === 'function')
 }

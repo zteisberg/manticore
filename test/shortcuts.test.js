@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  concedeDialogCopy,
   createTokenKeyboardLock,
   isAltTokenShortcut,
+  isConcedeShortcut,
   isCtrlTokenShortcut,
   isTokenKey,
   resolveTokenLockCode,
@@ -157,4 +159,31 @@ test('tokenButtonShortcut picks accurate desktop and web labels', () => {
       title: 'Create token (Alt+T)',
     },
   )
+})
+
+test('isConcedeShortcut matches plain F2 only', () => {
+  assert.equal(isConcedeShortcut({ key: 'F2' }), true)
+  assert.equal(isConcedeShortcut({ key: 'f2' }), true)
+  assert.equal(isConcedeShortcut({ key: 'F2', ctrlKey: true }), false)
+  assert.equal(isConcedeShortcut({ key: 'F2', altKey: true }), false)
+  assert.equal(isConcedeShortcut({ key: 'F2', metaKey: true }), false)
+  assert.equal(isConcedeShortcut({ key: 'F2', shiftKey: true }), false)
+  assert.equal(isConcedeShortcut({ key: 'F3' }), false)
+  assert.equal(isConcedeShortcut({ key: '2' }), false)
+})
+
+test('concedeDialogCopy returns warning copy for concede and confirmation copy for unconcede', () => {
+  const concede = concedeDialogCopy(false)
+  assert.equal(concede.warning, true)
+  assert.equal(concede.meta, 'Warning')
+  assert.equal(concede.title, 'Concede game?')
+  assert.equal(concede.confirmLabel, 'Concede game')
+  assert.match(concede.message, /concede/i)
+
+  const unconcede = concedeDialogCopy(true)
+  assert.equal(unconcede.warning, false)
+  assert.equal(unconcede.meta, 'Confirm action')
+  assert.equal(unconcede.title, 'Unconcede game?')
+  assert.equal(unconcede.confirmLabel, 'Unconcede')
+  assert.match(unconcede.message, /rejoin/i)
 })

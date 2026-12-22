@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-22 — F2 concede shortcut and confirmation popup
+
+- Added an `F2` live-match shortcut (`isConcedeShortcut`, `concedeDialogCopy` in `src/shortcuts.js`, wired in `src/ui.js`) and a shared `#concedeDialog` confirmation popup (`src/index.html`, `src/style.css`, `src/ui.js`) used by both `F2` and **More commands → Concede game / Unconcede** (`#actConcede`), focusing **Cancel** by default, guarding against stale game/concede state transitions and async dialog-close races, and documenting `F2` in the Shortcuts dialog and button tooltip.
+- Verified `d150113` merged onto `e722fe8` on `0.5.1`: 261/261 tests (`test/shortcuts.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and a simulated-Servatrice Electron check confirming Demo `F2` no-op, `F2` and menu warning popup + Cancel + Confirm (`Command_Concede`), and post-concede `F2` unconcede confirmation (`Command_Unconcede`) with visual captures of both dialogs. No live public server test or new Windows package.
+
 ### 2026-12-22 — Add creator credit label to the main screen
 
 - Added a **Created by Zach Teisberg** credit (`#menuCredit` inside `.menu-meta` in `src/index.html` and `src/style.css`) alongside the version indicator (`#menuVersion`) in the main menu footer (`.menu-foot`), keeping it right-aligned on desktop/compact viewports with a subtle gold separator dot and centered below the footer links on mobile/portrait screens.

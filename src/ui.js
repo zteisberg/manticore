@@ -91,7 +91,13 @@ import { startPractice, rotatePractice, castCommander, syncPracticeDeckTops } fr
 import { shuffle as shuffleCards } from './commander.js'
 import { commanderMove, createOpeningHand } from './opening-hand.js'
 import { effectiveCardPt, tableMetaTargets } from './card-stats.js'
-import { isAltTokenShortcut, isCtrlTokenShortcut, tokenButtonShortcut } from './shortcuts.js'
+import {
+  concedeDialogCopy,
+  isAltTokenShortcut,
+  isConcedeShortcut,
+  isCtrlTokenShortcut,
+  tokenButtonShortcut,
+} from './shortcuts.js'
 import { parseCod, serializeCod } from './cod.js'
 import { createDeckEditor } from './deck.js'
 import { createLibrary } from './deck-library.js'
@@ -1084,6 +1090,7 @@ function openMenu() {
   pause()
   inMenu = true
   el('connect').close()
+  el('concedeDialog').close()
   updateMenu()
 }
 function resumeGame() {
@@ -1107,6 +1114,7 @@ function menu() {
   clearPreview()
   game = emptyTable()
   el('connect').close()
+  el('concedeDialog').close()
   updateMenu()
   updateSources()
   table?.reset()
@@ -1178,6 +1186,7 @@ function render(instant = false) {
     el('turn').textContent = game.turn ? 'Turn ' + String(game.turn).padStart(2, '0') : 'Cockatrice'
   }
   const playable = canPlay()
+  syncConcedeDialog()
   const myTurn = canControlTurn(game, playable)
   const passable = canPassTurn(game, playable)
   const waitReason = playable && !myTurn ? turnWaitReason(game) : ''
@@ -2742,6 +2751,11 @@ window.onkeydown = (e) => {
       if (me) runGameCmd(window.trice.game.incCounter(game.gameId, me.lifeId ?? 0, key === 'f12' ? 1 : -1))
       return
     }
+    if (isConcedeShortcut(e)) {
+      e.preventDefault()
+      if (!e.repeat) openConcedeDialog()
+      return
+    }
     if (key === 'f3') {
       e.preventDefault()
       menus?.openDeckView({ numberCards: -1 })
@@ -3255,8 +3269,8 @@ el('moreActionsBtn').onclick = () => {
   el('actRevealRandomHand').disabled = handCount === 0
   el('actConcede').textContent = conceded ? 'Unconcede' : 'Concede game'
   el('actConcede').title = conceded
-    ? 'Rejoin the match after conceding'
-    : 'Concede the match (you can still spectate or unconcede)'
+    ? 'Rejoin the match after conceding (F2)'
+    : 'Concede the match (F2 · you can still spectate or unconcede)'
   el('tableActionsDialog').showModal()
 }
 el('actDrawBtn').onclick = () => {
@@ -3294,11 +3308,55 @@ el('actRevealRandomHand').onclick = () => {
   el('tableActionsDialog').close()
   runGameCmd(window.trice.game.revealCards(game.gameId, { zoneName: 'hand', cardId: -2 }))
 }
+let concedeDialogState = null
+function syncConcedeDialog() {
+  const dialog = el('concedeDialog')
+  if (!dialog?.open) return
+  if (
+    !canPlay() ||
+    !concedeDialogState ||
+    game.gameId !== concedeDialogState.gameId ||
+    Boolean(game.players[0]?.conceded) !== concedeDialogState.unconcede
+  ) {
+    dialog.close()
+  }
+}
+function openConcedeDialog() {
+  if (!canPlay()) return
+  const conceded = !!game.players[0]?.conceded
+  const copy = concedeDialogCopy(conceded)
+  concedeDialogState = { gameId: game.gameId, unconcede: conceded }
+  const dialog = el('concedeDialog')
+  dialog.classList.toggle('is-warning', copy.warning)
+  el('concedeMeta').textContent = copy.meta
+  el('concedeTitle').textContent = copy.title
+  el('concedeMessage').textContent = copy.message
+  const confirmBtn = el('concedeConfirm')
+  confirmBtn.textContent = copy.confirmLabel
+  confirmBtn.classList.toggle('danger', copy.warning)
+  confirmBtn.classList.toggle('primary', !copy.warning)
+  if (!dialog.open) dialog.showModal()
+  el('concedeCancel').focus()
+}
+el('concedeCancel').onclick = () => {
+  concedeDialogState = null
+  el('concedeDialog').close()
+}
+el('concedeDialog').onclose = () => {
+  if (!el('concedeDialog').open) concedeDialogState = null
+}
+el('concedeConfirm').onclick = () => {
+  const pending = concedeDialogState
+  concedeDialogState = null
+  el('concedeDialog').close()
+  if (!pending || !canPlay() || game.gameId !== pending.gameId) return
+  if (Boolean(game.players[0]?.conceded) !== pending.unconcede) return
+  runGameCmd(window.trice.game.concede(game.gameId, pending.unconcede))
+}
 el('actConcede').onclick = () => {
   if (!canPlay()) return
   el('tableActionsDialog').close()
-  const conceded = !!game.players[0]?.conceded
-  runGameCmd(window.trice.game.concede(game.gameId, conceded))
+  openConcedeDialog()
 }
 el('launch').onclick = async () => {
   el('launch').disabled = true
