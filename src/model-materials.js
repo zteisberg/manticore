@@ -1,3 +1,5 @@
+import { bevelBox } from './bevel.js'
+import { bakeLandscape } from './vertex-light.js'
 import * as T from 'three'
 import { image, mesh, texture } from './paint.js'
 
@@ -187,7 +189,7 @@ export function finishMaterial(maps, name, options = {}) {
 }
 
 // Blend windblown snow into the cliff face on one continuous surface.
-// Vertex red stores snow depth, green stores shading in the gullies.
+// Vertex red stores snow depth, green gully shading, blue snow bounce.
 export function alpineMaterial(maps) {
   const material = finishMaterial(maps, 'snow', {
     vertexColors: true,
@@ -230,7 +232,7 @@ export function alpineMaterial(maps) {
         vec2 plane = weights.x>max(weights.y,weights.z) ? p.zy : (weights.y>weights.z ? p.xz : p.xy);
         detailUv=(depth>0.515 ? tile : vec2(${u},${v}))+plane;
         rock *= vec3(0.5,0.66,0.94);
-        diffuseColor.rgb = mix(rock, snow, smoothstep(0.39,0.64,depth)) * vColor.g;
+        diffuseColor.rgb = mix(rock, snow, smoothstep(0.39,0.64,depth)) * vColor.g * (1.0+vec3(0.04,0.26,0.47)*vColor.b);
       }`,
         )
         .replace('#include <color_fragment>', '')
@@ -259,7 +261,7 @@ export function dressProps(root) {
 
 // Batch fixed pieces by material, retaining authored normals, UVs and
 // ambient shading. The source shapes are never uploaded individually.
-export function landscape(maps, chart = false) {
+export function landscape(maps, theme) {
   const batches = new Map()
   const rotation = new T.Quaternion(),
     euler = new T.Euler(),
@@ -289,6 +291,7 @@ export function landscape(maps, chart = false) {
     if (!batches.has(layer)) batches.set(layer, { xyz: [], uv: [], normals: [], colors: [], indices: [] })
     const { xyz, uv, normals, colors, indices } = batches.get(layer)
     const start = xyz.length / 3
+    shape = bevelBox(shape, w, h, d)
     const a = shape.attributes
     const [u0, v0, span] = cell(name)
     rotation.setFromEuler(euler.set(rx, ry, rz, 'YXZ'))
@@ -322,6 +325,7 @@ export function landscape(maps, chart = false) {
     else for (let i = 0; i < a.position.count; i++) indices.push(start + i)
   }
   function finish(parent, finishStone) {
+    if (theme) bakeLandscape(batches, theme)
     for (const [layer, b] of batches) {
       const geo = new T.BufferGeometry()
       for (const [name, array, size] of [
@@ -333,7 +337,7 @@ export function landscape(maps, chart = false) {
         geo.setAttribute(name, new T.Float32BufferAttribute(array, size))
       geo.setIndex(b.indices)
       const material = finishMaterial(maps, layer, { vertexColors: true })
-      if (chart && layer === 'granite') {
+      if (theme === 'tides' && layer === 'granite') {
         const light = material.onBeforeCompile
         material.customProgramCacheKey = () => 'chart-ink'
         material.normalScale.setScalar(0.74)

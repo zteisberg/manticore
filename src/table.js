@@ -1,5 +1,7 @@
+import { frameBudget } from './frame-budget.js'
+import { waterReflections } from './reflections.js'
 import { arrival, cardSparks } from './card-sparks.js'
-import { travel, turnCard, lean } from './card-motion.js'
+import { tableImpact, travel, turnCard, lean } from './card-motion.js'
 import { cardSurface } from './card-surface.js'
 import { createBloom, cardStencil } from './bloom.js'
 import * as T from 'three'
@@ -59,6 +61,18 @@ const faceGeo = new T.ShapeGeometry(quad, 5),
 for (let i = 0; i < pos.count; i++)
   faceGeo.attributes.uv.setXY(i, pos.getX(i) / W + 0.5, pos.getY(i) / H + 0.5)
 const shadowMap = halo(true)
+// Match the sleeve outline. Bake the penumbra once and share it among
+// settled cards, keeping the broad drop shadow for cards in flight.
+function sleeveShadow() {
+  const ctx = surface(192, 256)
+  ctx.fillStyle = 'white'
+  ctx.filter = 'blur(6px)'
+  ctx.beginPath()
+  ctx.roundRect(15, 15, 162, 226, 10)
+  ctx.fill()
+  return texture(ctx)
+}
+const contactMap = sleeveShadow()
 const tablePlane = new T.Plane(new T.Vector3(0, 1, 0), 0)
 const origin = new T.Vector3()
 const cameraModes = [
@@ -80,18 +94,29 @@ export async function tabletop(canvas, events) {
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.AgXToneMapping
   renderer.toneMappingExposure = 1.08
-  const bloom = createBloom(renderer)
-  if (bloom)
-    window.addEventListener('pagehide', (event) => {
-      if (!event.persisted) bloom.dispose()
-    })
+  const bloom = createBloom(renderer),
+    water = waterReflections(renderer)
+  const budget = frameBudget(renderer.getContext(), !!bloom)
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) {
+      budget.dispose()
+      bloom?.dispose()
+      water.dispose()
+    }
+  })
+  let detailed = false
   function renderTable() {
+    water.render(scene, camera, room.water, detailed, budget.postScale)
+    const glow = bloom && (room.hasBloom || arcs.size || previewArc)
+    const useDepth = glow || (detailed && room.hasScenery)
+    if (useDepth) bloom.prepare(scene, camera, room.setDepth, budget.postScale)
     renderer.render(scene, camera)
-    if (room.hasBloom || arcs.size || previewArc) bloom?.render(scene, camera)
+    if (useDepth) bloom.composite(camera, !!glow)
   }
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)
+  const impact = tableImpact()
   const sparks = cardSparks(scene)
   let pileCounts = new Map()
   const room = sceneSetting(scene, boardCenterZ(2))
@@ -626,7 +651,7 @@ export async function tabletop(canvas, events) {
     const width = arrowOverlay.clientWidth
     const height = arrowOverlay.clientHeight
     if (!width || !height) return null
-    const scale = renderScale()
+    const scale = Math.min(2, window.devicePixelRatio * 1.24)
     const targetW = Math.max(1, Math.round(width * scale))
     const targetH = Math.max(1, Math.round(height * scale))
     if (arrowOverlay.width !== targetW || arrowOverlay.height !== targetH) {
@@ -796,7 +821,7 @@ export async function tabletop(canvas, events) {
     events.hover?.(node?.card || null)
   }
   const mouse = new T.Vector2()
-  const renderScale = () => Math.min(2, window.devicePixelRatio * 1.24)
+  const renderScale = () => budget.scale(window.devicePixelRatio)
   const sortBar = document.getElementById('handSortBar')
   let handInset = 0,
     compactHand = false,
@@ -1294,6 +1319,7 @@ export async function tabletop(canvas, events) {
   function set(gameState, instant = false) {
     const previous = game
     game = gameState
+    impact.observe(game, instant || reducedMotion.matches)
     if (instant || reducedMotion.matches) sparks.clear()
     // Practice mutates counts in place. Save only the last rendered totals.
     const previousCounts = pileCounts
@@ -1810,18 +1836,21 @@ export async function tabletop(canvas, events) {
     // The opaque menu has its own animated portrait. Skip the covered 3D scene.
     if (events.inMenu()) {
       frameTime = time
+      impact.reset()
       return
     }
     // Moving between displays can change pixel density without changing the CSS box.
     if (renderer.getPixelRatio() !== renderScale()) resize()
     const elapsed = Math.max(0, (time - frameTime) / 1000)
-    const dt = Math.min(0.067, elapsed)
+    const step = Math.min(0.067, elapsed)
+    const dt = impact.update(step, reducedMotion.matches || drag || elapsed > 0.15)
     now += dt
     frameTime = time
     const reduced = reducedMotion.matches
     const k = reduced ? 1 : 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     positionCamera(camera, cameraState)
+    impact.offset(camera, camera.position.distanceTo(origin), canvas.clientHeight)
     camera.updateMatrixWorld()
     if (reduced) sparks.clear()
     else sparks.update(dt, canvas.height)
@@ -1949,10 +1978,28 @@ export async function tabletop(canvas, events) {
       sheen.value = (held || raised) && !card.hidden && !card.faceDown ? 1 : 0
       n.aura.visible = !!raised || !!card.attacking || isSelected
       n.aura.material.color.set(isSelected ? 0x67e5ca : card.attacking ? 0xff7341 : 0xffdda0)
-      n.shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)
-      n.shadow.rotation.z = g.rotation.y
-      n.shadow.scale.copy(g.scale)
-      n.shadow.material.opacity = 0.95 / (1 + g.position.y)
+      const shadow = n.shadow
+      shadow.rotation.z = g.rotation.y
+      const scale = g.scale.x
+      if (!held && !n.jump && (card.zone === 'table' || card.zone === 'stack')) {
+        // Place the decal in the gap above the previous layer. Never lift it
+        // with hover, which would let it shade unrelated cards from above.
+        const lift = Math.max(0, g.position.y - dest.y)
+        const width = scale + lift * 0.4
+        shadow.position.set(
+          g.position.x + 0.025 * scale,
+          Math.max(0.012, dest.y - 0.042 * n.scale),
+          g.position.z + 0.045 * scale,
+        )
+        shadow.scale.set((width * 1.92) / 2.8, (width * 2.56) / 3.55, 1)
+        shadow.material.map = contactMap
+        shadow.material.opacity = 0.79 / (1 + lift * 3)
+      } else {
+        shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)
+        shadow.scale.copy(g.scale)
+        shadow.material.map = shadowMap
+        shadow.material.opacity = 0.95 / (1 + g.position.y)
+      }
     }
     if (expandEdgeGlow.visible) {
       expandEdgeGlow.material.opacity = 0.8 + 0.16 * Math.sin(now * 5.8)
@@ -1967,9 +2014,14 @@ export async function tabletop(canvas, events) {
       a.userData.animate(now)
     }
     if (previewArc) previewArc.userData.animate(now)
-    room.update(dt, elapsed)
+    room.update(dt, elapsed - (step - dt))
     if (customSleeve?.animated) customSleeve.tick(dt * 1000, reducedMotion.matches)
-    renderTable()
+    budget.begin(elapsed * 1000)
+    try {
+      renderTable()
+    } finally {
+      budget.end()
+    }
     // Test the rendered view, but use the destination to avoid switching through
     // intermediate seats while the camera eases across the board.
     const focusSide = summaryFocus(footprint, projectSeat, goal, summarySeat !== null)
@@ -2041,10 +2093,25 @@ export async function tabletop(canvas, events) {
     refreshBadges,
     focus,
     projectCard,
+    soundPan({ uid, side, point }) {
+      const node = cards.get(uid)
+      const p = point || (node?.zone === 'table' && node.dest) || seats[side ?? node?.card?.side]
+      if (!p) return 0
+      arrowProj.set(p.x, 0, p.z).project(camera)
+      return arrowProj.z <= 1 ? arrowProj.x * 0.72 : 0
+    },
     captureFrame,
+    commanderLanded(uid) {
+      if (cards.get(uid)?.zone === 'table' && !reducedMotion.matches) impact.strike()
+    },
     selected: selectedCards,
     clearSelection,
     initialPlaymat: playmat,
+    supportsDetail: !!bloom,
+    setDetail(enabled) {
+      detailed = !!bloom && enabled
+      bloom?.setOcclusion(detailed)
+    },
     setPlaymat: room.select,
     setPlaymatGrid: (enabled) => {
       playmatEnabled = Boolean(enabled)

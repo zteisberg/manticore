@@ -64,6 +64,7 @@ test('audio settings persist, sanitize out-of-range values, and fall back cleanl
   assert.deepEqual(loadAudioSettings(storage), {
     enabled: false,
     music: false,
+    ambience: false,
     volume: 1,
     foley: false,
     alerts: true,

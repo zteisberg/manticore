@@ -1,3 +1,4 @@
+import { softUniforms, softEdge } from './atmosphere.js'
 import * as T from 'three'
 import { mesh } from './paint.js'
 
@@ -29,7 +30,7 @@ export function weatheredStone(material) {
           '#include <roughnessmap_fragment>',
           `
       #include <roughnessmap_fragment>
-      if (tile.x==0.0 && tile.y>1.5) roughnessFactor *= mix(0.42,1.0,smoothstep(0.04,1.1,castlePoint.y));
+      if (tile.x==0.0 && tile.y>1.5) roughnessFactor *= mix(0.24,1.0,smoothstep(0.04,0.62,castlePoint.y+0.047*sin(6.0*castlePoint.x)));
       `,
         )
         .replace(
@@ -99,7 +100,7 @@ export function churchMist(parent, clock) {
     parent,
     g,
     new T.ShaderMaterial({
-      uniforms: { clock },
+      uniforms: { ...softUniforms(), clock },
       transparent: true,
       depthWrite: false,
       vertexShader: `
@@ -113,6 +114,7 @@ export function churchMist(parent, clock) {
        gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);
      }`,
       fragmentShader: `
+     ${softEdge}
      varying vec2 q;
      varying vec3 p;
      uniform float clock;
@@ -132,7 +134,7 @@ export function churchMist(parent, clock) {
        float edge=smoothstep(9.6,11.25,abs(p.x))+smoothstep(6.3,7.3,abs(p.z));
        float drift=smoothstep(9.42,10.66,p.z);
        float density=smoothstep(0.06,0.91,f)*(1.0-smoothstep(0.08,1.0,dot(q,q)))*smoothstep(0.0,0.24,p.y+drift);
-       gl_FragColor=vec4(0.28,0.76,0.71,density*min(1.0,edge)*(0.27+drift*0.12));
+       gl_FragColor=vec4(0.28,0.76,0.71,intersectionFade(0.32)*density*min(1.0,edge)*(0.27+drift*0.12));
      }`,
     }),
   )

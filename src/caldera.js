@@ -1,3 +1,5 @@
+import { horizon } from './vertex-light.js'
+import { softUniforms, softEdge } from './atmosphere.js'
 import { emit } from './bloom.js'
 import * as T from 'three'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
@@ -62,8 +64,16 @@ function crater(side, summit, seed, drainsSide) {
       vents.push(heat, t, 1.4 * (1 - smoothstep(t, 0.18, 0.48)) + ravine * 0.64 + spill * 0.8)
     }
   }
-  g.setAttribute('geology', new T.Float32BufferAttribute(vents, 3))
   g.computeVertexNormals()
+  // Bake lava reflected up the inner walls and onto sheltered overhangs.
+  const shade = horizon([p.array]),
+    normal = g.attributes.normal
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i),
+      visibility = shade(p.getX(i), y, p.getZ(i), normal.getX(i), normal.getZ(i))
+    vents[3 * i + 2] = vents[3 * i + 2] * visibility + (0.72 * (1 - normal.getY(i))) / (1 + Math.abs(y) * 1.3)
+  }
+  g.setAttribute('geology', new T.Float32BufferAttribute(vents, 3))
   return { g, level }
 }
 
@@ -132,7 +142,7 @@ function plume(parent, clock, pressure, side) {
   const smoke = new T.Points(
     g,
     new T.ShaderMaterial({
-      uniforms: { clock, pressure },
+      uniforms: { ...softUniforms(), clock, pressure },
       transparent: true,
       depthWrite: false,
       vertexShader: `
@@ -148,13 +158,14 @@ function plume(parent, clock, pressure, side) {
         gl_PointSize=(0.5+position.y)*(480.0+life*1850.0)/gl_Position.w;
       }`,
       fragmentShader: `
+     ${softEdge}
       varying float life,angle,power;
       void main(){
         vec2 q=gl_PointCoord*2.0-1.0;
         float r=length(q)+0.084*sin(8.0*q.x+angle)*sin(q.y*11.0-angle);
         float opacity=(1.0-smoothstep(0.03,0.97,r))*sin(life*3.14159);
         vec3 color=mix(vec3(1.0,0.35,0.049),vec3(0.21,0.15,0.18),smoothstep(0.06,0.55,life));
-        gl_FragColor=vec4(color,opacity*(0.29+0.12*power));
+        gl_FragColor=vec4(color,intersectionFade(0.32)*opacity*(0.29+0.12*power));
       }`,
     }),
   )

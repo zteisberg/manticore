@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-22 — Scenery depth, tabletop feedback and audio
+
+- Added reduced-motion-aware combat and commander impacts, depth-faded mist and smoke, height fog, baked ground lighting, stack contact shadows, beveled scenery and spatial foley. Enhanced scenery adds desktop GTAO, mirrored water and a corner vignette. Playmat ambience is a separate opt-in. The eleven commits run from `872eb97` through `380af2f`.
+- Verified with `2c1642c` on 0.5.1. All 259 tests, both builds and Electron `Table ready` passed. Checked the browser build at four and eight seats and two emulated touch sizes with two seats. A top-card crop matched the original pixel for pixel. The task worktree has 145 matched comparisons, clips and audio in `builds/qa/Compare2.html`. No new Windows package.
+
 ### 2026-12-22 — Table lighting, materials and card motion
 
 - Added per-mat HDR reflection probes and AgX (`0fa259f`), baked normals and packed roughness/AO (`f825d65`), selective bloom (`822a967`), hover and drag sheen (`8c48310`), eased deals, drag tilt and spring taps (`2367d66`), then landing sparks (`4fe97b6`).
@@ -705,7 +710,9 @@
 
 ## 1. Current State Summary
 
-[Scenery](src/model-materials.js) shares one HDR probe per illustrated mat and two data atlases. See [ART.md](ART.md) for the optional offline bake. [Bloom](src/bloom.js) uses a separate HDR buffer capped at half resolution and 1024 px on its long side. Coarse pointers and devices without stencil or float render targets use the direct path. Card faces stay unlit, with an additive sleeve reflection only on visible hovered or dragged fronts. Reduced motion skips deal flights, tap springs, drag tilt and landing sparks.
+[Scenery](src/model-materials.js) shares one HDR probe per illustrated mat and two data atlases. See [ART.md](ART.md) for the optional offline bake. [Bloom](src/bloom.js) uses a separate HDR buffer capped at half resolution and 1024 px on its long side. Coarse pointers and devices without stencil or float render targets use the direct path. Card faces stay unlit, with an additive sleeve reflection only on visible hovered or dragged fronts. Reduced motion skips deal flights, tap springs, drag tilt, landing sparks and camera impacts.
+
+Enhanced scenery is off by default and available on the desktop bloom path. It reuses opaque depth for GTAO and mirrors only the shores of Ghostlight and Corsair’s Chart. The [frame budget](src/frame-budget.js) samples GPU time when available and adapts effects before reducing canvas supersampling. Card faces stay on the antialiased canvas. [Spatial foley](src/sound-field.js) follows projected positions after audio unlock. Playmat ambience defaults off and follows the effects mute, master volume and table visibility.
 
 [Sharing](README.md#sharing-a-table) sends a public table to a local display over BroadcastChannel. The QR viewer signs in to Cockatrice as a separate spectator. All shared views show hand counts, five-second card previews and a feed of up to 100 recent table chat messages and public events. Individual hand cards stay out of the display model. Apple screen mirroring starts in Control Center.
 
@@ -783,7 +790,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
-- Check bloom cost on integrated GPUs and verify sleeve reflections, card movement and particle visibility on physical touch devices. The touch checks so far used Chromium emulation.
+- Check frame pacing and adaptive resolution on integrated GPUs and physical phones. Verify stereo direction, the ambience toggle, sleeve reflections and card movement on touch hardware. Touch checks so far used Chromium emulation.
 - Test AirPlay on a physical iPhone or iPad and Apple TV, including switching out of public view. Check QR login, a password-protected game and spectator reconnect against a live server. Check feed and card readability on a TV and over a compressed Discord stream.
 
 - Cross-player control changes have simulated coverage. During the next live Cockatrice match, compare both clients’ stacking order when giving away and returning a permanent with multiple attachments. Check hover and selection on each client.
@@ -804,7 +811,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 3. Next Steps (Phase 2 — Two-Way In-Game Tabletop Actions)
 
-Before adding more scenery passes, compare frame times on Ghostlight and Caldera at eight seats. Keep the printed faces at native sharpness.
+Repeat the eight-seat captures on integrated graphics. On an RTX 3080 at 1984 × 1116, five warmed batches of 16 frames each gave median frame times of about 6.7 ms on Ghostlight and 6.6 ms on Caldera at default settings. With GTAO and reflections the medians were 9.6 and 7.1 ms, respectively, before the final vignette. These are offscreen throughput measurements. Keep the printed faces sharp.
 
 During the next mobile table check, tap the windmill, each moving ghost, the bell above the spiral stair, a lava pit, both lake vents, each Caldera summit three times, the kraken’s head and arms and both Frostfall props, then pan and pinch from the same spots to check gesture handling. Check the larger rear range and the far hand at different zoom levels and confirm reduced motion freezes the lake and sky. Switch between Summer Mill, Frostfall and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
 

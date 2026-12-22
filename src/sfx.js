@@ -1,3 +1,4 @@
+import { soundField } from './sound-field.js'
 // Sample-based tabletop foley & match alert engine for Manticore.
 // Plays bundled clips from `sfx/*.mp3` via pooled HTMLAudioElement
 // instances so it works identically on Electron `file://` and static web builds.
@@ -8,6 +9,7 @@ export const AUDIO_STORAGE_KEY = 'manticore:audio'
 export const DEFAULT_AUDIO_SETTINGS = Object.freeze({
   enabled: true,
   music: false,
+  ambience: false,
   volume: 0.72,
   foley: true,
   alerts: true,
@@ -121,6 +123,7 @@ export function sanitizeAudioSettings(raw) {
   const vol = Number(src.volume)
   return {
     enabled: typeof src.enabled === 'boolean' ? src.enabled : DEFAULT_AUDIO_SETTINGS.enabled,
+    ambience: src.ambience === true,
     music: typeof src.music === 'boolean' ? src.music : DEFAULT_AUDIO_SETTINGS.music,
     volume: Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : DEFAULT_AUDIO_SETTINGS.volume,
     foley: typeof src.foley === 'boolean' ? src.foley : DEFAULT_AUDIO_SETTINGS.foley,
@@ -186,7 +189,7 @@ export function deriveMatchCues(prev, next, freshLog = []) {
   }
   if (addedArrow) {
     const byMe = next.meId != null && addedArrow.ownerId === next.meId
-    push('arrow', { byMe })
+    push('arrow', { byMe, uid: addedArrow.from })
   } else if (prevArrows.length > nextArrows.length) {
     let removedArrow = null
     for (const a of prevArrows) {
@@ -198,7 +201,7 @@ export function deriveMatchCues(prev, next, freshLog = []) {
     }
     if (removedArrow) {
       const byMe = next.meId != null && removedArrow.ownerId === next.meId
-      push('arrowClear', { byMe })
+      push('arrowClear', { byMe, uid: removedArrow.from })
     }
   }
 
@@ -215,7 +218,7 @@ export function deriveMatchCues(prev, next, freshLog = []) {
     const nextLife = Number(np.life)
     if (Number.isFinite(prevLife) && Number.isFinite(nextLife) && prevLife !== nextLife) {
       sawLifeChange = true
-      push(nextLife > prevLife ? 'lifeUp' : 'lifeDown', { byMe })
+      push(nextLife > prevLife ? 'lifeUp' : 'lifeDown', { byMe, side: i })
     }
     if (!sawCounterChange) {
       const prevCounters = new Map((pp.counters || []).map((c) => [c.id, c.count]))
@@ -223,7 +226,7 @@ export function deriveMatchCues(prev, next, freshLog = []) {
         const oldVal = prevCounters.get(c.id)
         if (oldVal != null && oldVal !== c.count) {
           sawCounterChange = true
-          push('counter', { delta: c.count - oldVal, byMe })
+          push('counter', { delta: c.count - oldVal, byMe, side: i })
           break
         }
       }
@@ -237,7 +240,8 @@ export function deriveMatchCues(prev, next, freshLog = []) {
   if (freshLog?.length) {
     for (const item of freshLog) {
       const text = String(item.text || '')
-      const byMe = isMeName(item.who)
+      const byMe = isMeName(item.who),
+        side = next.players?.findIndex((p) => p.name === item.who)
       if (item.kind === 'chat') {
         if (!byMe) push('chat')
         continue
@@ -246,46 +250,46 @@ export function deriveMatchCues(prev, next, freshLog = []) {
         if (text === 'started') {
           push('gameStart')
         } else if (text.startsWith('rolled ')) {
-          push(/\(d2\)\s*$/.test(text) ? 'coin' : 'dice', { byMe })
+          push(/\(d2\)\s*$/.test(text) ? 'coin' : 'dice', { byMe, side })
         } else if (text.includes('shuffled')) {
-          push('shuffle', { byMe })
+          push('shuffle', { byMe, side })
         } else if (text === 'joined the game') {
           if (!byMe) push('join')
         } else if (text === 'conceded the game' || text === 'left the game' || text === 'disconnected') {
-          push('leave', { byMe })
+          push('leave', { byMe, side })
         }
         continue
       }
       if (item.kind === 'action') {
         const drawMatch = /^drew (\d+) cards?/.exec(text)
         if (drawMatch) {
-          push('draw', { count: Math.min(5, Math.max(1, Number(drawMatch[1]) || 1)), byMe })
+          push('draw', { count: Math.min(5, Math.max(1, Number(drawMatch[1]) || 1)), byMe, side })
         } else if (text === 'untapped all permanents') {
-          push('untapAll', { byMe })
+          push('untapAll', { byMe, side })
         } else if (text === 'tapped all permanents') {
-          push('tap', { byMe })
+          push('tap', { byMe, side })
         } else if (text.startsWith('tapped ')) {
-          push('tap', { byMe })
+          push('tap', { byMe, side })
         } else if (text.startsWith('untapped ')) {
-          push('untap', { byMe })
+          push('untap', { byMe, side })
         } else if (text.startsWith('declared ') && text.endsWith(' as attacker')) {
-          push('combat', { byMe })
+          push('combat', { byMe, side })
         } else if (text.startsWith('played ') || text.endsWith('’s battlefield')) {
-          push('play', { byMe })
+          push('play', { byMe, side })
         } else if (text.startsWith('exiled ') || text.endsWith('’s exile')) {
-          push('exile', { byMe })
+          push('exile', { byMe, side })
         } else if (text.startsWith('destroyed ') || text.endsWith('graveyard')) {
-          push('grave', { byMe })
+          push('grave', { byMe, side })
         } else if (text.startsWith('moved ') || text.startsWith('put ')) {
-          push('tuck', { byMe })
+          push('tuck', { byMe, side })
         } else if (text.startsWith('created token ')) {
-          push('token', { byMe })
+          push('token', { byMe, side })
         } else if (text.startsWith('flipped ')) {
-          push('flip', { byMe })
+          push('flip', { byMe, side })
         } else if (text.startsWith('set counters on ')) {
-          push('counter', { byMe })
+          push('counter', { byMe, side })
         } else if (!sawLifeChange && text.startsWith('life is now ')) {
-          push(/\(\+/.test(text) ? 'lifeUp' : 'lifeDown', { byMe })
+          push(/\(\+/.test(text) ? 'lifeUp' : 'lifeDown', { byMe, side })
         }
       }
     }
@@ -295,41 +299,33 @@ export function deriveMatchCues(prev, next, freshLog = []) {
   // 5. Companion Watch-Cockatrice fallback (diff cards when log is unavailable)
   if (!next.interactive) {
     const prevCards = new Map((prev.cards || []).map((c) => [c.uid, c]))
-    let draws = 0
-    let plays = 0
-    let graves = 0
-    let exiles = 0
-    let taps = 0
-    let untaps = 0
-    let flips = 0
-    let attacks = 0
+    // Batch repeated draws and plays, anchoring each sound at the first
+    // changed card. Compact multi-untaps to the existing single cue.
+    const changes = new Map()
+    function note(cue, card) {
+      if (!changes.has(cue)) changes.set(cue, { uid: card.uid, side: card.side, count: 0 })
+      changes.get(cue).count++
+    }
     for (const c of next.cards || []) {
       const old = prevCards.get(c.uid)
-      if (!old) {
-        if (c.zone === 'hand') draws++
-        else if (c.zone === 'table') plays++
-        continue
-      }
-      if (old.zone !== c.zone) {
-        if (c.zone === 'table') plays++
-        else if (c.zone === 'grave') graves++
-        else if (c.zone === 'rfg') exiles++
+      if (!old || old.zone !== c.zone) {
+        if (!old && c.zone === 'hand') note('draw', c)
+        else if (c.zone === 'table') note('play', c)
+        else if (old && c.zone === 'grave') note('grave', c)
+        else if (old && c.zone === 'rfg') note('exile', c)
       } else {
-        if (!old.tapped && c.tapped) taps++
-        else if (old.tapped && !c.tapped) untaps++
-        if (!old.attacking && c.attacking) attacks++
-        if (Boolean(old.faceDown) !== Boolean(c.faceDown)) flips++
+        if (!old.tapped && c.tapped) note('tap', c)
+        if (old.tapped && !c.tapped) note('untap', c)
+        if (!old.attacking && c.attacking) note('combat', c)
+        if (Boolean(old.faceDown) !== Boolean(c.faceDown)) note('flip', c)
       }
     }
-    if (draws) push('draw', { count: Math.min(5, draws) })
-    if (plays) push('play', { count: Math.min(4, plays) })
-    if (graves) push('grave')
-    if (exiles) push('exile')
-    if (untaps >= 3) push('untapAll')
-    else if (untaps) push('untap')
-    if (taps) push('tap')
-    if (attacks) push('combat')
-    if (flips) push('flip')
+    for (const cue of ['draw', 'play', 'grave', 'exile', 'untap', 'tap', 'combat', 'flip']) {
+      const change = changes.get(cue)
+      if (!change) continue
+      if (cue === 'draw' || cue === 'play') change.count = Math.min(cue === 'draw' ? 5 : 4, change.count)
+      push(cue === 'untap' && change.count >= 3 ? 'untapAll' : cue, change)
+    }
   }
 
   return cues
@@ -350,6 +346,8 @@ export function createSfx({
   },
   schedule = (fn, ms) => setTimeout(fn, ms),
   now = () => Date.now(),
+  panFor = () => 0,
+  field = soundField(),
 } = {}) {
   let settings = loadAudioSettings(storage)
   let preloaded = false
@@ -388,7 +386,7 @@ export function createSfx({
     return files[idx]
   }
 
-  function fireOne(name, spec, gainScale = 1, pitchBias = 1) {
+  function fireOne(name, spec, gainScale = 1, pitchBias = 1, pan = 0) {
     const src = pickFile(name, spec.files)
     const transition = ['phase', 'combat', 'turn', 'myTurn', 'gameStart'].includes(name)
     if (transition) transitionVoice?.pause()
@@ -396,6 +394,7 @@ export function createSfx({
     if (!voice) return
     if (transition) transitionVoice = voice
     const vol = Math.min(1, Math.max(0, settings.volume * (spec.gain ?? 0.85) * gainScale))
+    field.position(voice, pan)
     voice.volume = vol
     const rate = Math.min(1.35, Math.max(0.7, jitter(pitchBias, spec.pitch ?? 0)))
     try {
@@ -412,20 +411,21 @@ export function createSfx({
   function renderCue(name, opts = {}) {
     const spec = CUE_BANK[name]
     if (!spec?.files?.length) return
+    const pan = SOUND_CATEGORY[name] === 'foley' ? panFor(opts) : 0
     const multi = name === 'draw' || name === 'play'
     const count = multi ? Math.max(1, Math.min(name === 'draw' ? 5 : 4, Number(opts.count) || 1)) : 1
     const pitchBias = name === 'counter' && (opts.delta ?? 1) < 0 ? 0.91 : 1
 
     if (count === 1) {
-      fireOne(name, spec, 1, pitchBias)
+      fireOne(name, spec, 1, pitchBias, pan)
       return
     }
     const stepMs = name === 'draw' ? 62 : 70
     for (let i = 0; i < count; i++) {
       const hitGain = i === 0 ? 0.92 : 0.82
       const hitPitch = pitchBias * (1 + i * 0.018)
-      if (i === 0) fireOne(name, spec, hitGain, hitPitch)
-      else schedule(() => fireOne(name, spec, hitGain, hitPitch), i * stepMs)
+      if (i === 0) fireOne(name, spec, hitGain, hitPitch, pan)
+      else schedule(() => fireOne(name, spec, hitGain, hitPitch, pan), i * stepMs)
     }
   }
 
@@ -478,9 +478,16 @@ export function createSfx({
     return played
   }
 
+  let theme
+  function setAmbience(id) {
+    theme = id
+    const audible = settings.enabled && settings.ambience && settings.volume > 0
+    field.ambience(audible ? id : null, settings.volume)
+  }
   function setSettings(patch) {
     settings = sanitizeAudioSettings({ ...settings, ...patch })
     saveAudioSettings(storage, settings)
+    setAmbience(theme)
     return { ...settings }
   }
 
@@ -495,6 +502,7 @@ export function createSfx({
   }
 
   function unlock() {
+    field.unlock()
     if (preloaded) return
     if (!settings.enabled && !settings.alwaysMyTurn) return
     preloaded = true
@@ -514,6 +522,7 @@ export function createSfx({
   return {
     play,
     playMatchDiff,
+    setAmbience,
     getSettings,
     setSettings,
     toggleEnabled,
