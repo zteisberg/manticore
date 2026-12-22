@@ -59,6 +59,18 @@ const faceGeo = new T.ShapeGeometry(quad, 5),
 for (let i = 0; i < pos.count; i++)
   faceGeo.attributes.uv.setXY(i, pos.getX(i) / W + 0.5, pos.getY(i) / H + 0.5)
 const shadowMap = halo(true)
+// Match the sleeve outline. Bake the penumbra once and share it among
+// settled cards, keeping the broad drop shadow for cards in flight.
+function sleeveShadow() {
+  const ctx = surface(192, 256)
+  ctx.fillStyle = 'white'
+  ctx.filter = 'blur(6px)'
+  ctx.beginPath()
+  ctx.roundRect(15, 15, 162, 226, 10)
+  ctx.fill()
+  return texture(ctx)
+}
+const contactMap = sleeveShadow()
 const tablePlane = new T.Plane(new T.Vector3(0, 1, 0), 0)
 const origin = new T.Vector3()
 const cameraModes = [
@@ -1956,10 +1968,28 @@ export async function tabletop(canvas, events) {
       sheen.value = (held || raised) && !card.hidden && !card.faceDown ? 1 : 0
       n.aura.visible = !!raised || !!card.attacking || isSelected
       n.aura.material.color.set(isSelected ? 0x67e5ca : card.attacking ? 0xff7341 : 0xffdda0)
-      n.shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)
-      n.shadow.rotation.z = g.rotation.y
-      n.shadow.scale.copy(g.scale)
-      n.shadow.material.opacity = 0.95 / (1 + g.position.y)
+      const shadow = n.shadow
+      shadow.rotation.z = g.rotation.y
+      const scale = g.scale.x
+      if (!held && !n.jump && (card.zone === 'table' || card.zone === 'stack')) {
+        // Place the decal in the gap above the previous layer. Never lift it
+        // with hover, which would let it shade unrelated cards from above.
+        const lift = Math.max(0, g.position.y - dest.y)
+        const width = scale + lift * 0.4
+        shadow.position.set(
+          g.position.x + 0.025 * scale,
+          Math.max(0.012, dest.y - 0.042 * n.scale),
+          g.position.z + 0.045 * scale,
+        )
+        shadow.scale.set((width * 1.92) / 2.8, (width * 2.56) / 3.55, 1)
+        shadow.material.map = contactMap
+        shadow.material.opacity = 0.79 / (1 + lift * 3)
+      } else {
+        shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)
+        shadow.scale.copy(g.scale)
+        shadow.material.map = shadowMap
+        shadow.material.opacity = 0.95 / (1 + g.position.y)
+      }
     }
     if (expandEdgeGlow.visible) {
       expandEdgeGlow.material.opacity = 0.8 + 0.16 * Math.sin(now * 5.8)
