@@ -234,6 +234,7 @@ export function createCommanderOverlay({
   isEnabled = () => true,
   canPlayNow = () => true,
   onActiveChange = () => {},
+  onLand = () => {},
 } = {}) {
   const ctx = canvas?.getContext?.('2d') || null
   const queue = []
@@ -722,6 +723,7 @@ export function createCommanderOverlay({
     })
 
     if (phase.done) {
+      if (!active.item.preview && !active.reducedMotion && active.skipStartMs == null) onLand(active.item.uid)
       finishActive()
       return
     }

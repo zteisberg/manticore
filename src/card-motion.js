@@ -40,3 +40,45 @@ export function lean(group, point, tilt, k) {
   group.rotation.x += (pitch - group.rotation.x) * k
   group.rotation.z += (roll - group.rotation.z) * k
 }
+
+// Only a single large loss during combat counts. Snapshot values because
+// practice mutates a player's counters in place.
+export function tableImpact() {
+  let life = new Map(),
+    phase,
+    age = Infinity
+  const reset = () => {
+    age = Infinity
+  }
+  function strike() {
+    age = 0
+  }
+  function observe(game, instant) {
+    const next = new Map()
+    const combat = phase === 7 || game.phase === 7
+    for (const player of game.players) {
+      const id = player.id ?? player.name
+      if (!instant && combat && id != null && !player.conceded && life.get(id) - player.life >= 5) strike()
+      next.set(id, player.life)
+    }
+    life = next
+    phase = game.phase
+    if (instant) reset()
+  }
+  // Spend at most 42 ms of animation time on the hit. Never stall input,
+  // network updates or the renderer. Camera coordinates are rebuilt each tick.
+  function update(dt, cancel) {
+    if (cancel) reset()
+    const held = Math.min(dt, Math.max(0, 0.042 - age))
+    age += dt
+    return dt - held
+  }
+  function offset(camera, distance, height) {
+    if (age >= 0.21 || !height) return
+    const scale = (distance * 2) / (camera.projectionMatrix.elements[5] * height)
+    const strength = scale * Math.min(3, height * 0.004) * (1 - age / 0.21) ** 2
+    camera.translateY(strength * Math.sin(age * 85))
+    camera.translateX(strength * 0.53 * Math.sin(age * 112))
+  }
+  return { observe, strike, update, offset, reset }
+}

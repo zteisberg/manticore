@@ -1,5 +1,5 @@
 import { arrival, cardSparks } from './card-sparks.js'
-import { travel, turnCard, lean } from './card-motion.js'
+import { tableImpact, travel, turnCard, lean } from './card-motion.js'
 import { cardSurface } from './card-surface.js'
 import { createBloom, cardStencil } from './bloom.js'
 import * as T from 'three'
@@ -92,6 +92,7 @@ export async function tabletop(canvas, events) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)
+  const impact = tableImpact()
   const sparks = cardSparks(scene)
   let pileCounts = new Map()
   const room = sceneSetting(scene, boardCenterZ(2))
@@ -1294,6 +1295,7 @@ export async function tabletop(canvas, events) {
   function set(gameState, instant = false) {
     const previous = game
     game = gameState
+    impact.observe(game, instant || reducedMotion.matches)
     if (instant || reducedMotion.matches) sparks.clear()
     // Practice mutates counts in place. Save only the last rendered totals.
     const previousCounts = pileCounts
@@ -1810,18 +1812,21 @@ export async function tabletop(canvas, events) {
     // The opaque menu has its own animated portrait. Skip the covered 3D scene.
     if (events.inMenu()) {
       frameTime = time
+      impact.reset()
       return
     }
     // Moving between displays can change pixel density without changing the CSS box.
     if (renderer.getPixelRatio() !== renderScale()) resize()
     const elapsed = Math.max(0, (time - frameTime) / 1000)
-    const dt = Math.min(0.067, elapsed)
+    const step = Math.min(0.067, elapsed)
+    const dt = impact.update(step, reducedMotion.matches || drag || elapsed > 0.15)
     now += dt
     frameTime = time
     const reduced = reducedMotion.matches
     const k = reduced ? 1 : 1 - Math.exp(-dt * 11)
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     positionCamera(camera, cameraState)
+    impact.offset(camera, camera.position.distanceTo(origin), canvas.clientHeight)
     camera.updateMatrixWorld()
     if (reduced) sparks.clear()
     else sparks.update(dt, canvas.height)
@@ -1967,7 +1972,7 @@ export async function tabletop(canvas, events) {
       a.userData.animate(now)
     }
     if (previewArc) previewArc.userData.animate(now)
-    room.update(dt, elapsed)
+    room.update(dt, elapsed - (step - dt))
     if (customSleeve?.animated) customSleeve.tick(dt * 1000, reducedMotion.matches)
     renderTable()
     // Test the rendered view, but use the destination to avoid switching through
@@ -2042,6 +2047,9 @@ export async function tabletop(canvas, events) {
     focus,
     projectCard,
     captureFrame,
+    commanderLanded(uid) {
+      if (cards.get(uid)?.zone === 'table' && !reducedMotion.matches) impact.strike()
+    },
     selected: selectedCards,
     clearSelection,
     initialPlaymat: playmat,

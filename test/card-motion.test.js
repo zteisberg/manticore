@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { travel, turnCard, lean } from '../src/card-motion.js'
+import { tableImpact, travel, turnCard, lean } from '../src/card-motion.js'
 
 test('flight is monotone and slows as the card approaches its slot', () => {
   assert.equal(travel(0), 0)
@@ -34,4 +34,29 @@ test('drag tilt follows travel in local axes, stays bounded and resets on releas
   lean(g, null, 0, 1)
   assert.equal(g.rotation.x, 0)
   assert.equal(g.rotation.z, 0)
+})
+
+test('only heavy combat losses trigger a brief, cancelable hit stop', () => {
+  const impact = tableImpact()
+  const g = { players: [{ id: 2, life: 40 }], phase: 7 }
+  impact.observe(g, true)
+  g.players[0].life -= 4
+  impact.observe(g, false)
+  assert.equal(impact.update(0.03), 0.03)
+  g.players[0].life -= 6
+  g.phase = 8
+  impact.observe(g, false)
+  assert.equal(impact.update(0.03), 0)
+  assert.ok(Math.abs(impact.update(0.03) - 0.018) < 1e-8)
+  const camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
+  impact.offset(camera, 27, 900)
+  assert.ok(camera.position.length() > 0 && camera.position.length() < 0.06)
+  impact.strike()
+  assert.equal(impact.update(0.016, true), 0.016)
+  camera.position.set(0, 0, 0)
+  impact.offset(camera, 27, 900)
+  assert.equal(camera.position.length(), 0)
+  g.players[0].life -= 10
+  impact.observe(g, false)
+  assert.equal(impact.update(0.03), 0.03)
 })
