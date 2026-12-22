@@ -1,3 +1,4 @@
+import { horizon } from './vertex-light.js'
 import { softUniforms, softEdge } from './atmosphere.js'
 import { emit } from './bloom.js'
 import * as T from 'three'
@@ -63,8 +64,16 @@ function crater(side, summit, seed, drainsSide) {
       vents.push(heat, t, 1.4 * (1 - smoothstep(t, 0.18, 0.48)) + ravine * 0.64 + spill * 0.8)
     }
   }
-  g.setAttribute('geology', new T.Float32BufferAttribute(vents, 3))
   g.computeVertexNormals()
+  // Bake lava reflected up the inner walls and onto sheltered overhangs.
+  const shade = horizon([p.array]),
+    normal = g.attributes.normal
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i),
+      visibility = shade(p.getX(i), y, p.getZ(i), normal.getX(i), normal.getZ(i))
+    vents[3 * i + 2] = vents[3 * i + 2] * visibility + (0.72 * (1 - normal.getY(i))) / (1 + Math.abs(y) * 1.3)
+  }
+  g.setAttribute('geology', new T.Float32BufferAttribute(vents, 3))
   return { g, level }
 }
 

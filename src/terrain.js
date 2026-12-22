@@ -879,7 +879,7 @@ export function terrain(parent, id, maps, effects) {
   let seed = 911
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   if (id === 'caldera') return caldera(parent, maps, effects, random)
-  const { part, finish } = landscape(maps, id === 'tides')
+  const { part, finish } = landscape(maps, id)
   regions[id](part, parent, random, effects, maps)
   finish(parent, id === 'hollow' ? weatheredStone : undefined)
 }

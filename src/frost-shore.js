@@ -1,3 +1,4 @@
+import { horizon } from './vertex-light.js'
 import * as T from 'three'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
 import { mesh } from './paint.js'
@@ -144,6 +145,7 @@ export function frostShore(parent, maps) {
   geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geo.setIndex(indices)
   geo.computeVertexNormals()
+  const occlusion = horizon([position.array])
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i),
       y = position.getY(i),
@@ -158,7 +160,8 @@ export function frostShore(parent, maps) {
       0.13 * (1 - smoothstep(y, 0.18, 0.52)) -
       snowline * (0.31 - 0.29 * noise.noise(1.2 * x, z, 1.6 * y))
     const shade = 0.55 + 0.43 * smoothstep(y, 0, 0.68) + 0.09 * drift
-    colors.push(frost, shade, 1)
+    const ao = occlusion(x, y, z, geo.attributes.normal.getX(i), geo.attributes.normal.getZ(i))
+    colors.push(frost, shade * ao, ((1 - facing) * 0.56) / (1 + Math.max(y, 0) * 0.37))
   }
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   const shore = mesh(parent, geo, alpineMaterial(maps))
