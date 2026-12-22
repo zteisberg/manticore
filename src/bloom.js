@@ -119,9 +119,9 @@ export function createBloom(renderer) {
     renderer.setRenderTarget(target)
     quad.render(renderer)
   }
-  function prepare(scene, camera, setDepth) {
+  function prepare(scene, camera, setDepth, quality = 1) {
     renderer.getDrawingBufferSize(size)
-    const scale = Math.min(0.5, 1024 / Math.max(size.x, size.y))
+    const scale = quality * Math.min(0.5, 1024 / Math.max(size.x, size.y))
     targets.forEach((target, i) =>
       target.setSize(
         Math.max(1, Math.round((size.x * scale) / 2 ** i)),

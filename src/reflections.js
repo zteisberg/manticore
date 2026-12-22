@@ -42,7 +42,7 @@ export function waterReflections(renderer) {
     clearColor = new T.Color()
   eye.layers.set(reflectionLayer)
   let target
-  function render(scene, camera, water, enabled) {
+  function render(scene, camera, water, enabled, quality = 1) {
     if (!water || !enabled) {
       if (water) {
         water.reflectionStrength.value = 0
@@ -53,7 +53,7 @@ export function waterReflections(renderer) {
       return
     }
     renderer.getDrawingBufferSize(size)
-    const scale = Math.min(0.5, 896 / Math.max(size.x, size.y))
+    const scale = quality * Math.min(0.5, 896 / Math.max(size.x, size.y))
     target ??= new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType })
     target.setSize(Math.max(1, Math.round(size.x * scale)), Math.max(1, Math.round(size.y * scale)))
     mirrorView(eye, camera)

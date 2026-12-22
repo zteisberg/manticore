@@ -1,3 +1,4 @@
+import { frameBudget } from './frame-budget.js'
 import { waterReflections } from './reflections.js'
 import { arrival, cardSparks } from './card-sparks.js'
 import { tableImpact, travel, turnCard, lean } from './card-motion.js'
@@ -95,19 +96,20 @@ export async function tabletop(canvas, events) {
   renderer.toneMappingExposure = 1.08
   const bloom = createBloom(renderer),
     water = waterReflections(renderer)
-  if (bloom)
-    window.addEventListener('pagehide', (event) => {
-      if (!event.persisted) {
-        bloom.dispose()
-        water.dispose()
-      }
-    })
+  const budget = frameBudget(renderer.getContext(), !!bloom)
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) {
+      budget.dispose()
+      bloom?.dispose()
+      water.dispose()
+    }
+  })
   let detailed = false
   function renderTable() {
-    water.render(scene, camera, room.water, detailed)
+    water.render(scene, camera, room.water, detailed, budget.postScale)
     const glow = bloom && (room.hasBloom || arcs.size || previewArc)
     const useDepth = glow || (detailed && room.hasScenery)
-    if (useDepth) bloom.prepare(scene, camera, room.setDepth)
+    if (useDepth) bloom.prepare(scene, camera, room.setDepth, budget.postScale)
     renderer.render(scene, camera)
     if (useDepth) bloom.composite(camera, !!glow)
   }
@@ -649,7 +651,7 @@ export async function tabletop(canvas, events) {
     const width = arrowOverlay.clientWidth
     const height = arrowOverlay.clientHeight
     if (!width || !height) return null
-    const scale = renderScale()
+    const scale = Math.min(2, window.devicePixelRatio * 1.24)
     const targetW = Math.max(1, Math.round(width * scale))
     const targetH = Math.max(1, Math.round(height * scale))
     if (arrowOverlay.width !== targetW || arrowOverlay.height !== targetH) {
@@ -819,7 +821,7 @@ export async function tabletop(canvas, events) {
     events.hover?.(node?.card || null)
   }
   const mouse = new T.Vector2()
-  const renderScale = () => Math.min(2, window.devicePixelRatio * 1.24)
+  const renderScale = () => budget.scale(window.devicePixelRatio)
   const sortBar = document.getElementById('handSortBar')
   let handInset = 0,
     compactHand = false,
@@ -2014,7 +2016,12 @@ export async function tabletop(canvas, events) {
     if (previewArc) previewArc.userData.animate(now)
     room.update(dt, elapsed - (step - dt))
     if (customSleeve?.animated) customSleeve.tick(dt * 1000, reducedMotion.matches)
-    renderTable()
+    budget.begin(elapsed * 1000)
+    try {
+      renderTable()
+    } finally {
+      budget.end()
+    }
     // Test the rendered view, but use the destination to avoid switching through
     // intermediate seats while the camera eases across the board.
     const focusSide = summaryFocus(footprint, projectSeat, goal, summarySeat !== null)
