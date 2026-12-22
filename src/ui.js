@@ -1014,7 +1014,9 @@ const menuMusic = createMenuMusic(el('menuTrack'), (state) => {
     else window.removeEventListener(event, startWaitingMusic, true)
   }
 })
+let ambientMat
 function syncMenuMusic() {
+  sfx.setAmbience(!inMenu && !document.hidden ? ambientMat?.id : null)
   menuMusic.sync(inMenu && !document.hidden, sfx.getSettings())
 }
 function setMenuMusic(music) {
@@ -1035,6 +1037,7 @@ function syncAudioUi() {
   if (el('optSoundEnabled')) el('optSoundEnabled').checked = cfg.enabled
   if (el('optSoundVolume')) el('optSoundVolume').value = String(pct)
   if (el('optSoundVolumeVal')) el('optSoundVolumeVal').textContent = `${pct}%`
+  el('optAmbience').checked = cfg.ambience
   if (el('optSoundFoley')) el('optSoundFoley').checked = cfg.foley
   if (el('optSoundAlerts')) el('optSoundAlerts').checked = cfg.alerts
   if (el('optSoundAlwaysMyTurn')) el('optSoundAlwaysMyTurn').checked = cfg.alwaysMyTurn
@@ -3392,6 +3395,7 @@ el('optSoundTest').onclick = () => {
   const cue = soundTestCues[soundTestIdx++ % soundTestCues.length]
   sfx.play(cue, { force: true })
 }
+el('optAmbience').onchange = () => sfx.setSettings({ ambience: el('optAmbience').checked })
 el('optSoundFoley').onchange = () => {
   sfx.setSettings({ foley: el('optSoundFoley').checked })
   if (el('optSoundFoley').checked && sfx.getSettings().enabled) sfx.play('play')
@@ -3480,7 +3484,14 @@ async function start() {
       } catch {}
     }
   }
-  setupPlaymats(el('playmats'), table.initialPlaymat, table.setPlaymat)
+  ambientMat = table.initialPlaymat
+  syncMenuMusic()
+  setupPlaymats(el('playmats'), table.initialPlaymat, async (mat) => {
+    if (!(await table.setPlaymat(mat))) return false
+    ambientMat = mat
+    syncMenuMusic()
+    return true
+  })
   sleeveUi = setupSleeveSettings(
     {
       dialog: el('settingsDialog'),

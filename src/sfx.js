@@ -9,6 +9,7 @@ export const AUDIO_STORAGE_KEY = 'manticore:audio'
 export const DEFAULT_AUDIO_SETTINGS = Object.freeze({
   enabled: true,
   music: false,
+  ambience: false,
   volume: 0.72,
   foley: true,
   alerts: true,
@@ -122,6 +123,7 @@ export function sanitizeAudioSettings(raw) {
   const vol = Number(src.volume)
   return {
     enabled: typeof src.enabled === 'boolean' ? src.enabled : DEFAULT_AUDIO_SETTINGS.enabled,
+    ambience: src.ambience === true,
     music: typeof src.music === 'boolean' ? src.music : DEFAULT_AUDIO_SETTINGS.music,
     volume: Number.isFinite(vol) ? Math.min(1, Math.max(0, vol)) : DEFAULT_AUDIO_SETTINGS.volume,
     foley: typeof src.foley === 'boolean' ? src.foley : DEFAULT_AUDIO_SETTINGS.foley,
@@ -476,9 +478,16 @@ export function createSfx({
     return played
   }
 
+  let theme
+  function setAmbience(id) {
+    theme = id
+    const audible = settings.enabled && settings.ambience && settings.volume > 0
+    field.ambience(audible ? id : null, settings.volume)
+  }
   function setSettings(patch) {
     settings = sanitizeAudioSettings({ ...settings, ...patch })
     saveAudioSettings(storage, settings)
+    setAmbience(theme)
     return { ...settings }
   }
 
@@ -513,6 +522,7 @@ export function createSfx({
   return {
     play,
     playMatchDiff,
+    setAmbience,
     getSettings,
     setSettings,
     toggleEnabled,
