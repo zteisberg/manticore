@@ -24,6 +24,7 @@ import {
 import { LAND_ROW, shouldAutoPlaceLand } from './land-zone.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {
+  illustrationTile,
   cardBack,
   face,
   image,
@@ -2131,6 +2132,8 @@ export async function tabletop(canvas, events) {
       sleeveScope = normalizeSleeveScope(scope)
       refreshCardBacks()
     },
+    commanderArt: (card) =>
+      card?.art != null && !card.hidden ? illustrationTile(card.art, art, portraits) : pictureFor(card),
     picture: pictureFor,
     cycle: () => reset(mode + 1),
     reset,

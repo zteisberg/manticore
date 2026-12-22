@@ -6,6 +6,7 @@ import {
   buildFractureMesh,
   commanderIdentityKey,
   computeArtCrop,
+  illustrationCrop,
   createCommanderTracker,
   detectCommanderCasts,
   evaluateEntrancePhase,
@@ -460,5 +461,20 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf
     globalThis.window = prevWin
+  }
+})
+
+test('demo art uses the original tile without crossing into a neighbouring card', () => {
+  for (let index = 0; index < 10; index++) {
+    const tile = { index, sx: 384, sy: 512, sw: 384, sh: 512 }
+    for (const [width, height] of [
+      [750, 565],
+      [340, 285],
+      [400, 800],
+    ]) {
+      const r = illustrationCrop(tile, width, height)
+      assert.ok(r.sx >= 384 && r.sy >= 512 && r.sx + r.sw <= 768 && r.sy + r.sh <= 1024)
+      assert.ok(Math.abs(r.sw / r.sh - width / height) < 1e-6)
+    }
   }
 })

@@ -77,6 +77,12 @@ export function cardBack() {
   star(c, 0, 0, 58, '#7bf3eb')
   return c.canvas
 }
+export function illustrationTile(index, art, portraits) {
+  const atlas = index < 8 ? art : portraits
+  const sw = atlas.width / (index < 8 ? 4 : 2),
+    sh = atlas.height / 2
+  return { atlas, index, sw, sh, sx: (index < 8 ? index % 4 : index - 8) * sw, sy: index < 4 ? 0 : sh }
+}
 export function face(card, art, portraits) {
   const c = surface(500, 700)
   const { name = '', tint = '#e7bf77' } = card
@@ -88,11 +94,7 @@ export function face(card, art, portraits) {
   c.clip()
   const a = card.art
   if (a != null) {
-    const src = a < 8 ? art : portraits,
-      sw = src.width / (a < 8 ? 4 : 2),
-      sh = src.height / 2
-    const x = (a < 8 ? a % 4 : a - 8) * sw,
-      y = a < 4 ? 0 : sh
+    const { atlas: src, sx: x, sy: y, sw, sh } = illustrationTile(a, art, portraits)
     c.drawImage(src, x + sw * 0.5 - sh * 0.34, y + 4, sh * 0.68, sh - 8, 10, 10, 480, 680)
   } else {
     const g = c.createRadialGradient(250, 285, 16, 250, 300, 305)

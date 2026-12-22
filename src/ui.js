@@ -333,7 +333,7 @@ const commanderOverlay = createCommanderOverlay({
   root: el('commanderEntrance'),
   canvas: el('commanderEntranceCanvas'),
   skipBtn: el('commanderEntranceSkip'),
-  getPicture: (card) => (card && table ? table.picture(card) : null),
+  getPicture: (card) => (card && table ? table.commanderArt(card) : null),
   getCardScreenPos: (cardUid) => (cardUid && table?.projectCard ? table.projectCard(cardUid) : null),
   onLand: (uid) => table?.commanderLanded(uid),
   getLighting: () => table?.entranceLight(),

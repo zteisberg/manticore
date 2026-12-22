@@ -264,6 +264,21 @@ export function computeArtCrop(imgWidth, imgHeight, destWidth, destHeight) {
   }
 }
 
+// The built-in cards have the full illustration available in an atlas.
+// Frame the subject directly instead of cropping a portrait card twice.
+export function illustrationCrop(tile, width, height) {
+  const ratio = width / height
+  const sw = Math.min(tile.sw, ratio * tile.sh)
+  const sh = Math.min(tile.sh, tile.sw / ratio)
+  const focus = [0.32, 0.29, 0.27, 0.37, 0.34, 0.39, 0.41, 0.48][tile.index] ?? 0.42
+  return {
+    sx: tile.sx + (tile.sw - sw) / 2,
+    sy: tile.sy + clamp(tile.sh * focus - sh / 2, 0, tile.sh - sh),
+    sw,
+    sh,
+  }
+}
+
 export function hashSeed(text) {
   let h = 2166136261 >>> 0
   const str = String(text || 'commander')
@@ -317,8 +332,8 @@ export function buildFractureMesh(width, height, seed = 1) {
   const cx = W / 2,
     cy = H * 0.445
   // Protect the subject on narrow displays and leave room for the title.
-  const rx = Math.min(0.43 * W, H * 0.57),
-    ry = Math.min(H * 0.329, rx * 0.83)
+  const rx = Math.min(0.43 * W, H * 0.472),
+    ry = Math.min(H * 0.329, rx * 0.9)
   const unit = Math.min(W, H)
   const impact = { x: cx + (rng() - 0.5) * rx * 0.2, y: cy + (rng() - 0.5) * ry * 0.22 }
   const count = 17 + Math.floor(rng() * 4)
@@ -339,7 +354,7 @@ export function buildFractureMesh(width, height, seed = 1) {
   const offset = rng() * 0.33
   for (let i = 0; i < count; i++) {
     const a = offset + ((i + (rng() - 0.5) * 0.56) * Math.PI * 2) / count
-    const tip = point(a, 0.94 + rng() * 0.13)
+    const tip = point(a, 0.96 + rng() * 0.09)
     const middle = lerp(impact, tip, 0.25 + rng() * 0.46)
     const origin = lerp(impact, tip, 0.025 + rng() * 0.061)
     sectors.push({ a, tip, middle, origin })
@@ -383,7 +398,7 @@ export function buildFractureMesh(width, height, seed = 1) {
     const s = sectors[i],
       n = sectors[(i + 1) % count]
     const end = n.a + (i === count - 1 ? Math.PI * 2 : 0)
-    const notch = point(s.a + (end - s.a) * (0.28 + rng() * 0.46), 0.81 + 0.19 * rng())
+    const notch = point(s.a + (end - s.a) * (0.28 + rng() * 0.46), 0.865 + 0.136 * rng())
     outerRing.push(s.tip, notch)
     add([s.origin, s.middle, n.middle, n.origin])
     if (rng() < 0.58) {

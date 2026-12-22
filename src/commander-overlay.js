@@ -1,3 +1,4 @@
+import { glow, cutEdge, drawNameplate } from './commander-reveal.js'
 import { commanderGlass } from './commander-glass.js'
 // Live-viewport shattering-glass Commander first-cast animation renderer.
 // Cracks form gradually directly over the battlefield, interlocking chunks of
@@ -6,6 +7,7 @@ import { commanderGlass } from './commander-glass.js'
 import {
   ENTRANCE_TIMELINE,
   buildFractureMesh,
+  illustrationCrop,
   computeArtCrop,
   evaluateEntrancePhase,
   hashSeed,
@@ -343,123 +345,56 @@ export function createCommanderOverlay({
     if (!detachedChunks.length) return
     const ab = mesh.apertureBounds
     const exit = phase.exitProgress
-    const easeExit = exit * exit * (3 - 2 * exit)
-
-    // Seamless return to the live 3D battlefield: glide & shrink cleanly into
-    // the commander card's landing coordinates while cross-fading to the board.
-    const destX = targetPos ? targetPos.x - originX : ab.cx
-    const destY = targetPos ? targetPos.y - originY : ab.cy
-    const scale = 1 - easeExit * (targetPos ? 0.72 : 0.1)
-    const tx = (destX - ab.cx) * easeExit
-    const ty = (destY - ab.cy) * easeExit
-    const alpha = Math.max(0, Math.min(1, (active?.reducedMotion ? phase.artReveal : 1) * (1 - easeExit)))
-    if (alpha <= 0.002) return
-
+    const still = active.reducedMotion
+    const age = still ? 1 : Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) * 0.001)
+    const alpha = (still ? phase.artReveal : 1) * (1 - exit)
+    if (alpha < 0.002) return
+    const scale = still ? 1 : 1 - exit * (targetPos ? 0.8 : 0.08)
+    const x = ab.cx + (!still && targetPos ? (targetPos.x - originX - ab.cx) * exit : 0)
+    const y = ab.cy + (!still && targetPos ? (targetPos.y - originY - ab.cy) * exit : 0)
     ctx.save()
     ctx.globalAlpha = alpha
-    ctx.translate(ab.cx + tx, ab.cy + ty)
+    ctx.translate(x, y)
     ctx.scale(scale, scale)
     ctx.translate(-ab.cx, -ab.cy)
-
-    // Clip strictly to the exact shattered opening left by every chunk that has already fallen out!
+    const open = detachedChunks.length === mesh.chunks.length
+    ctx.save()
     ctx.beginPath()
-    if (detachedChunks.length === mesh.chunks.length) {
-      tracePolygon(ctx, mesh.aperture)
-    } else {
-      for (const ch of detachedChunks) tracePolygon(ctx, ch.points)
-    }
+    if (open) tracePolygon(ctx, mesh.aperture)
+    else for (const ch of detachedChunks) tracePolygon(ctx, ch.points)
     ctx.clip()
-
-    // Deep obsidian bed behind the ballooned artwork.
-    ctx.fillStyle = '#070b12'
-    ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
-
-    const dims = imageDimensions(artImg)
+    ctx.fillStyle = '#080c16'
+    ctx.fillRect(ab.x, ab.y, ab.w, ab.h)
+    const img = artImg?.atlas || artImg
+    const dims = imageDimensions(img)
     if (dims) {
-      // Ballooned upper card art with subtle dramatic push-in.
-      const revealAge = Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) / 1450)
-      const zoom = 1.14 - Math.min(1, revealAge) * 0.1
-      const drawW = ab.w * zoom
-      const drawH = ab.h * zoom
-      const drawX = ab.cx - drawW * 0.5
-      const drawY = ab.cy - drawH * 0.5
-      const crop = computeArtCrop(dims.w, dims.h, ab.w, ab.h)
-      ctx.drawImage(artImg, crop.sx, crop.sy, crop.sw, crop.sh, drawX, drawY, drawW, drawH)
+      const zoom = still ? 1 : 1 + 0.081 * Math.exp(-age * 3.9)
+      const crop = artImg.atlas
+        ? illustrationCrop(artImg, ab.w, ab.h)
+        : computeArtCrop(dims.w, dims.h, ab.w, ab.h)
+      const w = ab.w * zoom,
+        h = ab.h * zoom
+      ctx.drawImage(img, crop.sx, crop.sy, crop.sw, crop.sh, ab.cx - w / 2, ab.cy - h / 2, w, h)
     } else {
-      const g = ctx.createRadialGradient(ab.cx, ab.cy, 20, ab.cx, ab.cy, Math.max(ab.w, ab.h) * 0.65)
-      g.addColorStop(0, accent)
-      g.addColorStop(0.55, '#1b2434')
-      g.addColorStop(1, '#080c13')
-      ctx.fillStyle = g
-      ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
+      glow(ctx, ab.cx, ab.cy, ab.w * 0.65, accent, 0.61)
     }
-
-    // Subtle recessed inner vignette so the artwork feels visibly behind the broken battlefield plane.
-    const vig = ctx.createRadialGradient(
-      ab.cx,
-      ab.cy,
-      Math.min(ab.w, ab.h) * 0.22,
-      ab.cx,
-      ab.cy,
-      Math.max(ab.w, ab.h) * 0.68,
-    )
-    vig.addColorStop(0, 'rgba(0, 0, 0, 0)')
-    vig.addColorStop(0.72, 'rgba(4, 7, 13, 0.16)')
-    vig.addColorStop(1, 'rgba(2, 5, 10, 0.64)')
-    ctx.fillStyle = vig
-    ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
-
-    // Brief warm reveal flash right as the first chunk breaks free.
-    if (!active?.reducedMotion && phase.chunkFall > 0 && phase.chunkFall < 0.45) {
-      const bloom = Math.sin((phase.chunkFall / 0.45) * Math.PI) * 0.3
-      const bg = ctx.createRadialGradient(ab.cx, ab.cy, 0, ab.cx, ab.cy, Math.max(ab.w, ab.h) * 0.5)
-      bg.addColorStop(0, `rgba(255, 245, 218, ${bloom.toFixed(3)})`)
-      bg.addColorStop(1, 'rgba(255, 245, 218, 0)')
-      ctx.fillStyle = bg
-      ctx.fillRect(ab.x - 40, ab.y - 40, ab.w + 80, ab.h + 80)
-    }
-
-    // Floating golden light motes drifting across the revealed artwork.
-    const moteTime = Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) / 1000)
-    ctx.fillStyle = 'rgba(255, 234, 184, 0.72)'
-    for (let i = 0; i < 14; i++) {
-      const fx = ((i * 73 + 19) % 100) / 100
-      const fy = (((i * 41 + 31) % 100) / 100 - moteTime * (0.085 + (i % 4) * 0.025) + 2) % 1
-      const mx = ab.x + fx * ab.w + Math.sin(moteTime * 2.4 + i) * 8
-      const my = ab.y + fy * ab.h
-      const r = 1.2 + (i % 3) * 0.85
-      ctx.globalAlpha = alpha * (0.28 + 0.46 * Math.sin(moteTime * 3.5 + i * 1.3) ** 2)
-      ctx.beginPath()
-      ctx.arc(mx, my, r, 0, Math.PI * 2)
-      ctx.fill()
-    }
-
+    // Recess the illustration behind the broken plane without washing out
+    // the middle of the image or casting a straight edge across it.
+    ctx.save()
+    ctx.translate(ab.cx, ab.cy)
+    ctx.scale(ab.w, ab.h)
+    const shade = ctx.createRadialGradient(0, 0, 0.26, 0, 0, 0.69)
+    shade.addColorStop(0, '#05091400')
+    shade.addColorStop(0.56, '#0509142f')
+    shade.addColorStop(1, '#020412ec')
+    ctx.fillStyle = shade
+    ctx.fillRect(-0.5, -0.5, 1, 1)
     ctx.restore()
-
-    // Crisp thick cut-glass bevel around the exposed jagged edge of the battlefield!
-    if (alpha > 0.02) {
-      ctx.save()
-      ctx.globalAlpha = alpha * (1 - easeExit * 0.7)
-      ctx.translate(ab.cx + tx, ab.cy + ty)
-      ctx.scale(scale, scale)
-      ctx.translate(-ab.cx, -ab.cy)
-      ctx.beginPath()
-      if (detachedChunks.length === mesh.chunks.length) {
-        tracePolygon(ctx, mesh.aperture)
-      } else {
-        for (const ch of detachedChunks) tracePolygon(ctx, ch.points)
-      }
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.76)'
-      ctx.lineWidth = 6.5
-      ctx.stroke()
-      ctx.strokeStyle = 'rgba(220, 240, 255, 0.92)'
-      ctx.lineWidth = 2.5
-      ctx.stroke()
-      ctx.strokeStyle = `${accent}b0`
-      ctx.lineWidth = 1.05
-      ctx.stroke()
-      ctx.restore()
+    ctx.restore()
+    if (open) {
+      cutEdge(ctx, mesh, accent, age)
     }
+    ctx.restore()
   }
 
   function drawAttachedChunkRefractions(mesh, phase, attachedChunks, boardSnap, accent) {
@@ -668,54 +603,6 @@ export function createCommanderOverlay({
     ctx.restore()
   }
 
-  function drawNameplate(mesh, phase, item) {
-    if (phase.titleAlpha <= 0.01) return
-    const ab = mesh.apertureBounds
-    const baseY = Math.min(cssH - 46, ab.y + ab.h + 46)
-    const centerX = cssW * 0.5
-    const slideY = (1 - Math.min(1, phase.titleAlpha * 1.3)) * 12
-
-    ctx.save()
-    ctx.globalAlpha = phase.titleAlpha
-    ctx.translate(0, slideY)
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-
-    const pillW = Math.min(cssW * 0.78, 560)
-    const pillH = 74
-    const bg = ctx.createRadialGradient(centerX, baseY, 10, centerX, baseY, pillW * 0.56)
-    bg.addColorStop(0, 'rgba(5, 9, 16, 0.90)')
-    bg.addColorStop(0.68, 'rgba(5, 9, 16, 0.64)')
-    bg.addColorStop(1, 'rgba(5, 9, 16, 0)')
-    ctx.fillStyle = bg
-    ctx.fillRect(centerX - pillW * 0.6, baseY - pillH * 0.65, pillW * 1.2, pillH * 1.3)
-
-    const eyebrow = `${item.playerName || 'Commander'} · Commander`.toUpperCase()
-    ctx.font = `600 ${Math.max(11, Math.min(13, Math.round(cssW * 0.01)))}px DM, sans-serif`
-    ctx.fillStyle = item.accent || '#e5bd6c'
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.95)'
-    ctx.shadowBlur = 10
-    ctx.fillText(eyebrow, centerX, baseY - 21, pillW - 32)
-
-    const titleSize = Math.max(22, Math.min(38, Math.round(cssW * 0.027)))
-    ctx.font = `600 ${titleSize}px Cinzel, Georgia, serif`
-    ctx.fillStyle = '#fff5dc'
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.98)'
-    ctx.shadowBlur = 18
-    ctx.fillText(item.name || '', centerX, baseY + 10, pillW - 24)
-
-    const ruleW = Math.min(260, pillW * 0.44)
-    const rg = ctx.createLinearGradient(centerX - ruleW * 0.5, baseY + 34, centerX + ruleW * 0.5, baseY + 34)
-    rg.addColorStop(0, 'rgba(235, 197, 130, 0)')
-    rg.addColorStop(0.5, item.accent || '#ebc582')
-    rg.addColorStop(1, 'rgba(235, 197, 130, 0)')
-    ctx.fillStyle = rg
-    ctx.shadowBlur = 0
-    ctx.fillRect(centerX - ruleW * 0.5, baseY + 33, ruleW, 1.6)
-
-    ctx.restore()
-  }
-
   function renderFrame(now) {
     if (!active || !ctx) return
     syncCanvasSize()
@@ -770,7 +657,7 @@ export function createCommanderOverlay({
         drawShardParticles(mesh, phase, elapsedMs)
       }
     }
-    drawNameplate(mesh, phase, active.item)
+    drawNameplate(ctx, mesh, phase, active.item, active.reducedMotion)
 
     ctx.restore()
     rafId = requestAnimationFrame(renderFrame)
