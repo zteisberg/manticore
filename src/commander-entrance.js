@@ -307,304 +307,170 @@ function rayToRect(cx, cy, dx, dy, rect) {
   }
 }
 
-/**
- * Generates deterministic viewport-shattering glass fracture geometry directly
- * over the battlefield (no rectangular frame):
- * - `impact`: focal stress point near the center of the battlefield
- * - `aperture`: outer jagged 12-vertex shattered hole polygon
- * - `chunks`: 7 interlocking watertight polygons (1 core + 6 surrounding slabs)
- *   whose union equals `aperture`; each breaks loose in a staggered cascade
- * - `cracks`: organic spiderweb & outward cracks tapering out naturally across
- *   the battlefield without hitting an artificial rectangular border
- * - `particles`: tumbling glass & battlefield micro-shards bursting along seams
- */
+// Build the aperture and the pieces from the same vertices. Each radial
+// fault meets the next at a different distance from the point of impact.
+// The shared sides also drive the fracture animation and the lit cut edge.
 export function buildFractureMesh(width, height, seed = 1) {
-  const W = Math.max(320, Number(width) || 1280)
-  const H = Math.max(240, Number(height) || 720)
+  const W = Math.max(1, width || 1280),
+    H = Math.max(1, height || 720)
   const rng = mulberry32(typeof seed === 'number' ? seed : hashSeed(seed))
-
-  // Impact epicenter near the center of the battlefield, slightly above vertical center.
-  const cx = W * (0.5 + (rng() - 0.5) * 0.04)
-  const cy = H * (0.46 + (rng() - 0.5) * 0.035)
-  const impact = { x: cx, y: cy }
-
-  // Inner 6-gon (Chunk #0: core impact chunk that pops loose first).
-  const coreCount = 6
-  const coreRx = W * 0.115
-  const coreRy = H * 0.125
-  const angleOffset = (rng() - 0.5) * 0.25
-  const innerAngles = []
-  const innerRing = []
-
-  for (let i = 0; i < coreCount; i++) {
-    const a = angleOffset + (i / coreCount) * Math.PI * 2 + (rng() - 0.5) * 0.18
-    innerAngles.push(a)
-    const rScale = 0.82 + rng() * 0.34
-    innerRing.push({
-      x: clamp(cx + Math.cos(a) * coreRx * rScale, W * 0.12, W * 0.88),
-      y: clamp(cy + Math.sin(a) * coreRy * rScale, H * 0.12, H * 0.82),
-    })
+  const cx = W / 2,
+    cy = H * 0.445
+  // Protect the subject on narrow displays and leave room for the title.
+  const rx = Math.min(0.43 * W, H * 0.57),
+    ry = Math.min(H * 0.329, rx * 0.83)
+  const unit = Math.min(W, H)
+  const impact = { x: cx + (rng() - 0.5) * rx * 0.2, y: cy + (rng() - 0.5) * ry * 0.22 }
+  const count = 17 + Math.floor(rng() * 4)
+  const edges = new Map(),
+    vertices = new Map(),
+    chunks = [],
+    outerRing = [],
+    sectors = [],
+    cracks = []
+  const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })
+  const point = (angle, r) => {
+    const x = Math.cos(angle),
+      y = Math.sin(angle)
+    // A broken, broad opening with longer glancing cuts at the corners.
+    const k = r / Math.pow(x ** 4 + y ** 4, 0.25)
+    return { x: cx + x * rx * k, y: cy + y * ry * k }
   }
-
-  // Outer 12-gon (jagged shattered aperture covering ~62% W x ~64% H of the battlefield).
-  const outerRx = W * 0.32
-  const outerRy = H * 0.325
-  const outerRing = []
-  for (let i = 0; i < coreCount; i++) {
-    const a0 = innerAngles[i]
-    const aNext = i + 1 < coreCount ? innerAngles[i + 1] : innerAngles[0] + Math.PI * 2
-    const aMid = (a0 + aNext) * 0.5 + (rng() - 0.5) * 0.12
-
-    const r0 = 0.88 + rng() * 0.26
-    outerRing.push({
-      x: clamp(cx + Math.cos(a0) * outerRx * r0, W * 0.08, W * 0.92),
-      y: clamp(cy + Math.sin(a0) * outerRy * r0, H * 0.06, H * 0.84),
-    })
-
-    const rMid = 0.84 + rng() * 0.28
-    outerRing.push({
-      x: clamp(cx + Math.cos(aMid) * outerRx * rMid, W * 0.08, W * 0.92),
-      y: clamp(cy + Math.sin(aMid) * outerRy * rMid, H * 0.06, H * 0.84),
-    })
+  const offset = rng() * 0.33
+  for (let i = 0; i < count; i++) {
+    const a = offset + ((i + (rng() - 0.5) * 0.56) * Math.PI * 2) / count
+    const tip = point(a, 0.94 + rng() * 0.13)
+    const middle = lerp(impact, tip, 0.25 + rng() * 0.46)
+    const origin = lerp(impact, tip, 0.025 + rng() * 0.061)
+    sectors.push({ a, tip, middle, origin })
   }
-
-  let minX = Infinity
-  let maxX = -Infinity
-  let minY = Infinity
-  let maxY = -Infinity
-  for (const v of outerRing) {
-    if (v.x < minX) minX = v.x
-    if (v.x > maxX) maxX = v.x
-    if (v.y < minY) minY = v.y
-    if (v.y > maxY) maxY = v.y
-  }
-  const apertureBounds = {
-    x: minX,
-    y: minY,
-    w: Math.max(1, maxX - minX),
-    h: Math.max(1, maxY - minY),
-    cx: (minX + maxX) * 0.5,
-    cy: (minY + maxY) * 0.5,
-  }
-
-  function centroid(pts) {
-    let x = 0
-    let y = 0
-    for (const p of pts) {
-      x += p.x
-      y += p.y
+  function add(points) {
+    const id = chunks.length
+    const x = points.reduce((s, p) => s + p.x, 0) / points.length
+    const y = points.reduce((s, p) => s + p.y, 0) / points.length
+    const angle = Math.atan2(y - impact.y, x - impact.x)
+    const radial = Math.hypot((x - impact.x) / rx, (y - impact.y) / ry)
+    const speed = unit * (0.55 + rng() * 0.84)
+    const sign = rng() < 0.5 ? 1 : -1
+    const piece = {
+      id,
+      isCore: id === 0,
+      points,
+      cx: x,
+      cy: y,
+      detachDelayMs: id === 0 ? 0 : Math.round(radial * 108 + 4 + rng() * 62),
+      refractX: (rng() - 0.5) * unit * 0.016,
+      refractY: (rng() - 0.5) * unit * 0.016,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed * 0.85 - unit * (0.14 + 0.24 * rng()),
+      gravity: unit * (2.6 + rng() * 1.5),
+      rotSpeed: sign * (0.6 + rng() * 3),
+      pitchSpeed: sign * (3.2 + rng() * 6),
+      tintShift: (rng() - 0.5) * 0.16,
     }
-    return { x: x / pts.length, y: y / pts.length }
-  }
-
-  // Build 7 interlocking watertight chunks (Chunk 0 = core, Chunks 1..6 = surrounding slabs).
-  const chunks = []
-  const coreCenter = centroid(innerRing)
-  chunks.push({
-    id: 0,
-    isCore: true,
-    points: innerRing,
-    cx: coreCenter.x,
-    cy: coreCenter.y,
-    detachDelayMs: 0,
-    refractX: (rng() - 0.5) * 4.2,
-    refractY: (rng() - 0.5) * 4.2,
-    vx: (rng() - 0.5) * 110,
-    vy: -120 - rng() * 50,
-    gravity: 1750 + rng() * 250,
-    rotSpeed: (rng() < 0.5 ? -1 : 1) * (1.2 + rng() * 0.8),
-    pitchSpeed: 1.9 + rng() * 0.7,
-    tintShift: (rng() - 0.5) * 0.09,
-  })
-
-  // Randomize surrounding chunk fall order so the battlefield shatters organically, not clockwise.
-  const order = [0, 1, 2, 3, 4, 5]
-  for (let i = order.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1))
-    ;[order[i], order[j]] = [order[j], order[i]]
-  }
-  const rankBySlice = new Array(coreCount)
-  order.forEach((sliceIdx, rank) => {
-    rankBySlice[sliceIdx] = rank
-  })
-
-  for (let k = 0; k < coreCount; k++) {
-    const nextK = (k + 1) % coreCount
-    const pts = [
-      innerRing[k],
-      outerRing[k * 2],
-      outerRing[k * 2 + 1],
-      outerRing[(k * 2 + 2) % outerRing.length],
-      innerRing[nextK],
-    ]
-    const c = centroid(pts)
-    const ox = c.x - cx
-    const oy = c.y - cy
-    const ol = Math.hypot(ox, oy) || 1
-    const rank = rankBySlice[k]
-    chunks.push({
-      id: k + 1,
-      isCore: false,
-      points: pts,
-      cx: c.x,
-      cy: c.y,
-      detachDelayMs: 42 + rank * 38 + Math.round(rng() * 14),
-      refractX: (ox / ol) * (1.8 + rng() * 2.4),
-      refractY: (oy / ol) * (1.8 + rng() * 2.4),
-      vx: (ox / ol) * (85 + rng() * 115) + (rng() - 0.5) * 45,
-      vy: (oy / ol) * 45 - (75 + rng() * 85),
-      gravity: 1580 + rng() * 440,
-      rotSpeed: (ox >= 0 ? 1 : -1) * (0.75 + rng() * 0.85),
-      pitchSpeed: 1.45 + rng() * 0.75,
-      tintShift: (rng() - 0.5) * 0.08,
-    })
-  }
-
-  // Progressive cracks forming directly on the battlefield (gradually spreading outward & tapering out).
-  const cracks = []
-  const screenRect = { x: 0, y: 0, w: W, h: H }
-
-  // 1. Impact hairline spokes across the core chunk (earliest cracks: 0.0 -> 0.25).
-  for (let i = 0; i < coreCount; i++) {
-    const v = innerRing[i]
-    const mid = {
-      x: (impact.x + v.x) * 0.5 + (rng() - 0.5) * 14,
-      y: (impact.y + v.y) * 0.5 + (rng() - 0.5) * 14,
+    chunks.push(piece)
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i],
+        b = points[(i + 1) % points.length]
+      for (const v of [a, b]) if (!vertices.has(v)) vertices.set(v, vertices.size)
+      const key = [vertices.get(a), vertices.get(b)].sort((a, b) => a - b).join(':')
+      if (!edges.has(key)) edges.set(key, { a, b, chunkIds: [] })
+      edges.get(key).chunkIds.push(id)
     }
+  }
+  add(sectors.map((s) => s.origin))
+  for (let i = 0; i < count; i++) {
+    const s = sectors[i],
+      n = sectors[(i + 1) % count]
+    const end = n.a + (i === count - 1 ? Math.PI * 2 : 0)
+    const notch = point(s.a + (end - s.a) * (0.28 + rng() * 0.46), 0.81 + 0.19 * rng())
+    outerRing.push(s.tip, notch)
+    add([s.origin, s.middle, n.middle, n.origin])
+    if (rng() < 0.58) {
+      add([s.middle, s.tip, notch])
+      add([s.middle, notch, n.tip, n.middle])
+    } else add([s.middle, s.tip, notch, n.tip, n.middle])
     cracks.push({
       kind: 'core',
       chunkIds: [0],
-      points: [impact, mid, v],
-      startT: (i % 3) * 0.025,
-      endT: 0.22 + rng() * 0.1,
-      width: 1.9,
-      taper: false,
-    })
-    // Core perimeter cracks (separating core chunk from surrounding slabs).
-    const nextV = innerRing[(i + 1) % coreCount]
-    cracks.push({
-      kind: 'coreSeam',
-      chunkIds: [0, i + 1],
-      points: [v, nextV],
-      startT: 0.18 + (i / coreCount) * 0.16,
-      endT: 0.36 + (i / coreCount) * 0.16,
-      width: 2.1,
-      taper: false,
-    })
-    // Inter-chunk spoke cracks from innerRing[i] -> outerRing[i*2].
-    const ov = outerRing[i * 2]
-    cracks.push({
-      kind: 'spoke',
-      chunkIds: [i + 1, ((i + coreCount - 1) % coreCount) + 1],
-      points: [v, ov],
-      startT: 0.24 + rng() * 0.14,
-      endT: 0.52 + rng() * 0.14,
-      width: 2.0,
+      points: [impact, s.origin],
+      startT: 0,
+      endT: 0.025 + rng() * 0.042,
+      width: 1.4,
       taper: false,
     })
   }
-
-  // 2. Outer aperture perimeter cracks (freeing chunks 1..6 from the surrounding battlefield).
-  for (let i = 0; i < outerRing.length; i++) {
-    const a = outerRing[i]
-    const b = outerRing[(i + 1) % outerRing.length]
-    const ownerChunk = Math.floor(i / 2) + 1
+  const distance = (p) => Math.hypot((p.x - impact.x) / rx, (p.y - impact.y) / ry)
+  for (const { a, b, chunkIds } of edges.values()) {
+    const rim = chunkIds.length === 1,
+      inner = chunkIds.includes(0)
+    const near = distance(a) < distance(b) ? a : b,
+      far = near === a ? b : a
+    const startT = distance(near) * 0.48 + 0.09 * rng()
     cracks.push({
-      kind: 'rimSeam',
-      chunkIds: [ownerChunk],
-      points: [a, b],
-      startT: 0.44 + (i / outerRing.length) * 0.22,
-      endT: 0.68 + (i / outerRing.length) * 0.24,
-      width: 2.15,
+      kind: rim ? 'rimSeam' : inner ? 'coreSeam' : 'spoke',
+      chunkIds,
+      points: [near, far],
+      startT,
+      endT: startT + 0.04 + 0.31 * Math.hypot((a.x - b.x) / rx, (a.y - b.y) / ry),
+      width: 0.68 + rng() * 1.37,
       taper: false,
     })
   }
-
-  // 3. Organic radiating outer cracks extending into the surrounding battlefield
-  //    and tapering naturally to hair-thin vanishing points (NO rectangle border!).
-  const outerRays = []
-  for (let i = 0; i < outerRing.length; i++) {
-    const v = outerRing[i]
-    const dx = v.x - cx
-    const dy = v.y - cy
-    const len = Math.hypot(dx, dy) || 1
-    const ux = dx / len
-    const uy = dy / len
-    const toEdge = rayToRect(v.x, v.y, ux, uy, screenRect)
-    // Stop naturally 40%..78% of the way to the viewport edge so cracks vanish organically on the board.
-    const reach = toEdge.t * (0.4 + rng() * 0.38)
-    const segs = 4
-    const pts = [v]
-    const perpX = -uy
-    const perpY = ux
-    for (let s = 1; s <= segs; s++) {
-      const f = s / segs
-      const jitter = (rng() - 0.5) * Math.min(W, H) * 0.032 * (1 - f * 0.35)
-      pts.push({
-        x: clamp(v.x + ux * reach * f + perpX * jitter, 6, W - 6),
-        y: clamp(v.y + uy * reach * f + perpY * jitter, 6, H - 6),
-      })
+  const bounds = { x: 0, y: 0, w: W, h: H }
+  // Let some rays run well beyond the break, with secondary forks. Stop
+  // short of the screen edge so that their tips taper away naturally.
+  for (const { tip, a } of sectors) {
+    const dx = tip.x - impact.x,
+      dy = tip.y - impact.y,
+      len = Math.hypot(dx, dy)
+    const ux = dx / len,
+      uy = dy / len
+    const reach = rayToRect(tip.x, tip.y, ux, uy, bounds).t * (0.48 + 0.49 * rng())
+    const points = [tip],
+      startT = 0.5 + 0.12 * rng()
+    for (let j = 1; j <= 6; j++) {
+      const d = (j * reach) / 6
+      const bend = (rng() - 0.5) * Math.min(reach * 0.12, unit * 0.031)
+      points.push({ x: clamp(tip.x + ux * d - uy * bend, 0, W), y: clamp(tip.y + uy * d + ux * bend, 0, H) })
     }
-    outerRays.push({ vertex: v, points: pts, ux, uy })
-
-    const startT = 0.46 + rng() * 0.18
-    const endT = Math.min(0.96, startT + 0.28 + rng() * 0.14)
     cracks.push({
       kind: 'outer',
-      points: pts,
+      points,
       startT,
-      endT,
-      width: 1.85,
+      endT: startT + 0.3 + rng() * 0.08,
+      width: 1.2 + rng(),
       taper: true,
     })
-
-    // Organic fine branching hairline off each outer ray.
-    const anchor = pts[1]
-    const branchAngle = Math.atan2(uy, ux) + (rng() < 0.5 ? -1 : 1) * (0.34 + rng() * 0.44)
-    const branchLen = Math.min(W, H) * (0.075 + rng() * 0.095)
-    const bx = clamp(anchor.x + Math.cos(branchAngle) * branchLen, 8, W - 8)
-    const by = clamp(anchor.y + Math.sin(branchAngle) * branchLen, 8, H - 8)
-    cracks.push({
-      kind: 'branch',
-      points: [
-        anchor,
-        {
-          x: (anchor.x + bx) * 0.5 + (rng() - 0.5) * 10,
-          y: (anchor.y + by) * 0.5 + (rng() - 0.5) * 10,
-        },
-        { x: bx, y: by },
-      ],
-      startT: Math.min(0.76, startT + 0.14),
-      endT: Math.min(0.99, endT + 0.08),
-      width: 1.15,
-      taper: true,
-    })
-  }
-
-  // 4. Partial spiderweb cross-fractures near the shattered rim (only ~60% of pairs for natural asymmetry).
-  for (let i = 0; i < outerRays.length; i++) {
-    if (rng() < 0.38) continue
-    const a = outerRays[i]
-    const b = outerRays[(i + 1) % outerRays.length]
-    const pa = a.points[1]
-    const pb = b.points[1]
-    const mid = {
-      x: (pa.x + pb.x) * 0.5 + (rng() - 0.5) * 10,
-      y: (pa.y + pb.y) * 0.5 + (rng() - 0.5) * 10,
+    for (const j of [1, 3]) {
+      const p = points[j],
+        angle = a + (rng() < 0.5 ? -1 : 1) * (0.25 + rng() * 0.72)
+      const vx = Math.cos(angle),
+        vy = Math.sin(angle)
+      const span = Math.min(unit * (0.047 + rng() * 0.12), rayToRect(p.x, p.y, vx, vy, bounds).t * 0.82)
+      const end = { x: p.x + vx * span, y: p.y + vy * span }
+      const mid = lerp(p, end, 0.47)
+      mid.y += span * (rng() - 0.5) * 0.24
+      cracks.push({
+        kind: 'branch',
+        points: [p, mid, end],
+        startT: startT + 0.053 * j,
+        endT: startT + 0.36,
+        width: 0.7 + rng() * 0.55,
+        taper: true,
+      })
     }
-    cracks.push({
-      kind: 'web',
-      points: [pa, mid, pb],
-      startT: 0.62 + rng() * 0.16,
-      endT: Math.min(0.99, 0.82 + rng() * 0.16),
-      width: 1.1,
-      taper: false,
-    })
   }
-
+  const xs = outerRing.map((p) => p.x),
+    ys = outerRing.map((p) => p.y)
+  const x = Math.min(...xs),
+    y = Math.min(...ys),
+    w = Math.max(...xs) - x,
+    h = Math.max(...ys) - y
+  const apertureBounds = { x, y, w, h, cx: x + w / 2, cy: y + h / 2 }
   // Micro glass shards bursting from the breaking chunk seams.
   const particles = []
-  const particleCount = 46
+  const particleCount = 86
   for (let i = 0; i < particleCount; i++) {
     const chunk = chunks[i % chunks.length]
     const edgeIdx = Math.floor(rng() * chunk.points.length)
@@ -616,7 +482,7 @@ export function buildFractureMesh(width, height, seed = 1) {
     const outDx = px - cx
     const outDy = py - cy
     const outLen = Math.hypot(outDx, outDy) || 1
-    const size = 4 + rng() * 13
+    const size = unit * (0.002 + rng() ** 2 * 0.017)
     const sides = rng() < 0.6 ? 3 : 4
     const shape = []
     for (let k = 0; k < sides; k++) {
@@ -627,9 +493,9 @@ export function buildFractureMesh(width, height, seed = 1) {
     particles.push({
       x: px,
       y: py,
-      vx: (outDx / outLen) * (65 + rng() * 210) + (rng() - 0.5) * 85,
-      vy: (outDy / outLen) * (35 + rng() * 130) - (85 + rng() * 175),
-      gravity: 1300 + rng() * 880,
+      vx: (outDx / outLen) * unit * (0.25 + rng() * 1.05) + (rng() - 0.5) * 85,
+      vy: (outDy / outLen) * unit * (0.35 + rng() * 0.71) - unit * (0.18 + rng() * 0.42),
+      gravity: unit * (1.9 + rng() * 1.1),
       rot: rng() * Math.PI * 2,
       rotSpeed: (rng() - 0.5) * 13,
       delayMs: chunk.detachDelayMs + rng() * 55,
