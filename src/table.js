@@ -1,3 +1,4 @@
+import { createBloom, cardStencil } from './bloom.js'
 import * as T from 'three'
 import {
   layout,
@@ -68,6 +69,7 @@ export async function tabletop(canvas, events) {
   const renderer = new T.WebGLRenderer({
     canvas,
     antialias: true,
+    stencil: !matchMedia('(pointer: coarse)').matches,
     alpha: false,
     powerPreference: 'high-performance',
   })
@@ -75,6 +77,15 @@ export async function tabletop(canvas, events) {
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.AgXToneMapping
   renderer.toneMappingExposure = 1.08
+  const bloom = createBloom(renderer)
+  if (bloom)
+    window.addEventListener('pagehide', (event) => {
+      if (!event.persisted) bloom.dispose()
+    })
+  function renderTable() {
+    renderer.render(scene, camera)
+    if (room.hasBloom || arcs.size || previewArc) bloom?.render(scene, camera)
+  }
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)
@@ -407,7 +418,13 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(group, faceGeo, new T.MeshBasicMaterial({ map: back, toneMapped: false }), 0, 0.031)
+    const front = mesh(
+      group,
+      faceGeo,
+      new T.MeshBasicMaterial({ map: back, ...cardStencil, toneMapped: false }),
+      0,
+      0.031,
+    )
     front.rotation.x = -pi / 2
     const aura = mesh(group, faceGeo, new T.MeshBasicMaterial({ color: 0xffdda0, toneMapped: false }))
     aura.rotation.x = -pi / 2
@@ -893,7 +910,7 @@ export async function tabletop(canvas, events) {
     const front = mesh(
       group,
       faceGeo,
-      new T.MeshBasicMaterial({ map: getMap(card), toneMapped: false }),
+      new T.MeshBasicMaterial({ map: getMap(card), ...cardStencil, toneMapped: false }),
       0,
       0.031,
     )
@@ -956,7 +973,13 @@ export async function tabletop(canvas, events) {
       const m = mesh(
         group,
         new T.PlaneGeometry(width, height),
-        new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }),
+        new T.MeshBasicMaterial({
+          map,
+          ...cardStencil,
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+        }),
         x,
         0.074,
         z,
@@ -1908,7 +1931,7 @@ export async function tabletop(canvas, events) {
     if (previewArc) previewArc.userData.animate(now)
     room.update(dt, elapsed)
     if (customSleeve?.animated) customSleeve.tick(dt * 1000, reducedMotion.matches)
-    renderer.render(scene, camera)
+    renderTable()
     // Test the rendered view, but use the destination to avoid switching through
     // intermediate seats while the camera eases across the board.
     const focusSide = summaryFocus(footprint, projectSeat, goal, summarySeat !== null)
@@ -1963,7 +1986,7 @@ export async function tabletop(canvas, events) {
     }
   }
   function captureFrame() {
-    renderer.render(scene, camera)
+    renderTable()
     const w = canvas.width
     const h = canvas.height
     if (!w || !h) return null

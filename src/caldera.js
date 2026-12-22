@@ -1,3 +1,4 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
 import { mesh, radiance } from './paint.js'
@@ -89,6 +90,7 @@ function fountain(parent, random) {
   }
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   const drops = new T.InstancedMesh(geo, new T.MeshBasicMaterial({ vertexColors: true }), pieces.length)
+  emit(drops.material)
   drops.name = 'Eruption'
   drops.frustumCulled = false
   drops.visible = false

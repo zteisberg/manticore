@@ -1,3 +1,4 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import {
   ash,
@@ -83,12 +84,16 @@ function glazing(root, clock) {
          float crossbar=smoothstep(0.39,0.49,max(lead.x,lead.y));
          vec3 light=tint*(shimmer+grit*0.45)*(0.44+0.41*sin(p.y*3.0))*(1.0-crossbar*0.66);
          light+=tint*tint*0.32;
+         #ifndef TONE_MAPPING
+           light*=3.4;
+         #endif
          gl_FragColor=vec4(light,1.0);
          #include <tonemapping_fragment>
          #include <colorspace_fragment>
        }`,
       }),
     )
+    emit(glass.material)
     glass.name = 'Ghostlight stained glass'
   }
   return { glass, finish }

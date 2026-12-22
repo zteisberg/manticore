@@ -1,3 +1,4 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import { finishMaterial, sceneryTone } from './model-materials.js'
 
@@ -54,14 +55,15 @@ export function basalt(maps, clock, pressure) {
 // stream bed. In a crater, shear the flow around the center of the pool.
 export function molten(clock, pressure, seed, kind = 'crater') {
   const stream = kind === 'stream'
-  return new T.ShaderMaterial({
-    uniforms: { clock, pressure, seed: { value: seed } },
-    defines: stream ? { STREAM: 1 } : kind === 'lake' ? { LAKE: 1 } : {},
-    side: T.DoubleSide,
-    transparent: stream,
-    forceSinglePass: true,
-    depthWrite: !stream,
-    vertexShader: `
+  return emit(
+    new T.ShaderMaterial({
+      uniforms: { clock, pressure, seed: { value: seed } },
+      defines: stream ? { STREAM: 1 } : kind === 'lake' ? { LAKE: 1 } : {},
+      side: T.DoubleSide,
+      transparent: stream,
+      forceSinglePass: true,
+      depthWrite: !stream,
+      vertexShader: `
       varying vec2 coord;
       varying float elevation;
       #ifdef LAKE
@@ -87,7 +89,7 @@ export function molten(clock, pressure, seed, kind = 'crater') {
         #endif
         gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.0);
       }`,
-    fragmentShader: `
+      fragmentShader: `
       uniform float clock,pressure,seed;
       varying vec2 coord;
       varying float elevation;
@@ -186,5 +188,6 @@ export function molten(clock, pressure, seed, kind = 'crater') {
         ${sceneryTone}
         #include <colorspace_fragment>
       }`,
-  })
+    }),
+  )
 }

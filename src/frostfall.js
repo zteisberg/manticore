@@ -1,3 +1,4 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
 import { finishMaterial, landscape } from './model-materials.js'
@@ -270,7 +271,7 @@ function fallingIce(root, maps, { tick, onTap }) {
   const ice = finishMaterial(maps, 'ice', { roughness: 0.76, envMapIntensity: 0.96, flatShading: true })
   const shard = mesh(hook, geometry, ice)
   const glow = radiance(hook, 0x87faff, 1.2, 0, -1.48, 0)
-  const fracture = new T.MeshBasicMaterial({ color: 0xe5ffff })
+  const fracture = emit(new T.MeshBasicMaterial({ color: 0xe5ffff }), 6, 0x4feaff)
   const cracks = []
   for (let j = 0; j < 3; j++) {
     const points = []

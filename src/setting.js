@@ -1,3 +1,4 @@
+import { emit, prepareBloom } from './bloom.js'
 import * as T from 'three'
 import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
 import { scenery, surfaceLighting } from './scenery.js'
@@ -72,7 +73,7 @@ function candle(parent, x, z, h, r, { gold, wax, dark }, onTap) {
       flameProfile.map(([u, v]) => new T.Vector2(u, v)),
       20,
     ),
-    new T.MeshBasicMaterial({ color: 0xfff8c6 }),
+    emit(new T.MeshBasicMaterial({ color: 0xfff8c6 }), 8, 0xffab39),
     0,
     h + 0.265,
   )
@@ -101,6 +102,7 @@ function crystals(scene, x, z, tint, maps, { tick, onTap }) {
     emissiveIntensity: 0.15,
     envMapIntensity: 0.85,
   })
+  emit(mat, 4.5, tint)
   const fill = new T.PointLight(tint, 2.3, 3.2, 1.6)
   fill.position.set(0.58, 1.65, 0.45)
   group.add(fill)
@@ -244,7 +246,8 @@ export function sceneSetting(scene, centerZ) {
   }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const time = { value: 0 }
-  let props,
+  let hasBloom,
+    props,
     sky,
     maps,
     effects,
@@ -306,6 +309,7 @@ export function sceneSetting(scene, centerZ) {
         theme.id === 'classic' ? astrolabe(props, maps, effects) : scenery(props, theme.id, maps, effects)
     }
     dressProps(props)
+    hasBloom = !!maps && prepareBloom(playmat)
     alignProps?.(clearCorner)
     time.value = 0
     effects?.update(0, 0)
@@ -313,6 +317,9 @@ export function sceneSetting(scene, centerZ) {
   }
   return {
     select,
+    get hasBloom() {
+      return hasBloom
+    },
     get courtyard() {
       return courtyard
     },
@@ -441,6 +448,7 @@ export function targeting(scene, from, to, color) {
       toneMapped: false,
     })
     mesh(group, new T.TubeGeometry(curve, 40, r, 8, false), mat)
+    if (r === 0.076) emit(mat, 5.5, color)
     layers.push(mat)
   }
   const tangent = curve.getTangent(1)
@@ -449,6 +457,8 @@ export function targeting(scene, from, to, color) {
     new T.ConeGeometry(0.19, 0.53, 10),
     new T.MeshBasicMaterial({ color, toneMapped: false }),
   )
+  emit(arrow.material, 4.5, color)
+  prepareBloom(group)
   arrow.position.copy(b)
   arrow.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), tangent)
   const startGlow = radiance(group, color, 1.25)

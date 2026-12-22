@@ -1,3 +1,4 @@
+import { emit } from './bloom.js'
 import * as T from 'three'
 import { mesh, radiance, sharedGlow } from './paint.js'
 import { finishMaterial, landscape, sceneryTone } from './model-materials.js'
@@ -283,6 +284,7 @@ function ghostlight(root, effects, maps) {
     trim = finishMaterial(maps, 'brass', { color: 0xb4caba })
   const core = finishMaterial(maps, 'jade', { roughness: 0.74, envMapIntensity: 0.94, flatShading: true })
   core.emissive.setHex(0x1c976a)
+  emit(core, 3.8, 0x2dffb6)
   for (const side of [-1, 1]) {
     const shrine = group(root, side * 10.96, 0, -side * 2.45)
     turned(
@@ -606,7 +608,7 @@ function orchard(root, { tick, onTap }, maps) {
   const frame = landscape(maps),
     box = new T.BoxGeometry()
   frame.part(box, 'oak', 0, 0.3, 0.64, 0.32, 0.6, 0.12)
-  const glass = new T.MeshBasicMaterial({ color: 0xffd062, toneMapped: false })
+  const glass = emit(new T.MeshBasicMaterial({ color: 0xffd062, toneMapped: false }), 5)
   for (let i = 0; i < 8; i++) {
     const a = (tau * i) / 8
     const x = 0.55 * sin(a),
@@ -698,6 +700,7 @@ function glacier(root, { tick, onTap }, maps) {
     opacity: 0.78,
     side: T.DoubleSide,
   })
+  emit(ice, 1.65, 0x4bdcff)
   for (const side of [-1, 1]) {
     const floe = group(root, 10.9 * side, 0, side < 0 ? -1.92 : 1.4)
     const age = onTap(floe, 1.32, 1)
