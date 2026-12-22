@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-22 — Add creator credit label to the main screen
+
+- Added a **Created by Zach Teisberg** credit (`#menuCredit` inside `.menu-meta` in `src/index.html` and `src/style.css`) alongside the version indicator (`#menuVersion`) in the main menu footer (`.menu-foot`), keeping it right-aligned on desktop/compact viewports with a subtle gold separator dot and centered below the footer links on mobile/portrait screens.
+- Verified `8895f01` merged onto `366c520` on `0.5.1`: 259/259 tests, desktop and web builds, Electron `Table ready` (exit 0), and Electron screenshots across `1536×900` (default and in-game dismissible), `960×620`, `840×555`, and `390×844` portrait. No new Windows package.
+
 ### 2026-12-22 — Scenery depth, tabletop feedback and audio
 
 - Added reduced-motion-aware combat and commander impacts, depth-faded mist and smoke, height fog, baked ground lighting, stack contact shadows, beveled scenery and spatial foley. Enhanced scenery adds desktop GTAO, mirrored water and a corner vignette. Playmat ambience is a separate opt-in. The eleven commits run from `872eb97` through `380af2f`.

@@ -3152,10 +3152,28 @@ button.action {
   width: 1.16rem;
   height: 1.16rem;
 }
-#menuVersion {
-  color: var(--muted);
-  font-size: 0.86rem;
+.menu-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   margin-left: auto;
+  font-size: 0.86rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-shadow: 0 1px 10px #020810f0;
+}
+#menuCredit {
+  color: #dfd2be;
+}
+#menuVersion {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--muted);
+}
+#menuVersion:not(:empty)::before {
+  content: '·';
+  color: #cfac6c99;
 }
 #mainMenu.dismissible .menu-actions {
   margin: 2vh auto;
@@ -3225,6 +3243,13 @@ button.action {
   .menu-foot {
     gap: 0.4rem 1.4rem;
     justify-content: center;
+  }
+  .menu-meta {
+    flex-basis: 100%;
+    justify-content: center;
+    margin-left: 0;
+    margin-top: 0.35rem;
+    font-size: 0.82rem;
   }
   #menuVersion {
     display: none;
