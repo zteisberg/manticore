@@ -1,3 +1,4 @@
+import { bevelBox } from './bevel.js'
 import { bakeLandscape } from './vertex-light.js'
 import * as T from 'three'
 import { image, mesh, texture } from './paint.js'
@@ -290,6 +291,7 @@ export function landscape(maps, theme) {
     if (!batches.has(layer)) batches.set(layer, { xyz: [], uv: [], normals: [], colors: [], indices: [] })
     const { xyz, uv, normals, colors, indices } = batches.get(layer)
     const start = xyz.length / 3
+    shape = bevelBox(shape, w, h, d)
     const a = shape.attributes
     const [u0, v0, span] = cell(name)
     rotation.setFromEuler(euler.set(rx, ry, rz, 'YXZ'))
