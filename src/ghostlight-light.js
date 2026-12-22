@@ -30,7 +30,7 @@ export function weatheredStone(material) {
           '#include <roughnessmap_fragment>',
           `
       #include <roughnessmap_fragment>
-      if (tile.x==0.0 && tile.y>1.5) roughnessFactor *= mix(0.42,1.0,smoothstep(0.04,1.1,castlePoint.y));
+      if (tile.x==0.0 && tile.y>1.5) roughnessFactor *= mix(0.24,1.0,smoothstep(0.04,0.62,castlePoint.y+0.047*sin(6.0*castlePoint.x)));
       `,
         )
         .replace(

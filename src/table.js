@@ -1,3 +1,4 @@
+import { waterReflections } from './reflections.js'
 import { arrival, cardSparks } from './card-sparks.js'
 import { tableImpact, travel, turnCard, lean } from './card-motion.js'
 import { cardSurface } from './card-surface.js'
@@ -92,13 +93,18 @@ export async function tabletop(canvas, events) {
   renderer.shadowMap.type = T.PCFShadowMap
   renderer.toneMapping = T.AgXToneMapping
   renderer.toneMappingExposure = 1.08
-  const bloom = createBloom(renderer)
+  const bloom = createBloom(renderer),
+    water = waterReflections(renderer)
   if (bloom)
     window.addEventListener('pagehide', (event) => {
-      if (!event.persisted) bloom.dispose()
+      if (!event.persisted) {
+        bloom.dispose()
+        water.dispose()
+      }
     })
   let detailed = false
   function renderTable() {
+    water.render(scene, camera, room.water, detailed)
     const glow = bloom && (room.hasBloom || arcs.size || previewArc)
     const useDepth = glow || (detailed && room.hasScenery)
     if (useDepth) bloom.prepare(scene, camera, room.setDepth)

@@ -1,3 +1,4 @@
+import { waterSurface } from './reflections.js'
 import { atmosphere } from './atmosphere.js'
 import { emit, prepareBloom } from './bloom.js'
 import * as T from 'three'
@@ -233,6 +234,7 @@ export function sceneSetting(scene, centerZ) {
   const rimLight = new T.DirectionalLight(0x8cc4f4, 0.42)
   rimLight.position.set(10, 5.5, 8.5)
   scene.add(rimLight)
+  for (const light of [hemi, key, rimLight]) light.layers.enable(2)
   function applyLights(id) {
     const profile = themeLighting[id] ?? themeLighting.felt
     hemi.color.setHex(profile.hemi[0])
@@ -248,6 +250,7 @@ export function sceneSetting(scene, centerZ) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const time = { value: 0 }
   let hasBloom,
+    water,
     setDepth,
     props,
     sky,
@@ -300,7 +303,6 @@ export function sceneSetting(scene, centerZ) {
     mat.color.set(theme.color ?? 0xffffff)
     courtyard = theme.id === 'hollow'
     applyLights(theme.image ? theme.id : 'felt')
-    surfaceLighting(mat, theme.id, time)
     props = new T.Group()
     playmat.add(props)
     effects = maps && playmatEffects()
@@ -310,6 +312,8 @@ export function sceneSetting(scene, centerZ) {
       alignProps =
         theme.id === 'classic' ? astrolabe(props, maps, effects) : scenery(props, theme.id, maps, effects)
     }
+    water = waterSurface(theme.id, props)
+    surfaceLighting(mat, theme.id, time, water)
     dressProps(props)
     setDepth = atmosphere(props, theme.id)
     hasBloom = !!maps && prepareBloom(playmat)
@@ -323,6 +327,9 @@ export function sceneSetting(scene, centerZ) {
     keyPosition: key.position,
     get setDepth() {
       return setDepth
+    },
+    get water() {
+      return water
     },
     get hasScenery() {
       return !!maps

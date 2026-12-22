@@ -125,6 +125,7 @@ function limestone(maps) {
         `
       #include <begin_vertex>
       crag=position;
+      crag.y=(modelMatrix*vec4(position,1.0)).y;
       slope=normal;
     `,
       )
@@ -145,8 +146,13 @@ function limestone(maps) {
       vec3 stone=mix(vec3(0.115,0.073,0.076),vec3(0.96,0.64,0.31),clamp(rock.r*1.54+0.16*vein+0.12,0.0,1.0));
       float cap=smoothstep(0.49,0.74,slope.y+0.28*(green.g-0.36)+0.09*vein)*smoothstep(0.22,0.75,crag.y);
       float lightness=0.51+0.49*smoothstep(-0.32,0.54,slope.y);
-      diffuseColor.rgb=mix(stone,green*vec3(1.65,1.45,0.65),cap)*lightness;
+      float wet=1.0-smoothstep(0.01,0.25,crag.y+0.046*vein);
+      diffuseColor.rgb=mix(stone,green*vec3(1.65,1.45,0.65),cap)*lightness*(1.0-0.44*wet);
     `,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          '#include <roughnessmap_fragment>\nroughnessFactor*=1.0-0.68*wet;',
         )
         .replace(
           '#include <opaque_fragment>',

@@ -37,7 +37,9 @@ const lighting = {
     vec2 ray=vec2((a.x-7.57-pane*1.4)+0.074*sin(p.y*37.0+t*1.9),p.y-7.85);
     float windows=exp(-dot(ray*vec2(2.55,0.98),ray*vec2(2.55,0.98)));
     vec3 glass=mod(pane+sign(p.x),3.0)<0.5?vec3(0.91,0.28,0.037):vec3(0.04,0.87,0.59);
-    totalEmissiveRadiance+=glass*windows*(0.3+0.27*veil);
+    totalEmissiveRadiance+=glass*windows*(0.3+0.27*veil)*(1.0-0.72*reflectionStrength);
+    reflectShore(diffuseColor.rgb,totalEmissiveRadiance,0.64*min(rim,1.0),
+      vec2(0.0025*sin(p.y*38.0+t*1.9),0.006*sin(p.y*23.0+t+veil*3.0)));
     float circle=length(p);
     float angle=atan(p.y,p.x);
     float petals=abs(0.44*sin(8.0*angle));
@@ -95,6 +97,8 @@ const lighting = {
     float mark = abs(fract(along*0.5+0.5)-0.5);
     line = min(line,abs(abs(d+0.30)+mark-0.11));
     diffuseColor.rgb = mix(col,vec3(0.19,0.065,0.02),0.79*(1.0-smoothstep(0.007,0.027,line)));
+    reflectShore(diffuseColor.rgb,totalEmissiveRadiance,water*0.48*smoothstep(-0.12,0.24,stain),
+      vec2(0.0035*swell,0.006*sin(p.y*34.0+wave*2.1+1.8*t)));
   `,
   meadow: `
     // Continue the painted clearing under the modeled banks, fading out
@@ -179,11 +183,37 @@ const lighting = {
   `,
 }
 
-export function surfaceLighting(material, id, time) {
+export function surfaceLighting(material, id, time, water) {
   const effect = lighting[id]
   material.customProgramCacheKey = () => (effect ? 'playmat-' + id : '')
   material.onBeforeCompile = (shader) => {
     if (!effect) return
+    if (water) {
+      Object.assign(shader.uniforms, water)
+      shader.vertexShader =
+        'varying vec4 mirrorPoint; uniform mat4 mirrorProjection;\n' +
+        shader.vertexShader.replace(
+          '#include <project_vertex>',
+          `
+      #include <project_vertex>
+      mirrorPoint = mirrorProjection*modelMatrix*vec4(transformed,1.0);`,
+        )
+      shader.fragmentShader =
+        `
+        uniform sampler2D reflected;
+        uniform float reflectionStrength;
+        varying vec4 mirrorPoint;
+        void reflectShore(inout vec3 base,inout vec3 emission,float coverage,vec2 ripples) {
+          if(reflectionStrength==0.0 || coverage<=0.0)return;
+          vec2 st=mirrorPoint.xy/mirrorPoint.w*0.5+0.5+ripples;
+          float edgeFade=smoothstep(0.0,0.025,min(min(st.x,st.y),min(1.0-st.x,1.0-st.y)));
+          vec4 sampleColor=texture2D(reflected,st);
+          float weight=reflectionStrength*edgeFade*coverage;
+          base*=1.0-weight*sampleColor.a;
+          emission+=weight*min(sampleColor.rgb,vec3(2.5))*vec3(0.71,0.9,0.95);
+        }
+      ` + shader.fragmentShader
+    }
     shader.uniforms.playmatTime = time
     shader.fragmentShader =
       'uniform float playmatTime;\n' +
