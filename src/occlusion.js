@@ -50,7 +50,12 @@ export function groundOcclusion() {
        sum+=texture2D(visibility,p).r*w;
        weight+=w;
      }
-     gl_FragColor=vec4(0.0,0.0,0.0,0.54*(1.0-sum/weight));
+     // A soft falloff at the corners only. Reuse the stencil and the
+     // existing composite, leaving the play area and printed cards alone.
+     vec2 offset=vUv-0.5;
+     float vignette=0.11*smoothstep(0.16,0.48,dot(offset,offset));
+     float shadow=0.54*(1.0-sum/weight);
+     gl_FragColor=vec4(0.0,0.0,0.0,shadow+vignette*(1.0-shadow));
    }`,
   })
   function render(draw, source, camera) {
