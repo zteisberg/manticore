@@ -24,12 +24,16 @@ const surfaces = [
 const foliage = ['apple', 'spruce', 'palm', 'ivy']
 
 export async function loadDetails(id) {
-  const files = ['surfaces']
+  const files = ['surfaces', 'normal', 'finish']
   if (id !== 'caldera') files.push('foliage')
   if (id === 'tides') files.push('dial')
   const images = await Promise.all(files.map((name) => image('playmats/' + name + '.webp')))
   // The caller only uploads the images if this is still the current choice.
-  return () => Object.fromEntries(files.map((name, i) => [name, texture(images[i])]))
+  return () => {
+    const maps = Object.fromEntries(files.map((name, i) => [name, texture(images[i])]))
+    maps.normal.colorSpace = maps.finish.colorSpace = T.NoColorSpace
+    return maps
+  }
 }
 
 // Three builds and caches the PMREM for a standard material's equirectangular
@@ -108,17 +112,42 @@ export function finishMaterial(maps, name, options = {}) {
     map,
     envMap: maps.probe,
     envMapIntensity: metal ? 0.92 : leaves ? 0.28 : 0.34,
-    roughness: metal ? 0.3 : leaves ? 0.74 : 0.82,
+    roughness: leaves ? 0.74 : 1,
     metalness: metal ? 0.78 : 0,
     ...(leaves
       ? { alphaTest: 0.4, alphaToCoverage: true, side: T.DoubleSide }
-      : { bumpMap: map, bumpScale: metal ? 0.3 : 0.84 }),
+      : { normalMap: maps.normal, roughnessMap: maps.finish, aoMap: maps.finish }),
     ...options,
   })
   // Silhouette Fresnel rim against the dark void, plus warm backlit
   // translucency on foliage canopies that automatically follows the active key light.
   material.customProgramCacheKey = () => (leaves ? 'scenery-foliage' : 'scenery-rim')
   material.onBeforeCompile = (shader) => {
+    if (!leaves) {
+      // Use the color UV for all three data channels. Projected cliff shaders
+      // can redirect it to their dominant plane before Three builds the TBN.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `
+        vec2 detailUv = vMapUv;
+        #define vNormalMapUv detailUv
+        #define vRoughnessMapUv detailUv
+        #define vAoMapUv detailUv
+        #include <map_fragment>`,
+      )
+      // A filtered normal shortens as its texels diverge. Widen the highlight
+      // by that lost variance, in addition to Three's geometric specular AA.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <normal_fragment_maps>',
+        T.ShaderChunk.normal_fragment_maps.replace(
+          'mapN.xy *= normalScale;',
+          `
+          float variance = saturate(1.0 - dot(mapN,mapN));
+          roughnessFactor = sqrt(roughnessFactor*roughnessFactor + min(0.09, variance*0.32));
+          mapN.xy *= normalScale;`,
+        ),
+      )
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <tonemapping_fragment>', sceneryTone)
       .replace(
@@ -160,7 +189,10 @@ export function finishMaterial(maps, name, options = {}) {
 // Blend windblown snow into the cliff face on one continuous surface.
 // Vertex red stores snow depth, green stores shading in the gullies.
 export function alpineMaterial(maps) {
-  const material = finishMaterial(maps, 'snow', { vertexColors: true, bumpScale: 0.28 })
+  const material = finishMaterial(maps, 'snow', {
+    vertexColors: true,
+    normalScale: new T.Vector2(0.65, 0.65),
+  })
   const [u, v, span] = cell('granite')
   const [snowU, snowV] = cell('snow')
   const light = material.onBeforeCompile
@@ -195,6 +227,8 @@ export function alpineMaterial(maps) {
                   + texture2D(map, tile + p.xz).rgb * weights.y
                   + texture2D(map, tile + p.xy).rgb * weights.z;
         float depth = vColor.r + 0.27 * (snow.r - 0.5) + 0.32 * rock.r;
+        vec2 plane = weights.x>max(weights.y,weights.z) ? p.zy : (weights.y>weights.z ? p.xz : p.xy);
+        detailUv=(depth>0.515 ? tile : vec2(${u},${v}))+plane;
         rock *= vec3(0.5,0.66,0.94);
         diffuseColor.rgb = mix(rock, snow, smoothstep(0.39,0.64,depth)) * vColor.g;
       }`,
@@ -302,7 +336,7 @@ export function landscape(maps, chart = false) {
       if (chart && layer === 'granite') {
         const light = material.onBeforeCompile
         material.customProgramCacheKey = () => 'chart-ink'
-        material.bumpScale = 0.22
+        material.normalScale.setScalar(0.74)
         material.onBeforeCompile = (shader) => {
           light(shader)
           shader.fragmentShader = shader.fragmentShader
@@ -333,7 +367,6 @@ export function landscape(maps, chart = false) {
         material.emissiveMap = material.map
         material.emissiveIntensity = 1.6
       }
-      if (layer === 'ice') material.roughness = 0.29
       const model = mesh(parent, geo, material)
       model.castShadow = model.receiveShadow = true
     }

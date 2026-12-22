@@ -95,7 +95,7 @@ function crystals(scene, x, z, tint, maps, { tick, onTap }) {
   const mat = finishMaterial(maps, 'ice', {
     color: tint,
     metalness: 0.32,
-    roughness: 0.14,
+    roughness: 0.72,
     flatShading: true,
     emissive: tint,
     emissiveIntensity: 0.15,
@@ -336,7 +336,7 @@ function astrolabe(playmat, maps, effects) {
   const gold = finishMaterial(maps, 'brass')
   const metals = {
     gold,
-    wax: finishMaterial(maps, 'plaster', { color: 0xfbd899, bumpScale: 0.18 }),
+    wax: finishMaterial(maps, 'plaster', { color: 0xfbd899, normalScale: new T.Vector2(0.25, 0.25) }),
     dark: finishMaterial(maps, 'brass', { color: 0x623e2c }),
   }
   const { tick, onTap } = effects

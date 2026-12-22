@@ -761,7 +761,23 @@ test('scenery shares local textures, keeps UVs in range and frees maps on a swit
     if (maps.has(path)) assert.equal(map, maps.get(path))
     maps.set(path, map)
     if (path.endsWith('foliage.webp')) assert.ok(alphaTest > 0)
-    else assert.equal(bumpMap, map)
+    else if (path.endsWith('dial.webp')) assert.equal(bumpMap, map)
+    else {
+      const { normalMap, roughnessMap, aoMap } = obj.material
+      assert.equal(bumpMap, null)
+      assert.equal(roughnessMap, aoMap)
+      for (const [name, atlas] of [
+        ['normal', normalMap],
+        ['finish', roughnessMap],
+      ]) {
+        const src = 'playmats/' + name + '.webp'
+        assert.ok(existsSync('assets/' + src))
+        assert.equal(atlas.image.src, src)
+        assert.equal(atlas.colorSpace, T.NoColorSpace)
+        if (maps.has(src)) assert.equal(atlas, maps.get(src))
+        maps.set(src, atlas)
+      }
+    }
     const { uv, normal, position } = obj.geometry.attributes
     assert.equal(uv.count, position.count)
     assert.equal(normal.count, position.count)
@@ -770,7 +786,9 @@ test('scenery shares local textures, keeps UVs in range and frees maps on a swit
   })
   assert.deepEqual([...maps.keys()].sort(), [
     'playmats/dial.webp',
+    'playmats/finish.webp',
     'playmats/foliage.webp',
+    'playmats/normal.webp',
     'playmats/surfaces.webp',
   ])
   const released = []

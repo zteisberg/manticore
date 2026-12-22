@@ -4,7 +4,7 @@ import { finishMaterial, sceneryTone } from './model-materials.js'
 // Project the atlas onto the three faces of the rock, preserving the grain
 // on vertical cuts as well as the shallow slopes around the pits.
 export function basalt(maps, clock, pressure) {
-  const mat = finishMaterial(maps, 'basalt', { roughness: 0.59, bumpScale: 0.26 })
+  const mat = finishMaterial(maps, 'basalt', { normalScale: new T.Vector2(0.92, 0.92) })
   const [u, v, span] = mat.userData.cell
   const lighting = mat.onBeforeCompile
   mat.customProgramCacheKey = () => 'caldera-basalt'
@@ -35,6 +35,7 @@ export function basalt(maps, clock, pressure) {
       w/=max(0.0001,w.x+w.y+w.z);
       vec3 p=abs(fract(crag*0.43+0.09*crag.y)*2.0-1.0)*${span};
       vec2 base=vec2(${u},${v});
+      detailUv=base+(w.x>max(w.y,w.z) ? p.zy : (w.y>w.z ? p.xz : p.xy));
       vec3 stone=texture2D(map,base+p.zy).rgb*w.x+texture2D(map,base+p.xz).rgb*w.y+texture2D(map,base+p.xy).rgb*w.z;
       float ash = smoothstep(0.2,0.96,slope.y)*0.46;
       diffuseColor.rgb = vec3(0.009,0.002,0.004)+stone*vec3(0.64,0.31,0.32)*(0.6+ash);

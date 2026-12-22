@@ -281,7 +281,7 @@ function ghostlight(root, effects, maps) {
   spirits(root, effects, maps)
   const stone = finishMaterial(maps, 'tracery', { color: 0x77969a }),
     trim = finishMaterial(maps, 'brass', { color: 0xb4caba })
-  const core = finishMaterial(maps, 'jade', { roughness: 0.13, envMapIntensity: 0.94, flatShading: true })
+  const core = finishMaterial(maps, 'jade', { roughness: 0.74, envMapIntensity: 0.94, flatShading: true })
   core.emissive.setHex(0x1c976a)
   for (const side of [-1, 1]) {
     const shrine = group(root, side * 10.96, 0, -side * 2.45)
@@ -662,7 +662,7 @@ function orchard(root, { tick, onTap }, maps) {
     const butterfly = group(root, x, 0, z)
     const color = finishMaterial(maps, 'linen', {
       color: [0xffb53b, 0xfff3d8, 0xff9482][i % 3],
-      bumpScale: 0.2,
+      normalScale: new T.Vector2(0.42, 0.42),
     })
     mesh(butterfly, new T.SphereGeometry(0.025, 8, 5), oak).scale.z = 5
     const wings = [-1, 1].map((side) => {
@@ -692,7 +692,7 @@ function glacier(root, { tick, onTap }, maps) {
   const ice = finishMaterial(maps, 'ice', {
     emissive: 0x08254d,
     flatShading: true,
-    roughness: 0.16,
+    roughness: 0.8,
     envMapIntensity: 0.85,
     transparent: true,
     opacity: 0.78,

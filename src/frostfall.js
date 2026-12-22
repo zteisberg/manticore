@@ -98,7 +98,7 @@ function snowflake(parent) {
 
 function buildSnowman(root, maps, { tick, onTap }) {
   const patch = group(root, 'Snow patch', snowPatch.x, 0.47, snowPatch.z)
-  const snow = finishMaterial(maps, 'snow', { bumpScale: 0.18 })
+  const snow = finishMaterial(maps, 'snow', { normalScale: new T.Vector2(0.52, 0.52) })
   const drift = new T.SphereGeometry(1, 36, 16)
   const { position, uv } = drift.attributes
   for (let i = 0; i < position.count; i++)
@@ -267,7 +267,7 @@ function fallingIce(root, maps, { tick, onTap }) {
     7,
   )
   geometry.rotateX(PI)
-  const ice = finishMaterial(maps, 'ice', { roughness: 0.15, envMapIntensity: 0.96, flatShading: true })
+  const ice = finishMaterial(maps, 'ice', { roughness: 0.76, envMapIntensity: 0.96, flatShading: true })
   const shard = mesh(hook, geometry, ice)
   const glow = radiance(hook, 0x87faff, 1.2, 0, -1.48, 0)
   const fracture = new T.MeshBasicMaterial({ color: 0xe5ffff })
