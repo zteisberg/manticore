@@ -317,6 +317,7 @@ export function sceneSetting(scene, centerZ) {
   }
   return {
     select,
+    keyPosition: key.position,
     get hasBloom() {
       return hasBloom
     },

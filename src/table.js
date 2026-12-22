@@ -1,3 +1,4 @@
+import { cardSurface } from './card-surface.js'
 import { createBloom, cardStencil } from './bloom.js'
 import * as T from 'three'
 import {
@@ -907,13 +908,7 @@ export async function tabletop(canvas, events) {
       new T.MeshStandardMaterial({ color: 0x211c22, metalness: 0.25, roughness: 0.46 }),
     )
     shell.castShadow = true
-    const front = mesh(
-      group,
-      faceGeo,
-      new T.MeshBasicMaterial({ map: getMap(card), ...cardStencil, toneMapped: false }),
-      0,
-      0.031,
-    )
+    const front = mesh(group, faceGeo, cardSurface(getMap(card), room.keyPosition), 0, 0.031)
     front.rotation.x = -pi / 2
     const shadow = mesh(
       scene,
@@ -1909,6 +1904,8 @@ export async function tabletop(canvas, events) {
           ease(g.scale.x, n.scale * (raised ? (hand ? 1.18 : 1.065) : isSelected ? 1.04 : 1), k),
         )
       }
+      const sheen = n.front.material.userData.sheen
+      sheen.value = (held || raised) && !card.hidden && !card.faceDown ? 1 : 0
       n.aura.visible = !!raised || !!card.attacking || isSelected
       n.aura.material.color.set(isSelected ? 0x67e5ca : card.attacking ? 0xff7341 : 0xffdda0)
       n.shadow.position.set(g.position.x + 0.05, 0.012, g.position.z + 0.07)
