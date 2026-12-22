@@ -11,7 +11,7 @@ export const ENTRANCE_TIMELINE = Object.freeze({
   loosenStartMs: 560,
   shatterMs: 840,
   chunkFallDurationMs: 960,
-  titleInMs: 980,
+  titleInMs: 1110,
   titleOutMs: 2160,
   exitStartMs: 2240,
   totalMs: 2920,

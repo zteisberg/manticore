@@ -120,6 +120,7 @@ const fragmentShader = `
     vec2 sampleAt=mix(rest,uv,loose*0.68)+offset;
     vec3 transmitted=hasBoard?texture2D(board,sampleAt).rgb:vec3(0.035,0.065,0.105);
     vec3 ray=reflect(-v,n);
+    if(!hasBoard)transmitted+=0.32*sky(normalize(ray+vec3(shift*0.45,0.12,0.0)));
     vec3 env=sky(ray);
     vec3 reflection=env/(0.7+env);
     // A pair of long studio lights read as narrow streaks on turning faces.
@@ -127,7 +128,7 @@ const fragmentShader = `
     float glint=pow(max(0.,dot(ray,normalize(vec3(-0.68,0.63,0.39)))),62.);
     float light=clamp(fresnel+0.3*facet,0.,1.);
     vec3 body=mix(transmitted,transmitted*vec3(0.4,0.61,0.72),loose);
-    body*=mix(1.,0.49+0.10*shift,stress*(1.-loose));
+    body*=mix(1.,0.34+0.11*shift,stress*(1.-loose));
     body+=stress*(0.057*shift+vec3(0.012,0.036,0.056));
     body=mix(body,reflection,loose*(0.27+light*0.62));
     vec3 bevel=mix(vec3(0.018,0.09,0.15),vec3(0.68,0.91,1.),smoothstep(-0.6,0.98,dot(n,vec3(-0.65,0.68,0.3))));

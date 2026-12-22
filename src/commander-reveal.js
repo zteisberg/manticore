@@ -125,3 +125,127 @@ export function drawNameplate(ctx, mesh, phase, item, reduced) {
   ctx.fillText(item.name || 'Commander', 0, size * 0.12, textWidth)
   ctx.restore()
 }
+
+// Uneven light transmission along each cut. Keep the actual break on the
+// edge of the solid, and feather secondary fractures into the intact glass.
+export function drawFaults(ctx, mesh, phase, detachedIds, accent) {
+  const { impact, cracks, width, height } = mesh
+  const s = Math.max(0.58, Math.min(width, height) / 900)
+  const stress = phase.loosenShake
+  const power = Math.min(1, phase.impactFlash + stress)
+  const fade = (1 - phase.artReveal * 0.77) * (1 - phase.exitProgress)
+  if (fade <= 0.001 || !phase.crackProgress) return
+  ctx.save()
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  for (const crack of cracks) {
+    if (crack.chunkIds?.some((id) => detachedIds.has(id))) continue
+    const f = Math.min(1, (phase.crackProgress - crack.startT) / (crack.endT - crack.startT))
+    if (f <= 0) continue
+    const { points, width, taper } = crack
+    const start = points[0]
+    const weight = (0.55 + 0.45 * Math.cos(start.x * 0.54 + start.y * 0.31) ** 2) * fade
+    const heat = taper ? 0 : stress * (0.5 + 0.5 * Math.sin(width * 29.7)) ** 2
+    const steps = (points.length - 1) * f
+    let x = start.x,
+      y = start.y
+    for (let i = 0; i < steps; i++) {
+      const d = Math.min(1, steps - i)
+      const next = points[i + 1]
+      const ex = x + (next.x - x) * d,
+        ey = y + (next.y - y) * d
+      const fraction = i / (points.length - 1)
+      const amount = weight * (taper ? 1 - fraction : 1)
+      const w = Math.max(0.38, s * width * (taper ? 0.79 - fraction * 0.69 : 0.87))
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(ex, ey)
+      ctx.globalAlpha = amount
+      ctx.strokeStyle = '#020711'
+      ctx.lineWidth = w + 2 * s
+      ctx.stroke()
+      if (heat > 0.06) {
+        ctx.globalAlpha = 0.25 * amount * heat
+        ctx.strokeStyle = accent
+        ctx.lineWidth = w + 10 * s
+        ctx.stroke()
+      }
+      ctx.globalAlpha = amount
+      ctx.strokeStyle = heat > 0.28 ? '#ffe0a5' : '#cce8fb'
+      ctx.lineWidth = w
+      ctx.stroke()
+      // A sliver of crushed glass alongside the longer shear lines.
+      if (!taper && Math.hypot(ex - x, ey - y) > 36 * s) {
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(x + (ex - x) * 0.36 + (ey - y) * 0.021, y + (ey - y) * 0.36 - (ex - x) * 0.021)
+        ctx.lineTo(ex, ey)
+        ctx.fillStyle = heat > 0.18 ? accent : '#a9defa'
+        ctx.globalAlpha = amount * (0.18 + heat * 0.48)
+        ctx.fill()
+      }
+      x = ex
+      y = ey
+    }
+    ctx.globalAlpha = fade
+    const front = f < 1 ? Math.sin(f * Math.PI) * weight : 0
+    if (front > 0) {
+      glow(ctx, x, y, s * (taper ? 12 : 31), accent, front * 0.68)
+      glow(ctx, x, y, s * (taper ? 4 : 8), '#fff7cd', front)
+    }
+    if (heat > 0.1) glow(ctx, x, y, s * 37, accent, heat * 0.9)
+  }
+  ctx.globalAlpha = 1
+  const { x, y } = impact
+  glow(ctx, x, y, 310 * s, accent, 0.64 * power)
+  glow(ctx, x, y, s * (63 + 44 * stress), '#fff0c6', power)
+  glow(ctx, x, y, s * (185 + 155 * stress), '#fff7db', power, 0.033)
+  ctx.restore()
+}
+
+// A second, finer layer of debris carries the flash out of the opening.
+// Use the same seeded particles as the glass batch so replay is deterministic.
+export function drawCinders(ctx, mesh, phase, age, accent) {
+  const fade = (1 - phase.exitProgress) ** 2
+  if (age <= 0 || age > 2 || fade < 0.01) return
+  const { impact, particles, aperture } = mesh
+  const s = Math.min(mesh.width, mesh.height) / 880
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  const flash = Math.max(0, 1 - age / 0.27) ** 2
+  glow(ctx, impact.x, impact.y, 420 * s, accent, flash)
+  glow(ctx, impact.x, impact.y, 180 * s, '#fff8d9', flash)
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i]
+    const t = age - p.delayMs * 0.00072
+    if (t <= 0) continue
+    const edge = aperture[(i * 13) % aperture.length]
+    const nx = edge.x - impact.x,
+      ny = edge.y - impact.y
+    const lift = 1 - Math.exp(-t * (3.7 + 0.31 * p.glintPhase))
+    const reach = 0.26 + 0.17 * Math.cos(p.glintPhase) + 0.23 * Math.sin(i * 1.29)
+    const x = edge.x + nx * reach * lift + Math.sin(t * 2 + p.rot) * 17 * s
+    const y = edge.y + ny * reach * lift - (24 + p.glintPhase * 11) * t * s
+    const bright = 0.52 + 0.48 * Math.sin(7 * t + p.rot * 3)
+    const opacity = Math.min(1, t * 18) * Math.max(0, 1 - t / 2.0) * fade
+    const r = s * (1.0 + 1.9 * bright)
+    ctx.globalAlpha = opacity * bright
+    const color = p.gold ? '#ffd685' : accent
+    if (i % 3 === 0) glow(ctx, x, y, r * 5, color, 0.75)
+    ctx.fillStyle = p.gold ? '#ffefc6' : color
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+    const trail = Math.max(0, 1 - t * 2.7) ** 3
+    if (trail > 0) {
+      ctx.globalAlpha = trail * 0.74 * fade
+      ctx.strokeStyle = color
+      ctx.lineWidth = s * (1 + p.glintPhase * 0.18)
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.lineTo(x - nx * trail * 0.37, y - ny * trail * 0.37)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
