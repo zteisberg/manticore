@@ -1,3 +1,4 @@
+import { arrival, cardSparks } from './card-sparks.js'
 import { travel, turnCard, lean } from './card-motion.js'
 import { cardSurface } from './card-surface.js'
 import { createBloom, cardStencil } from './bloom.js'
@@ -91,6 +92,8 @@ export async function tabletop(canvas, events) {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)
   scene.background = new T.Color(0x091117)
+  const sparks = cardSparks(scene)
+  let pileCounts = new Map()
   const room = sceneSetting(scene, boardCenterZ(2))
   let playmat = loadPlaymat()
   const [art, portraits] = await Promise.all([
@@ -1291,6 +1294,10 @@ export async function tabletop(canvas, events) {
   function set(gameState, instant = false) {
     const previous = game
     game = gameState
+    if (instant || reducedMotion.matches) sparks.clear()
+    // Practice mutates counts in place. Save only the last rendered totals.
+    const previousCounts = pileCounts
+    pileCounts = new Map()
     const playedFrom = events.publicDisplay && !instant ? publicHandChanges(previous) : null
     if (!events.publicDisplay) {
       handCount = game.cards.filter((c) => c.side === 0 && c.zone === 'hand').length
@@ -1321,6 +1328,12 @@ export async function tabletop(canvas, events) {
       if (!n) n = create(card)
       const dest = new T.Vector3(x, y, z)
       const change = !fresh && n.dest.distanceTo(dest) > 0.4
+      const pileKey = card.zone + card.side
+      if (card.zone === 'grave' || card.zone === 'rfg') pileCounts.set(pileKey, card.count)
+      if (!hasScene || instant || reducedMotion.matches) n.arrival = null
+      else if (fresh || n.zone !== card.zone || card.count > previousCounts.get(pileKey)) {
+        n.arrival = arrival(card, n.zone, previousCounts.get(pileKey) ?? 0, events.cardMeta?.(card))
+      }
       const keepPose = (hover === n || drag?.node === n) && !fresh && !change
       if (!hasScene || reducedMotion.matches || (instant && !keepPose) || card.zone === 'deck') {
         n.group.position.copy(dest)
@@ -1810,6 +1823,8 @@ export async function tabletop(canvas, events) {
     for (const d of Object.keys(goal)) cameraState[d] = ease(cameraState[d], goal[d], k)
     positionCamera(camera, cameraState)
     camera.updateMatrixWorld()
+    if (reduced) sparks.clear()
+    else sparks.update(dt, canvas.height)
     const draggingDeck = drag?.node?.card.zone === 'deck' && drag.point ? drag.node : null
     if (draggingDeck) {
       const { group: dg, front: df, shadow: ds } = deckDrag
@@ -1925,6 +1940,10 @@ export async function tabletop(canvas, events) {
           g.rotation.y = n.yaw
           n.turnVelocity = 0
         } else turnCard(n, dt)
+      }
+      if (n.arrival && !n.jump) {
+        if (!reduced && !held) sparks.start(n.arrival, dest, n.scale, n.yaw)
+        n.arrival = null
       }
       const sheen = n.front.material.userData.sheen
       sheen.value = (held || raised) && !card.hidden && !card.faceDown ? 1 : 0
