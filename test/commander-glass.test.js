@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildFractureMesh } from '../src/commander-entrance.js'
-import { shardGeometry } from '../src/commander-glass.js'
+import { commanderGlass, shardGeometry } from '../src/commander-glass.js'
 
 test('the glass batch has front, back, bevel and edge faces with finite motion attributes', () => {
   for (const [w, h] of [
@@ -33,5 +33,28 @@ test('the glass batch has front, back, bevel and edge faces with finite motion a
     assert.equal(centers.size, mesh.chunks.length)
     assert.ok(front && back && cut && edge)
     geo.dispose()
+  }
+})
+
+test('a denied second context falls back once without blocking the entrance', () => {
+  const original = globalThis.document
+  let attempts = 0
+  globalThis.document = {
+    createElement: () => ({
+      getContext: () => {
+        attempts++
+        return null
+      },
+    }),
+  }
+  try {
+    const glass = commanderGlass()
+    glass.prime({}, 1)
+    assert.equal(glass.draw({}, {}, {}, 0, 1), false)
+    glass.release()
+    assert.equal(attempts, 1)
+  } finally {
+    if (original === undefined) delete globalThis.document
+    else globalThis.document = original
   }
 })

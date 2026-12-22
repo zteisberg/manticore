@@ -456,12 +456,18 @@ export function createCommanderOverlay({
       artImg: item.artImg || getPicture(item.card) || null,
       boardSnap,
       probe: getLighting(),
-      startedAt: performance.now(),
       skipStartMs: null,
       reducedMotion,
-      audioHandle:
-        sfx?.play?.({ reducedMotion, force: Boolean(item.preview), hasTarget: item.uid != null }) || null,
     }
+    // Prepare the context, geometry, shader and board texture before starting
+    // either clock. Slow first use must not swallow the first few cracks.
+    if (!reducedMotion) glass.prime(active, dpr)
+    active.startedAt = performance.now()
+    active.audioHandle = sfx?.play?.({
+      reducedMotion,
+      force: Boolean(item.preview),
+      hasTarget: item.uid != null,
+    })
     onActiveChange(true)
     rafId = requestAnimationFrame(renderFrame)
   }

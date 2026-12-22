@@ -49,7 +49,7 @@ export function shardGeometry(mesh) {
 
 const vertexShader = `
   uniform vec2 size;
-  uniform float age, stress;
+  uniform float age;
   attribute vec4 pivot, velocity;
   attribute vec3 spin;
   varying vec2 rest;
@@ -206,8 +206,7 @@ export function commanderGlass() {
     solid.frustumCulled = false
     scene.add(solid)
   }
-  function draw(ctx, active, phase, elapsed, dpr) {
-    if (unavailable) return false
+  function render(ctx, active, phase, elapsed, dpr) {
     if (!renderer) {
       const canvas = document.createElement('canvas')
       const context = canvas.getContext('webgl2', { alpha: true, antialias: true })
@@ -232,8 +231,26 @@ export function commanderGlass() {
     u.age.value = (elapsed - ENTRANCE_TIMELINE.shatterMs) * 0.001
     u.stress.value = Math.min(1, phase.crackProgress * 1.4)
     renderer.render(scene, camera)
-    ctx.drawImage(renderer.domElement, 0, 0, w, h)
+    ctx?.drawImage(renderer.domElement, 0, 0, w, h)
     return true
   }
-  return { draw, release }
+  function draw(ctx, active, phase, elapsed, dpr) {
+    if (unavailable || typeof document === 'undefined') return false
+    try {
+      return render(ctx, active, phase, elapsed, dpr)
+    } catch (error) {
+      // A second context or a snapshot upload can fail on constrained devices.
+      // Leave the table alone and finish the entrance with the canvas renderer.
+      unavailable = true
+      release()
+      renderer?.dispose()
+      renderer = null
+      console.warn('Commander glass switched to canvas', error)
+      return false
+    }
+  }
+  function prime(active, dpr) {
+    draw(null, active, { crackProgress: 0 }, 0, dpr)
+  }
+  return { draw, prime, release }
 }
