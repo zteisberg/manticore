@@ -11,6 +11,12 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-22 — Cursor-tracking arrow for card attach interaction
+
+- Added `cursorArrowCurve` and `drawArrowOriginGlow` in `src/arrows.js` and wired live attach-targeting feedback across `src/table.js`, `src/menus.js`, and `src/ui.js`: clicking **Attach to card…** now immediately stretches an animated glowing gold arrow from the source card to the cursor on `#arrowOverlay`, switches to a `crosshair` cursor, keeps a steady gold aura on the source card, and highlights both the arrow and hovered card in mint-teal (`#67e5ca`) when aiming at a valid battlefield target (including opponents’ face-down permanents).
+- Hardened attach targeting and cancellation: `Esc`, right-clicking, or left-clicking empty playmat cancels attach cleanly (without resetting the camera, deleting arrows, opening context menus, or triggering scenery props), camera orbit/pan stays available while aiming, and leaving the game, opening the menu, or losing the source card clears attach state automatically.
+- Verified `d7f6f33` merged onto `d0168d0` on `0.5.1`: 262/262 tests (including `cursorArrowCurve` coverage in `test/board.test.js`), desktop and web builds, Electron `Table ready` (exit 0), and an interactive simulated live-table Electron verification capturing immediate arrow appearance, aiming over empty space, valid target & face-down permanent lock-on highlights, `Esc`/right-click/empty-click cancellation, and completed attachment. No live public server test or new Windows package.
+
 ### 2026-12-22 — F2 concede shortcut and confirmation popup
 
 - Added an `F2` live-match shortcut (`isConcedeShortcut`, `concedeDialogCopy` in `src/shortcuts.js`, wired in `src/ui.js`) and a shared `#concedeDialog` confirmation popup (`src/index.html`, `src/style.css`, `src/ui.js`) used by both `F2` and **More commands → Concede game / Unconcede** (`#actConcede`), focusing **Cancel** by default, guarding against stale game/concede state transitions and async dialog-close races, and documenting `F2` in the Shortcuts dialog and button tooltip.

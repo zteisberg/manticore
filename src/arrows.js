@@ -96,6 +96,67 @@ export function playerArrowCurve(start, portrait, opts = {}) {
   }
 }
 
+export function cursorArrowCurve(start, cursor, opts = {}) {
+  if (!start || !cursor) return null
+  const px = opts.px ?? 1
+  const minDist = opts.minDist ?? 18 * px
+  const startPad = opts.startPad ?? 12 * px
+  const tipPad = opts.tipPad ?? 2 * px
+  const arrowLen = opts.arrowLen ?? 20 * px
+  const minY = opts.minY ?? 14 * px
+
+  const dx = cursor.x - start.x
+  const dy = cursor.y - start.y
+  const rawDist = Math.hypot(dx, dy)
+  if (!Number.isFinite(rawDist) || rawDist < minDist) return null
+
+  const midX = (start.x + cursor.x) * 0.5
+  const midY = (start.y + cursor.y) * 0.5
+  const lift = Math.min(84 * px, rawDist * 0.22)
+  const floorY = Math.min(minY, start.y, cursor.y)
+  const mx = midX
+  const my = Math.max(floorY, midY - lift)
+
+  let tx = cursor.x - mx
+  let ty = cursor.y - my
+  let tLen = Math.hypot(tx, ty)
+  if (tLen < 1) {
+    tx = dx
+    ty = dy
+    tLen = rawDist
+  }
+  const ux = tx / tLen
+  const uy = ty / tLen
+
+  const tipInset = Math.min(tipPad, rawDist * 0.15)
+  const tipX = cursor.x - ux * tipInset
+  const tipY = cursor.y - uy * tipInset
+  if (Math.hypot(tipX - start.x, tipY - start.y) < 8) return null
+
+  const backDist = Math.min(arrowLen * 0.58, Math.max(0, rawDist - tipInset - 4))
+  const bx = tipX - ux * backDist
+  const by = tipY - uy * backDist
+
+  const sx = mx - start.x
+  const sy = my - start.y
+  const sLen = Math.hypot(sx, sy) || 1
+  const pad = Math.min(startPad, rawDist * 0.22)
+  const ax = start.x + (sx / sLen) * pad
+  const ay = start.y + (sy / sLen) * pad
+
+  return {
+    ax,
+    ay,
+    mx,
+    my,
+    bx,
+    by,
+    tipX,
+    tipY,
+    angle: Math.atan2(uy, ux),
+  }
+}
+
 export function quadPoint(c, t) {
   const u = 1 - t
   return {
@@ -181,6 +242,14 @@ function drawGlow(ctx, x, y, radius, rgb, alpha) {
   ctx.beginPath()
   ctx.arc(x, y, radius, 0, Math.PI * 2)
   ctx.fill()
+}
+
+export function drawArrowOriginGlow(ctx, x, y, colorHex, px = 1) {
+  const rgb = parseHexColor(colorHex)
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  drawGlow(ctx, x, y, 28 * px, rgb, 0.72)
+  ctx.restore()
 }
 
 export function drawPlayerArrow(ctx, curve, colorHex, now, px = 1, opts = {}) {

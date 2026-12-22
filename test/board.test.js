@@ -23,6 +23,7 @@ import {
 } from '../src/layout.js'
 import {
   playerArrowCurve,
+  cursorArrowCurve,
   quadPoint,
   parseHexColor,
   hitTestPolyline,
@@ -202,6 +203,33 @@ test('playerArrowCurve lands cleanly on the portrait outer rim pointing straight
   assert.deepEqual(parseHexColor('#6affdf'), { r: 106, g: 255, b: 223 })
   assert.deepEqual(parseHexColor('#f0a'), { r: 255, g: 0, b: 170 })
   assert.equal(playerArrowCurve({ x: 120, y: 200 }, leftPortrait), null)
+})
+test('cursorArrowCurve stretches from card to cursor across directions and handles close or top-edge pointers', () => {
+  const right = cursorArrowCurve({ x: 300, y: 500 }, { x: 600, y: 500 }, { px: 1 })
+  assert.ok(right)
+  const tipGap = Math.hypot(600 - right.tipX, 500 - right.tipY)
+  assert.ok(tipGap <= 2.1, `tip lands right at cursor (${tipGap})`)
+  assert.ok(right.my < 500, 'horizontal cursor arrow arches upward')
+  const tipTangent = Math.atan2(right.tipY - right.my, right.tipX - right.mx)
+  assert.ok(Math.abs(right.angle - tipTangent) < 0.01, 'arrowhead follows end tangent')
+  assert.ok(right.ax > 300 && right.ax < right.bx, 'shaft starts padded past card center')
+
+  const up = cursorArrowCurve({ x: 400, y: 620 }, { x: 410, y: 260 }, { px: 1 })
+  assert.ok(up)
+  assert.ok(up.tipY < 263 && up.tipY >= 260, 'upward cursor arrow ends at cursor')
+  assert.ok(up.angle < -Math.PI * 0.4 && up.angle > -Math.PI * 0.6, 'points upward toward opponent board')
+
+  const topClamp = cursorArrowCurve({ x: 400, y: 30 }, { x: 620, y: 22 }, { px: 1 })
+  assert.ok(topClamp)
+  assert.ok(topClamp.my >= 14, 'clamps control point inside top edge when both points are in viewport')
+
+  const aboveHeader = cursorArrowCurve({ x: 400, y: 40 }, { x: 420, y: -30 }, { px: 1 })
+  assert.ok(aboveHeader)
+  assert.ok(aboveHeader.my <= 40 && aboveHeader.tipY < 0, 'handles cursor moved above overlay')
+
+  assert.equal(cursorArrowCurve({ x: 400, y: 500 }, { x: 405, y: 502 }, { px: 1 }), null)
+  assert.equal(cursorArrowCurve(null, { x: 400, y: 500 }), null)
+  assert.equal(cursorArrowCurve({ x: 400, y: 500 }, null), null)
 })
 test('hitTestPolyline and hitTestPlayerArrow match arrow shafts and heads with accurate distance and depth', () => {
   const seg = [

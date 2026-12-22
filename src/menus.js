@@ -111,9 +111,9 @@ export function createMenus({
           k.textContent = item.shortcut
           b.append(k)
         }
-        b.onclick = () => {
+        b.onclick = (e) => {
           closeContextMenu()
-          item.onClick?.()
+          item.onClick?.(e)
         }
         frag.append(b)
       }
@@ -173,8 +173,8 @@ export function createMenus({
         e.preventDefault()
         closeContextMenu()
       } else if (pendingAttach) {
-        pendingAttach = null
-        toast('Attachment cancelled')
+        e.preventDefault()
+        cancelAttach()
       }
     }
   })
@@ -1072,17 +1072,36 @@ export function createMenus({
   }
 
   // --- Attach targeting ---
-  function startAttach(card) {
+  function startAttach(card, point = null) {
     pendingAttach = card
+    getTable()?.setAttachSource?.(card.uid, point)
     toast(`Click a card on the battlefield to attach ${card.name || 'card'} (Esc to cancel)`)
+  }
+
+  function cancelAttach({ silent = false } = {}) {
+    if (!pendingAttach) return false
+    pendingAttach = null
+    getTable()?.setAttachSource?.(null)
+    if (!silent) toast('Attachment cancelled')
+    return true
+  }
+
+  function syncAttach() {
+    if (!pendingAttach) return
+    const game = getGame()
+    const stillOnTable =
+      canPlay() &&
+      game.cards.some((c) => c.uid === pendingAttach.uid && c.zone === 'table' && c.ownerId === game.meId)
+    if (!stillOnTable) cancelAttach({ silent: true })
   }
 
   function tryCompleteAttach(targetCard) {
     if (!pendingAttach) return false
     const src = pendingAttach
     pendingAttach = null
+    getTable()?.setAttachSource?.(null)
     const game = getGame()
-    if (!canPlay() || targetCard.zone !== 'table' || targetCard.uid === src.uid) {
+    if (!canPlay() || !targetCard || targetCard.zone !== 'table' || targetCard.uid === src.uid) {
       toast('Attachment cancelled')
       return true
     }
@@ -1803,7 +1822,16 @@ export function createMenus({
         { label: 'Set P/T…', shortcut: 'Ctrl+P', onClick: () => promptEditPt(card) },
         { label: 'Set annotation…', shortcut: 'Alt+N', onClick: () => promptEditAnnotation(card) },
         'sep',
-        { label: 'Attach to card…', onClick: () => startAttach(card) },
+        {
+          label: 'Attach to card…',
+          onClick: (e) =>
+            startAttach(
+              card,
+              e && (e.clientX || e.clientY)
+                ? { x: e.clientX, y: e.clientY, pointerType: e.pointerType || 'mouse' }
+                : { x, y, pointerType: 'mouse' },
+            ),
+        },
         ...(card.parent
           ? [
               {
@@ -2206,6 +2234,9 @@ export function createMenus({
     peekCard,
     showReveal,
     tryCompleteAttach,
+    cancelAttach,
+    isAttaching: () => Boolean(pendingAttach),
+    syncAttach,
     closeContextMenu,
     refreshDeckArt: (card, img) => {
       const updateGrid = (dialogId, gridId) => {
