@@ -83,11 +83,15 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice, hand
   const sortBy = el('openingSortBy')
   const autoSortBtn = el('openingAutoSortBtn')
   const sessions = new Map()
+  const doneOpeningIds = new Set()
   const kept = new WeakSet()
   let active, rendered
 
   function prune(keys) {
-    for (const key of sessions.keys()) if (!keys.includes(key)) sessions.delete(key)
+    for (const key of sessions.keys()) {
+      if (String(key).startsWith('practice-') || String(key).startsWith('demo-')) continue
+      if (!keys.includes(key)) sessions.delete(key)
+    }
   }
 
   function close() {
@@ -102,6 +106,7 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice, hand
     const id = practice ? player : game && liveOpening(game)
     if (active && active.id !== id) close()
     if (!id || kept.has(player)) return
+    if (!practice && doneOpeningIds.has(id)) return
     let state = practice ? active : sessions.get(game.key)
     if (state?.id === id && state.done) return
     const fresh = state?.id !== id
@@ -118,7 +123,8 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice, hand
       el('openingSize').value = 7
       dialog.showModal()
     }
-    if (fresh && !practice) {
+    const needsDeal = game.players[0].sb === 1 || game.players[0].sb === 2 || !state.hand.length
+    if (fresh && !practice && needsDeal) {
       run(state, 'Preparing your hand…', () =>
         startOpening(
           game,
@@ -194,7 +200,10 @@ export function createOpeningHand({ el, api, picture, uid, refreshPractice, hand
         }
       }
       if (active !== s) return
-      if (!s.practice) sessions.set(game.key, { id: s.id, done: true })
+      if (!s.practice) {
+        doneOpeningIds.add(s.id)
+        sessions.set(game.key, { id: s.id, done: true })
+      }
       close()
       if (s.practice) refreshPractice()
     })

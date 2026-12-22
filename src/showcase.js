@@ -29,9 +29,9 @@ export const library = [
   ['Elderwood', 'Forest', '', '#aeeb68', 'A thousand summers in the shade of one tree.'],
   ['Moonwell', 'Waterfall', '', '#76dbff', 'Even at noon the water reflects the stars.'],
 ]
-function card(uid, art, x, z, extra = {}) {
+function card(uid, art, side, gx, gy, extra = {}) {
   const [name, type, pt, tint, note] = library[art]
-  return { uid, art, name, type, pt, tint, note, x, z, side: z < 0 ? 1 : 0, zone: 'table', ...extra }
+  return { uid, art, name, type, pt, tint, note, side, gx, gy, zone: 'table', ...extra }
 }
 export const beats = [
   'The first strike',
@@ -49,16 +49,16 @@ export const beats = [
 ]
 export function showcase(step) {
   const cards = [
-    card('a', 0, -2.4, 1.57, { counters: { 1: 2 } }),
-    card('b', 1, 0.02, 1.57),
-    card('c', 2, 2.48, 1.57),
-    card('d', 5, -1.53, -1.77, { tapped: true }),
-    card('e', 4, 1.48, -1.77),
-    ...[8, 8, 9, 9, 3].map((v, i) => card('land' + i, v, (i - 2) * 2.02, 4.02, { tapped: i === 0 })),
-    ...[7, 7, 6, 7, 7].map((v, i) => card('landR' + i, v, (i - 2) * 2.32, -4.55, { tapped: i >= 3 })),
-    ...[8, 0, 2, 1, 9].map((v, i) => card('hand' + i, v, 0, 6, { zone: 'hand' })),
-    card('grave', 3, 0, 1, { zone: 'grave' }),
-    card('graveR', 6, 0, -1, { zone: 'grave' }),
+    card('a', 0, 0, 3, 0, { counters: { 1: 2 } }),
+    card('b', 1, 0, 6, 0),
+    card('c', 2, 0, 9, 0),
+    card('d', 5, 1, 3, 0, { tapped: true }),
+    card('e', 4, 1, 9, 0),
+    ...[8, 8, 9, 9, 3].map((v, i) => card('land' + i, v, 0, i * 3, 2, { tapped: i === 0 })),
+    ...[7, 7, 6, 7, 7].map((v, i) => card('landR' + i, v, 1, i * 3, 2, { tapped: i >= 3 })),
+    ...[8, 0, 2, 1, 9].map((v, i) => card('hand' + i, v, 0, 0, 0, { zone: 'hand' })),
+    card('grave', 3, 0, 0, 0, { zone: 'grave' }),
+    card('graveR', 6, 1, 0, 0, { zone: 'grave' }),
     ...Array.from({ length: 4 }, (_, i) => ({ uid: 'back' + i, zone: 'hand', side: 1, hidden: true })),
   ]
   const players = [
@@ -70,12 +70,12 @@ export function showcase(step) {
   if (step >= 1) arrows.push({ from: 'c', to: 'e', color: '#58efff' })
   if (step >= 2) {
     at('e').tapped = true
-    at('d').z = -0.62
-    at('c').z = 0.55
+    at('d').attacking = true
+    at('c').attacking = true
   }
   if (step >= 3) {
-    at('d').z = -1.77
-    at('c').z = 1.57
+    at('d').attacking = false
+    at('c').attacking = false
     at('e').zone = 'grave'
     arrows = []
     players[0].life -= 2
@@ -84,35 +84,33 @@ export function showcase(step) {
   }
   if (step >= 4) at('land0').tapped = false
   if (step >= 5) {
-    cards.push(card('new', 3, 0, 6, { zone: 'hand' }))
+    cards.push(card('new', 3, 0, 0, 0, { zone: 'hand' }))
     players[0].deck--
   }
   if (step >= 6) {
-    Object.assign(at('hand0'), { zone: 'table', x: 5.79, z: 4.02 })
+    Object.assign(at('hand0'), { zone: 'table', gx: 15, gy: 2 })
     at('a').counters[1]++
   }
   if (step >= 7) {
-    Object.assign(at('hand2'), { zone: 'table', x: 4.94, z: 1.57 })
+    Object.assign(at('hand2'), { zone: 'table', gx: 12, gy: 0 })
     at('land2').tapped = true
     at('land3').tapped = true
   }
   if (step >= 8) {
     at('a').tapped = true
     at('b').tapped = true
+    at('a').attacking = true
+    at('b').attacking = true
     arrows = [
       { from: 'a', to: 'd', color: '#6affdf' },
       { from: 'b', to: 'player1', color: '#6affdf' },
     ]
   }
-  if (step >= 9) {
-    at('a').z = 0.63
-    at('b').z = 0.42
-  }
   if (step >= 10) {
     arrows = []
     players[1].life -= 6
-    at('a').z = 1.57
-    at('b').z = 1.57
+    at('a').attacking = false
+    at('b').attacking = false
   }
   return {
     cards,

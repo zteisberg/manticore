@@ -41,6 +41,7 @@ export function createMenus({
   el,
   toast,
   getGame,
+  getGameApi,
   canPlay,
   runGameCmd,
   getTable,
@@ -62,6 +63,7 @@ export function createMenus({
   onPeekStart,
   handSort,
 }) {
+  const gameApi = () => getGameApi?.() || window.trice?.game
   const menuEl = el('contextMenu')
   let menuOpen = false
   let menuSeq = 0
@@ -284,7 +286,7 @@ export function createMenus({
           y: extra.y,
         })
         return runGameCmd(
-          window.trice.game.moveCard(curGame.gameId, {
+          gameApi().moveCard(curGame.gameId, {
             startPlayerId: curGame.meId,
             startZone: current.zone,
             cardId: current.cardId,
@@ -303,7 +305,7 @@ export function createMenus({
       return exec([card])
     }
     return runGameCmd(
-      window.trice.game.moveCard(game.gameId, {
+      gameApi().moveCard(game.gameId, {
         startPlayerId: game.meId,
         startZone: card.zone,
         cardId: card.cardId,
@@ -321,7 +323,7 @@ export function createMenus({
     const game = getGame()
     if (!canPlay()) return
     return runGameCmd(
-      window.trice.game.moveCard(game.gameId, {
+      gameApi().moveCard(game.gameId, {
         startPlayerId: game.meId,
         startZone: 'deck',
         cardId: 0,
@@ -340,7 +342,7 @@ export function createMenus({
     const count = game.players[0]?.deck ?? 0
     if (count <= 0) return
     return runGameCmd(
-      window.trice.game.moveCard(game.gameId, {
+      gameApi().moveCard(game.gameId, {
         startPlayerId: game.meId,
         startZone: 'deck',
         cardId: count - 1,
@@ -357,7 +359,7 @@ export function createMenus({
     const game = getGame()
     const n = Math.max(1, Math.min(99, Number(count) || 1))
     for (let i = 0; i < n; i++) {
-      const res = await window.trice.game.moveCard(game.gameId, {
+      const res = await gameApi().moveCard(game.gameId, {
         startPlayerId: game.meId,
         startZone: 'deck',
         cardId: 0,
@@ -389,12 +391,12 @@ export function createMenus({
       const next = !me.alwaysRevealTopCard
       const payload = { zoneName: 'deck', alwaysRevealTopCard: next }
       if (next && me.alwaysLookAtTopCard) payload.alwaysLookAtTopCard = false
-      return runGameCmd(window.trice.game.changeZoneProperties(game.gameId, payload))
+      return runGameCmd(gameApi().changeZoneProperties(game.gameId, payload))
     }
     const next = !me.alwaysLookAtTopCard
     const payload = { zoneName: 'deck', alwaysLookAtTopCard: next }
     if (next && me.alwaysRevealTopCard) payload.alwaysRevealTopCard = false
-    return runGameCmd(window.trice.game.changeZoneProperties(game.gameId, payload))
+    return runGameCmd(gameApi().changeZoneProperties(game.gameId, payload))
   }
 
   function peekCard(card) {
@@ -406,7 +408,7 @@ export function createMenus({
     }
     onPeekStart?.(card.uid)
     return runGameCmd(
-      window.trice.game.revealCards(game.gameId, {
+      gameApi().revealCards(game.gameId, {
         zoneName: card.zone || 'table',
         cardId: card.cardId,
         playerId: game.meId,
@@ -424,7 +426,7 @@ export function createMenus({
     }
     if (list.length === 1) return peekCard(list[0])
     return runGameCmd(
-      window.trice.game.revealCards(game.gameId, {
+      gameApi().revealCards(game.gameId, {
         zoneName: list[0].zone || 'table',
         cardIds: list.map((c) => c.cardId),
         playerId: game.meId,
@@ -461,7 +463,7 @@ export function createMenus({
         const cur = getGame()
         if (!canPlay() || cur.gameId !== game.gameId) return
         runGameCmd(
-          window.trice.game.revealCards(cur.gameId, {
+          gameApi().revealCards(cur.gameId, {
             zoneName: list[0].zone || 'hand',
             cardIds: list.map((c) => c.cardId),
             playerId: playerId >= 0 ? playerId : undefined,
@@ -488,7 +490,7 @@ export function createMenus({
               const cur = getGame()
               if (!canPlay() || cur.gameId !== game.gameId) return
               runGameCmd(
-                window.trice.game.revealCards(cur.gameId, {
+                gameApi().revealCards(cur.gameId, {
                   zoneName: 'hand',
                   playerId: playerId >= 0 ? playerId : undefined,
                 }),
@@ -507,7 +509,7 @@ export function createMenus({
               const cur = getGame()
               if (!canPlay() || cur.gameId !== game.gameId) return
               runGameCmd(
-                window.trice.game.revealCards(cur.gameId, {
+                gameApi().revealCards(cur.gameId, {
                   zoneName: 'hand',
                   cardId: -2,
                   playerId: playerId >= 0 ? playerId : undefined,
@@ -541,7 +543,7 @@ export function createMenus({
               if (val == null) return
               const count = Math.max(1, Math.min(currentHand, Number(val) || 1))
               runGameCmd(
-                window.trice.game.revealRandomCards(cur.gameId, {
+                gameApi().revealRandomCards(cur.gameId, {
                   zoneName: 'hand',
                   numberOfCards: count,
                   playerId: playerId >= 0 ? playerId : undefined,
@@ -583,7 +585,7 @@ export function createMenus({
               if (val == null) return
               const amount = Math.max(1, Math.min(maxCards, Number(val) || 1))
               runGameCmd(
-                window.trice.game.revealCards(cur.gameId, {
+                gameApi().revealCards(cur.gameId, {
                   zoneName: 'deck',
                   topCards: amount,
                   cardIds: [0],
@@ -604,7 +606,7 @@ export function createMenus({
               const cur = getGame()
               if (!canPlay() || cur.gameId !== game.gameId) return
               runGameCmd(
-                window.trice.game.revealCards(cur.gameId, {
+                gameApi().revealCards(cur.gameId, {
                   zoneName: 'deck',
                   playerId: playerId >= 0 ? playerId : undefined,
                 }),
@@ -623,7 +625,7 @@ export function createMenus({
               const cur = getGame()
               if (!canPlay() || cur.gameId !== game.gameId) return
               runGameCmd(
-                window.trice.game.revealCards(cur.gameId, {
+                gameApi().revealCards(cur.gameId, {
                   zoneName: 'deck',
                   playerId,
                   grantWriteAccess: true,
@@ -755,6 +757,7 @@ export function createMenus({
         name: c.name,
         print: c.print || '',
         pt: c.pt || '',
+        ...(c.art != null ? { art: c.art, type: c.type || '', tint: c.tint } : {}),
         hidden: false,
         faceDown: false,
       }
@@ -769,7 +772,7 @@ export function createMenus({
             const cur = getGame()
             if (!canPlay()) return
             runGameCmd(
-              window.trice.game.moveCard(cur.gameId, {
+              gameApi().moveCard(cur.gameId, {
                 startPlayerId: reveal.ownerId,
                 startZone: reveal.zone,
                 cardId: c.id,
@@ -820,7 +823,7 @@ export function createMenus({
     })
     if (val === null) return
     await runGameCmd(
-      window.trice.game.setCardAttr(game.gameId, {
+      gameApi().setCardAttr(game.gameId, {
         zone: 'table',
         cardId: card.cardId,
         attribute: 'AttrPT',
@@ -835,7 +838,7 @@ export function createMenus({
       meta: card.faceDown ? 'Face down permanent' : card.name || 'Card',
       title: 'Set Annotation',
       label: 'Label text',
-      value: card.note || '',
+      value: card.art != null ? card.annotation || '' : card.note || '',
       quick: [{ label: 'Clear', value: '' }],
     })
     if (val === null) return
@@ -845,7 +848,7 @@ export function createMenus({
       return
     }
     await runGameCmd(
-      window.trice.game.setCardAttr(game.gameId, {
+      gameApi().setCardAttr(game.gameId, {
         zone: 'table',
         cardId: card.cardId,
         attribute: 'AttrAnnotation',
@@ -874,7 +877,7 @@ export function createMenus({
     })
     if (val === null) return
     await runGameCmd(
-      window.trice.game.setCardCounter(game.gameId, {
+      gameApi().setCardCounter(game.gameId, {
         zone: 'table',
         cardId: card.cardId,
         counterId: 0,
@@ -887,13 +890,15 @@ export function createMenus({
     const game = getGame()
     if (!card) return
     const pt = effectiveCardPt(card, getCardMeta?.(card))
+    const note = card.art != null ? card.annotation || 'Copy' : card.note || 'Copy'
     if (canPlay()) {
       runGameCmd(
-        window.trice.game.createToken(game.gameId, {
+        gameApi().createToken(game.gameId, {
           name: card.name || 'Token',
           pt,
-          annotation: card.note || 'Copy',
+          annotation: note,
           providerId: card.print || '',
+          ...(card.art != null ? { art: card.art, type: card.type || '', tint: card.tint } : {}),
         }),
         `Cloned ${card.name || 'card'}`,
       )
@@ -943,7 +948,7 @@ export function createMenus({
       if (!own || card.zone !== 'table') return
       if (canPlay()) {
         await runGameCmd(
-          window.trice.game.createToken(game.gameId, {
+          gameApi().createToken(game.gameId, {
             name: rel.name,
             pt: rel.pt || '',
             color: tokenColorCode(rel.colors),
@@ -994,7 +999,7 @@ export function createMenus({
     const shouldAttach = rel.attach === 'attach' && own && card.zone === 'table'
     if (canPlay()) {
       for (let i = 0; i < count; i++) {
-        const res = await window.trice.game.createToken(game.gameId, {
+        const res = await gameApi().createToken(game.gameId, {
           name: rel.name,
           wireName: rel.wireName || '',
           pt: rel.pt || '',
@@ -1106,7 +1111,7 @@ export function createMenus({
       return true
     }
     runGameCmd(
-      window.trice.game.attachCard(game.gameId, {
+      gameApi().attachCard(game.gameId, {
         startZone: src.zone,
         cardId: src.cardId,
         targetPlayerId: targetCard.ownerId,
@@ -1262,7 +1267,12 @@ export function createMenus({
       pic.alt = label.textContent
       pic.dataset.name = c.name
       pic.dataset.print = c.print
-      const img = table.picture({ name: c.name, print: c.print, pt: c.pt })
+      const img = table.picture({
+        name: c.name,
+        print: c.print,
+        pt: c.pt,
+        ...(c.art != null ? { art: c.art, type: c.type || '', tint: c.tint } : {}),
+      })
       pic.src = img.src || img.toDataURL()
       b.append(pic, label)
       const openMenu = (e) => {
@@ -1279,7 +1289,7 @@ export function createMenus({
     const game = getGame()
     if (!canPlay()) return
     const res = await runGameCmd(
-      window.trice.game.dumpZone(game.gameId, {
+      gameApi().dumpZone(game.gameId, {
         playerId: game.meId,
         zoneName: 'deck',
         numberCards,
@@ -1323,7 +1333,7 @@ export function createMenus({
     const game = getGame()
     if (!canPlay()) return
     const res = await runGameCmd(
-      window.trice.game.moveCard(game.gameId, {
+      gameApi().moveCard(game.gameId, {
         startPlayerId: game.meId,
         startZone: 'deck',
         cardId: c.id,
@@ -1385,14 +1395,14 @@ export function createMenus({
     if (!canPlay()) return
     if (activeDeckView) activeDeckView.shuffled = true
     el('deckViewDialog').close()
-    await runGameCmd(window.trice.game.shuffle(game.gameId))
+    await runGameCmd(gameApi().shuffle(game.gameId))
   }
   el('deckViewDialog').onclose = () => {
     closeContextMenu()
     const shouldShuffle = activeDeckView && !activeDeckView.shuffled && el('deckViewShuffleOnClose').checked
     activeDeckView = null
     if (shouldShuffle && canPlay()) {
-      runGameCmd(window.trice.game.shuffle(getGame().gameId))
+      runGameCmd(gameApi().shuffle(getGame().gameId))
     }
   }
 
@@ -1482,13 +1492,13 @@ export function createMenus({
             min: 1,
             max: 99,
           })
-          if (val != null) runGameCmd(window.trice.game.drawCards(game.gameId, Number(val) || 1))
+          if (val != null) runGameCmd(gameApi().drawCards(game.gameId, Number(val) || 1))
         },
       },
       {
         label: 'Undo last draw',
         shortcut: 'Ctrl+Shift+D',
-        onClick: () => runGameCmd(window.trice.game.undoDraw(game.gameId)),
+        onClick: () => runGameCmd(gameApi().undoDraw(game.gameId)),
       },
       'sep',
       { label: 'Shuffle library', shortcut: 'Ctrl+S', onClick: () => el('shuffleBtn').click() },
@@ -1511,7 +1521,7 @@ export function createMenus({
               { label: '4', value: 4 },
             ],
           })
-          if (val != null) runGameCmd(window.trice.game.mulligan(game.gameId, Number(val)))
+          if (val != null) runGameCmd(gameApi().mulligan(game.gameId, Number(val)))
         },
       },
       'sep',
@@ -1759,7 +1769,7 @@ export function createMenus({
           label: card.attacking ? 'Stop attacking' : 'Toggle attacking',
           onClick: () =>
             runGameCmd(
-              window.trice.game.setCardAttr(game.gameId, {
+              gameApi().setCardAttr(game.gameId, {
                 zone: 'table',
                 cardId: card.cardId,
                 attribute: 'AttrAttacking',
@@ -1771,7 +1781,7 @@ export function createMenus({
           label: card.locked ? 'Allow untap' : 'Doesn’t untap',
           onClick: () =>
             runGameCmd(
-              window.trice.game.setCardAttr(game.gameId, {
+              gameApi().setCardAttr(game.gameId, {
                 zone: 'table',
                 cardId: card.cardId,
                 attribute: 'AttrDoesntUntap',
@@ -1783,7 +1793,7 @@ export function createMenus({
           label: card.faceDown ? 'Flip face up' : 'Flip face down',
           onClick: () =>
             runGameCmd(
-              window.trice.game.flipCard(game.gameId, {
+              gameApi().flipCard(game.gameId, {
                 zone: 'table',
                 cardId: card.cardId,
                 faceDown: !card.faceDown,
@@ -1797,7 +1807,7 @@ export function createMenus({
           shortcut: 'Ctrl+.',
           onClick: () =>
             runGameCmd(
-              window.trice.game.incCardCounter(game.gameId, {
+              gameApi().incCardCounter(game.gameId, {
                 zone: 'table',
                 cardId: card.cardId,
                 counterId: 0,
@@ -1810,7 +1820,7 @@ export function createMenus({
           shortcut: 'Ctrl+,',
           onClick: () =>
             runGameCmd(
-              window.trice.game.incCardCounter(game.gameId, {
+              gameApi().incCardCounter(game.gameId, {
                 zone: 'table',
                 cardId: card.cardId,
                 counterId: 0,
@@ -1838,7 +1848,7 @@ export function createMenus({
                 label: 'Unattach',
                 onClick: () =>
                   runGameCmd(
-                    window.trice.game.attachCard(game.gameId, {
+                    gameApi().attachCard(game.gameId, {
                       startZone: 'table',
                       cardId: card.cardId,
                     }),
@@ -1980,7 +1990,7 @@ export function createMenus({
           onClick: () => {
             for (const c of ownedTable) {
               runGameCmd(
-                window.trice.game.setCardAttr(game.gameId, {
+                gameApi().setCardAttr(game.gameId, {
                   zone: 'table',
                   cardId: c.cardId,
                   attribute: 'AttrTapped',
@@ -1995,7 +2005,7 @@ export function createMenus({
           onClick: () => {
             for (const c of ownedTable) {
               runGameCmd(
-                window.trice.game.setCardAttr(game.gameId, {
+                gameApi().setCardAttr(game.gameId, {
                   zone: 'table',
                   cardId: c.cardId,
                   attribute: 'AttrAttacking',
@@ -2010,7 +2020,7 @@ export function createMenus({
           onClick: () => {
             for (const c of ownedTable) {
               runGameCmd(
-                window.trice.game.flipCard(game.gameId, {
+                gameApi().flipCard(game.gameId, {
                   zone: 'table',
                   cardId: c.cardId,
                   faceDown: shouldFlipDown,
@@ -2034,7 +2044,7 @@ export function createMenus({
           onClick: () => {
             for (const c of ownedTable) {
               runGameCmd(
-                window.trice.game.incCardCounter(game.gameId, {
+                gameApi().incCardCounter(game.gameId, {
                   zone: 'table',
                   cardId: c.cardId,
                   counterId: 0,
@@ -2050,7 +2060,7 @@ export function createMenus({
           onClick: () => {
             for (const c of ownedTable) {
               runGameCmd(
-                window.trice.game.incCardCounter(game.gameId, {
+                gameApi().incCardCounter(game.gameId, {
                   zone: 'table',
                   cardId: c.cardId,
                   counterId: 0,
@@ -2210,7 +2220,7 @@ export function createMenus({
     }
     el('tokenDialog').close()
     await runGameCmd(
-      window.trice.game.createToken(game.gameId, {
+      gameApi().createToken(game.gameId, {
         name,
         pt: el('tkPt').value.trim(),
         color: el('tkColor').value,

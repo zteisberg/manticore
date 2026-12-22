@@ -5,12 +5,13 @@ const textWidth = canvasLimit - 2 * padX
 const worldPerPixel = 1.5 / canvasLimit // Slightly narrower than a 1.62-unit card.
 const fontSizes = [92, 72, 58, 50]
 
-// Demo cards use the same field for flavor text. Only explicit public notes belong on card backs.
+// Demo cards use `note` for flavor text. Only explicit public annotations belong on card backs.
 export function cardAnnotation(card) {
-  if (card?.art != null || typeof card?.note !== 'string') return ''
+  const raw = card?.art != null ? card?.annotation : card?.note
+  if (typeof raw !== 'string') return ''
   if (card.zone !== 'table' && card.zone !== 'stack') return ''
   if (card.hidden && !(card.zone === 'table' && card.faceDown)) return ''
-  return card.note
+  return raw
     .trim()
     .split(/\r\n?|\n/)
     .map((line) => line.trim())
