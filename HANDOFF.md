@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-22 — Manticore gameplay trailer
+
+- Captured the editor, playmat picker, scenery interactions and Ghalta’s first cast on `2efd696`. Local Servatrice games used eight imported decks across two, four and eight seats. The phone and tablet shots use the web client at emulated viewport sizes. Physical iOS testing remains open.
+- The 57.6-second trailer, short arrangement of The Hollow Crown and editable footage are local in `D:/music-studio/output/Manticore/Crown/`. Decoded and checked all 1,728 frames and stereo audio in the 1080p and 720p exports. All 271 tests, both builds and Electron `Table ready` passed. No game or package changes.
+
 ### 2026-12-22 — Commander glass and landing
 
 - Reworked first casts in seven commits from `4c786ae` through `03869c9`. Beveled glass reflects the playmat and refracts the captured table. Light follows the cracks, the reveal frames the original illustration and the landing follows the projected card. Fixed queued playback and skipping.
