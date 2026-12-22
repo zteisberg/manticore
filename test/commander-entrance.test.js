@@ -269,6 +269,11 @@ test('evaluateEntrancePhase progresses through impact, cracking, chunk drop, rev
   assert.ok(exiting.exitProgress > 0.3 && exiting.exitProgress < 0.8)
   assert.equal(exiting.done, false)
 
+  const contact = evaluateEntrancePhase(ENTRANCE_TIMELINE.landMs)
+  assert.equal(contact.landing, 0)
+  assert.equal(contact.exitProgress, 1)
+  assert.equal(contact.done, false)
+  assert.equal(evaluateEntrancePhase(ENTRANCE_TIMELINE.landMs - 1).landing < 0, true)
   const done = evaluateEntrancePhase(ENTRANCE_TIMELINE.totalMs + 20)
   assert.equal(done.done, true)
 
@@ -360,7 +365,7 @@ test('createCommanderSfx respects audio settings, schedules crack/shatter nodes,
   assert.equal(sfx.play().played, false)
 
   // Force preview plays even when globally disabled if volume > 0.
-  const forced = sfx.play({ force: true })
+  const forced = sfx.play({ force: true, hasTarget: true })
   assert.equal(forced.played, true)
   assert.ok(created.osc > 10 && created.buf > 10)
   forced.stop(60)

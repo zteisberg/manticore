@@ -249,3 +249,39 @@ export function drawCinders(ctx, mesh, phase, age, accent) {
   }
   ctx.restore()
 }
+
+// Follow the table's projected axes so the last ripple lies flat on the mat
+// even when the camera is orbiting. The impulse leaves the printed face clear.
+export function landingLight(ctx, target, t, accent) {
+  if (t < 0 || t >= 1) return
+  const { axisX: x, axisZ: z } = target
+  if (!x || !z) return
+  const rise = 1 - (1 - t) ** 3
+  const size = Math.hypot(x.x, x.y)
+  const fade = (1 - t) ** 2
+  ctx.save()
+  ctx.translate(target.x, target.y)
+  ctx.globalCompositeOperation = 'lighter'
+  glow(ctx, 0, 0, size * 2.5, accent, 0.58 * fade, 0.72)
+  glow(ctx, 0, 0, size * 2.8, '#ffefa4', 0.85 * fade, 0.068)
+  ctx.save()
+  ctx.transform(x.x, x.y, z.x, z.y, 0, 0)
+  ctx.strokeStyle = accent
+  ctx.globalAlpha = fade * 0.78
+  ctx.lineWidth = 0.067 * (1 - t)
+  ctx.beginPath()
+  ctx.arc(0, 0, 0.82 + rise * 1.24, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+  for (let i = 0; i < 18; i++) {
+    const theta = i * 2.4
+    const r = 0.76 + rise * (1.08 + 0.42 * Math.sin(i * 68))
+    const u = r * Math.cos(theta),
+      v = r * Math.sin(theta)
+    const lift = Math.sin(t * Math.PI) * (0.25 + 0.75 * Math.sin(i * 10.6) ** 2) * size
+    const px = x.x * u + z.x * v,
+      py = x.y * u + z.y * v - lift
+    glow(ctx, px, py, Math.max(3, size * 0.14), i % 2 ? accent : '#ffe9af', fade * 1.5)
+  }
+  ctx.restore()
+}

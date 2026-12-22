@@ -2064,17 +2064,22 @@ export async function tabletop(canvas, events) {
   }
   function projectCard(uid) {
     const node = cards.get(uid)
-    if (!node) return null
-    const dest = node.dest || node.group.position
-    arrowProj.set(dest.x, (dest.y ?? 0) + 0.16, dest.z)
-    arrowProj.project(camera)
-    if (arrowProj.z > 1) return null
+    if (node?.zone !== 'table') return null
     const rect = canvas.getBoundingClientRect()
     if (!rect.width || !rect.height) return null
-    return {
-      x: rect.left + (arrowProj.x * 0.5 + 0.5) * rect.width,
-      y: rect.top + (-arrowProj.y * 0.5 + 0.5) * rect.height,
+    const { x, y, z } = node.dest
+    const project = (dx, dz) => {
+      arrowProj.set(x + dx, y + 0.031 * node.scale, z + dz).project(camera)
+      return {
+        x: rect.left + ((arrowProj.x + 1) * rect.width) / 2,
+        y: rect.top + ((1 - arrowProj.y) * rect.height) / 2,
+      }
     }
+    const center = project(0, 0)
+    if (arrowProj.z > 1 || Math.abs(arrowProj.x) > 1 || Math.abs(arrowProj.y) > 1) return null
+    const axis = (p) => ({ x: p.x - center.x, y: p.y - center.y })
+    const radius = W * node.scale * 0.67
+    return { ...center, axisX: axis(project(radius, 0)), axisZ: axis(project(0, radius)) }
   }
   function captureFrame() {
     renderTable()

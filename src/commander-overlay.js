@@ -1,4 +1,4 @@
-import { glow, cutEdge, drawNameplate, drawFaults, drawCinders } from './commander-reveal.js'
+import { landingLight, glow, cutEdge, drawNameplate, drawFaults, drawCinders } from './commander-reveal.js'
 import { commanderGlass } from './commander-glass.js'
 import {
   ENTRANCE_TIMELINE,
@@ -166,11 +166,14 @@ export function createCommanderOverlay({
     const exit = phase.exitProgress
     const still = active.reducedMotion
     const age = still ? 1 : Math.max(0, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) * 0.001)
-    const alpha = (still ? phase.artReveal : 1) * (1 - exit)
+    const alpha = still ? phase.artReveal * (1 - exit) : 1 - exit ** (targetPos ? 5 : 1)
     if (alpha < 0.002) return
-    const scale = still ? 1 : 1 - exit * (targetPos ? 0.8 : 0.08)
-    const x = ab.cx + (!still && targetPos ? (targetPos.x - originX - ab.cx) * exit : 0)
-    const y = ab.cy + (!still && targetPos ? (targetPos.y - originY - ab.cy) * exit : 0)
+    const radius = targetPos?.axisX ? Math.hypot(targetPos.axisX.x, targetPos.axisX.y) : ab.w * 0.11
+    const endScale = targetPos ? Math.min(0.48, (radius * 1.45) / ab.w) : 0.91
+    const scale = still ? 1 : 1 + (phase.anticipation ?? 0) * 0.036 - exit * (1 - endScale)
+    const x = ab.cx + (!still && targetPos ? (targetPos.x - ab.cx) * exit : 0)
+    const arc = still || !targetPos ? 0 : Math.sin(exit * Math.PI) * cssH * 0.06
+    const y = ab.cy + (!still && targetPos ? (targetPos.y - ab.cy) * exit : 0) - arc
     ctx.save()
     ctx.globalAlpha = alpha
     ctx.translate(x, y)
@@ -371,7 +374,6 @@ export function createCommanderOverlay({
     })
 
     if (phase.done) {
-      if (!active.item.preview && !active.reducedMotion && active.skipStartMs == null) onLand(active.item.uid)
       finishActive()
       return
     }
@@ -379,7 +381,15 @@ export function createCommanderOverlay({
     const mesh = active.mesh
     const artImg = active.artImg || getPicture(active.item.card)
     const accent = active.item.accent || '#e5bd6c'
-    const targetPos = active.item.uid ? getCardScreenPos(active.item.uid) : null
+    const pos =
+      active.item.uid != null && phase.exitProgress > 0 && !active.reducedMotion
+        ? getCardScreenPos(active.item.uid)
+        : null
+    const targetPos = pos && { ...pos, x: pos.x - originX, y: pos.y - originY }
+    if (phase.landing >= 0 && !active.landed) {
+      active.landed = true
+      if (targetPos && !active.item.preview) onLand(active.item.uid)
+    }
 
     const detachedChunks = []
     const attachedChunks = []
@@ -409,6 +419,7 @@ export function createCommanderOverlay({
       if (!hasGlass) drawAttachedChunkRefractions(mesh, phase, attachedChunks, active.boardSnap, accent)
       drawFaults(ctx, mesh, phase, detachedIds, accent)
       drawCinders(ctx, mesh, phase, (elapsedMs - ENTRANCE_TIMELINE.shatterMs) * 0.001, accent)
+      if (targetPos) landingLight(ctx, targetPos, phase.landing, accent)
       if (!hasGlass) {
         drawFallingChunks(mesh, phase, detachedChunks, active.boardSnap, accent, elapsedMs)
         drawShardParticles(mesh, phase, elapsedMs)
@@ -441,7 +452,8 @@ export function createCommanderOverlay({
       startedAt: performance.now(),
       skipStartMs: null,
       reducedMotion,
-      audioHandle: sfx?.play?.({ reducedMotion, force: Boolean(item.preview) }) || null,
+      audioHandle:
+        sfx?.play?.({ reducedMotion, force: Boolean(item.preview), hasTarget: item.uid != null }) || null,
     }
     onActiveChange(true)
     if (!rafId) rafId = requestAnimationFrame(renderFrame)

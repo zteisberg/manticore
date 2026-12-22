@@ -1,3 +1,4 @@
+import { ENTRANCE_TIMELINE } from './commander-entrance.js'
 // Synchronized procedural Web Audio sound engine for the Commander first-cast
 // cracking-glass entrance animation. Respects Manticore's audio settings and
 // supports instant smooth fade-out when the user skips the animation.
@@ -83,7 +84,7 @@ export function createCommanderSfx({
     return true
   }
 
-  function play({ reducedMotion = false, force = false } = {}) {
+  function play({ reducedMotion = false, force = false, hasTarget = false } = {}) {
     if (!canPlay(force)) return { played: false, stop: () => {} }
     const audio = ensureContext()
     if (!audio) return { played: false, stop: () => {} }
@@ -243,7 +244,7 @@ export function createCommanderSfx({
       })
 
       // 3. Staggered battlefield chunks detach & fall out starting at t = 0.84s.
-      const shatterT = now + 0.84
+      const shatterT = now + ENTRANCE_TIMELINE.shatterMs / 1000
       // Heavy slab break transient (mid-low crunch + sharp high glass shear).
       const slabNoise = track(audio.createBufferSource())
       slabNoise.buffer = noiseBuf
@@ -297,7 +298,7 @@ export function createCommanderSfx({
       scheduleHeroSwell(shatterT + 0.02, 1.38)
 
       // 4. Airy crystalline dissolve back into the tabletop (2.15s -> 2.75s).
-      const dissolveT = now + 2.15
+      const dissolveT = now + ENTRANCE_TIMELINE.titleOutMs / 1000
       const breeze = track(audio.createBufferSource())
       breeze.buffer = noiseBuf
       const breezeBp = audio.createBiquadFilter()
@@ -312,6 +313,20 @@ export function createCommanderSfx({
       connectChain([breeze, breezeBp, breezeGain, master])
       breeze.start(dissolveT, 0, 0.45)
       breeze.stop(dissolveT + 0.46)
+      if (hasTarget) {
+        const hit = now + ENTRANCE_TIMELINE.landMs / 1000
+        const thud = track(audio.createOscillator()),
+          gain = audio.createGain()
+        thud.frequency.setValueAtTime(146, hit)
+        thud.frequency.exponentialRampToValueAtTime(54, hit + 0.12)
+        gain.gain.setValueAtTime(0.0001, hit)
+        gain.gain.linearRampToValueAtTime(0.26, hit + 0.005)
+        gain.gain.exponentialRampToValueAtTime(0.0001, hit + 0.2)
+        connectChain([thud, gain, master])
+        thud.start(hit)
+        thud.stop(hit + 0.22)
+        scheduleShardTinkle(hit + 0.008, 1810, 0.053, 0.19, 0)
+      }
     }
 
     let stopped = false

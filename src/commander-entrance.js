@@ -14,6 +14,7 @@ export const ENTRANCE_TIMELINE = Object.freeze({
   titleInMs: 1110,
   titleOutMs: 2160,
   exitStartMs: 2240,
+  landMs: 2680,
   totalMs: 2920,
   reducedTotalMs: 1650,
   skipFadeMs: 160,
@@ -587,7 +588,11 @@ export function evaluateEntrancePhase(elapsedMs, { reducedMotion = false, skipEl
   const artReveal = chunkDetached ? smoothstep(T.shatterMs, T.shatterMs + 220, t) : 0
   const titleAlpha =
     smoothstep(T.titleInMs, T.titleInMs + 260, t) * (1 - smoothstep(T.titleOutMs, T.exitStartMs + 180, t))
-  const exitProgress = smoothstep(T.exitStartMs, T.totalMs, t)
+  // Brief anticipation, then an accelerating dive and 240 ms of follow-through.
+  const anticipation = Math.sin(Math.PI * clamp((t - T.titleOutMs) / 220))
+  const travel = clamp((t - T.exitStartMs) / (T.landMs - T.exitStartMs))
+  const exitProgress = travel * travel * (2 - travel)
+  const landing = (t - T.landMs) / (T.totalMs - T.landMs)
   const backdropAlpha = paneIn * (1 - exitProgress)
 
   return {
@@ -600,6 +605,8 @@ export function evaluateEntrancePhase(elapsedMs, { reducedMotion = false, skipEl
     artReveal,
     titleAlpha,
     exitProgress,
+    anticipation,
+    landing,
     backdropAlpha,
     done: t >= T.totalMs,
   }
