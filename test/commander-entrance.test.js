@@ -6,6 +6,7 @@ import {
   buildFractureMesh,
   commanderIdentityKey,
   computeArtCrop,
+  illustrationCrop,
   createCommanderTracker,
   detectCommanderCasts,
   evaluateEntrancePhase,
@@ -206,19 +207,40 @@ test('buildFractureMesh produces deterministic multi-chunk shatter geometry and 
   assert.deepEqual(m1.aperture, m2.aperture)
   assert.deepEqual(m1.chunks, m2.chunks)
 
-  // No rectangular outer frame — 7 interlocking chunks (1 core + 6 surrounding) whose union forms the 12-gon aperture.
-  assert.equal(m1.aperture.length, 12)
-  assert.equal(m1.chunks.length, 7)
+  assert.ok(m1.aperture.length >= 34)
+  assert.ok(m1.chunks.length > 35)
   assert.equal(m1.chunks[0].isCore, true)
   assert.equal(m1.chunks[0].detachDelayMs, 0)
-  for (let i = 1; i < m1.chunks.length; i++) {
-    assert.ok(m1.chunks[i].detachDelayMs > 0)
-    assert.equal(m1.chunks[i].points.length, 5)
+  const area = (pts) =>
+    pts.reduce((sum, p, i) => {
+      const q = pts[(i + 1) % pts.length]
+      return sum + (p.x * q.y - p.y * q.x) * 0.5
+    }, 0)
+  for (const [w, h] of [
+    [1440, 820],
+    [390, 844],
+    [844, 390],
+    [320, 240],
+  ]) {
+    for (let seed = 1; seed <= 32; seed++) {
+      const mesh = buildFractureMesh(w, h, seed)
+      let sum = 0
+      for (const chunk of mesh.chunks) {
+        assert.ok(area(chunk.points) > 0)
+        sum += area(chunk.points)
+        if (chunk.id) assert.ok(chunk.detachDelayMs > 0 && chunk.detachDelayMs < 220)
+      }
+      assert.ok(Math.abs(sum - area(mesh.aperture)) < 1e-6)
+      const seams = mesh.cracks.filter((c) => c.kind === 'rimSeam')
+      assert.equal(seams.length, mesh.aperture.length)
+      assert.ok(mesh.aperture.every((p) => p.x > 0 && p.x < w && p.y > 0 && p.y < h))
+      assert.ok(mesh.apertureBounds.w / mesh.apertureBounds.h > 1)
+      assert.ok(mesh.cracks.every((c) => c.startT < c.endT && c.endT <= 1))
+    }
   }
-
   // Outer cracks taper naturally inside the viewport without hitting a box border.
   const outerCracks = m1.cracks.filter((c) => c.kind === 'outer')
-  assert.equal(outerCracks.length, 12)
+  assert.equal(outerCracks.length, m1.aperture.length / 2)
   assert.ok(outerCracks.every((c) => c.taper === true))
   assert.ok(m1.particles.length >= 40)
 
@@ -247,6 +269,11 @@ test('evaluateEntrancePhase progresses through impact, cracking, chunk drop, rev
   assert.ok(exiting.exitProgress > 0.3 && exiting.exitProgress < 0.8)
   assert.equal(exiting.done, false)
 
+  const contact = evaluateEntrancePhase(ENTRANCE_TIMELINE.landMs)
+  assert.equal(contact.landing, 0)
+  assert.equal(contact.exitProgress, 1)
+  assert.equal(contact.done, false)
+  assert.equal(evaluateEntrancePhase(ENTRANCE_TIMELINE.landMs - 1).landing < 0, true)
   const done = evaluateEntrancePhase(ENTRANCE_TIMELINE.totalMs + 20)
   assert.equal(done.done, true)
 
@@ -338,7 +365,7 @@ test('createCommanderSfx respects audio settings, schedules crack/shatter nodes,
   assert.equal(sfx.play().played, false)
 
   // Force preview plays even when globally disabled if volume > 0.
-  const forced = sfx.play({ force: true })
+  const forced = sfx.play({ force: true, hasTarget: true })
   assert.equal(forced.played, true)
   assert.ok(created.osc > 10 && created.buf > 10)
   forced.stop(60)
@@ -379,6 +406,7 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
     },
   }
   const canvas = {
+    style: {},
     width: 0,
     height: 0,
     clientWidth: 1280,
@@ -392,7 +420,11 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
   const prevRaf = globalThis.requestAnimationFrame
   const prevCaf = globalThis.cancelAnimationFrame
   const prevWin = globalThis.window
-  globalThis.requestAnimationFrame = () => 42
+  let frame
+  globalThis.requestAnimationFrame = (fn) => {
+    frame = fn
+    return 42
+  }
   globalThis.cancelAnimationFrame = () => {}
   globalThis.window = {
     innerWidth: 1280,
@@ -431,13 +463,53 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
     assert.equal(overlay.skip(), true)
     assert.equal(audioStopped, true)
 
+    frame(performance.now() + 60)
+    assert.ok(+canvas.style.opacity > 0 && +canvas.style.opacity < 1)
+
     // Clear resets overlay cleanly.
     overlay.clear()
     assert.equal(overlay.isActive(), false)
     assert.equal(root.hidden, true)
+
+    // Two commanders in the same snapshot must get separate RAF chains.
+    let snapshots = 0
+    window.matchMedia = () => ({ matches: true })
+    const pair = createCommanderOverlay({
+      root,
+      canvas,
+      captureBoard() {
+        snapshots++
+      },
+    })
+    pair.enqueue({ name: 'One' })
+    pair.enqueue({ name: 'Two' })
+    assert.equal(canvas.style.opacity, '')
+    const first = frame
+    frame = null
+    first(performance.now() + ENTRANCE_TIMELINE.reducedTotalMs + 10)
+    assert.ok(pair.isActive())
+    assert.equal(typeof frame, 'function')
+    frame(performance.now() + ENTRANCE_TIMELINE.reducedTotalMs + 10)
+    assert.equal(pair.isActive(), false)
+    assert.equal(snapshots, 0)
   } finally {
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf
     globalThis.window = prevWin
+  }
+})
+
+test('demo art uses the original tile without crossing into a neighbouring card', () => {
+  for (let index = 0; index < 10; index++) {
+    const tile = { index, sx: 384, sy: 512, sw: 384, sh: 512 }
+    for (const [width, height] of [
+      [750, 565],
+      [340, 285],
+      [400, 800],
+    ]) {
+      const r = illustrationCrop(tile, width, height)
+      assert.ok(r.sx >= 384 && r.sy >= 512 && r.sx + r.sw <= 768 && r.sy + r.sh <= 1024)
+      assert.ok(Math.abs(r.sw / r.sh - width / height) < 1e-6)
+    }
   }
 })

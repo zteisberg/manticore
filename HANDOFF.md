@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-22 — Commander glass and landing
+
+- Reworked first casts in seven commits from `4c786ae` through `03869c9`. Beveled glass reflects the playmat and refracts the captured table. Light follows the cracks, the reveal frames the original illustration and the landing follows the projected card. Fixed queued playback and skipping.
+- Verified on `2b4bfe0` with 271 passing tests, both builds and Electron `Table ready` (exit 0). Checked first cast and recast in a local match, both Settings previews, skipping, reduced motion and emulated phone layouts. The task worktree has 30 matched frame pairs and two clips in `builds/qa/commander/Gallery.html`. No physical phone, live server or packaged build check.
+
 ### 2026-12-22 — Live-parity local game engine for Practice and Demo matches
 
 - Added an in-memory live-parity game engine (`src/local-game.js` with `LocalMatch`, `createPracticeMatch`, `createDemoMatch`, and `allocateTableSlot`) emitting the exact `Match.view()` state shape and implementing the full `window.trice.game` command surface (`moveCard`, `drawCards`, `undoDraw`, `shuffle`, `mulligan`, `rollDie`, `setCardAttr`, `flipCard`, `incCardCounter`, `setCardCounter`, `attachCard`, `createToken`, `createArrow`, `deleteArrow`, `incCounter`, `setCounter`, `setActivePhase`, `nextTurn`, `concede`, `dumpZone`, `changeZoneProperties`, `revealCards`, `revealRandomCards`, `say`).
@@ -732,6 +737,8 @@
 
 ## 1. Current State Summary
 
+[Commander entrances](src/commander-overlay.js) use a separate WebGL2 canvas for the glass, capped at 2.4 MP. Canvas 2D handles the fallback. Reduced motion skips the capture and 3D pass and fades the artwork in place. Use the preview in Settings to replay the effect.
+
 [Scenery](src/model-materials.js) shares one HDR probe per illustrated mat and two data atlases. See [ART.md](ART.md) for the optional offline bake. [Bloom](src/bloom.js) uses a separate HDR buffer capped at half resolution and 1024 px on its long side. Coarse pointers and devices without stencil or float render targets use the direct path. Card faces stay unlit, with an additive sleeve reflection only on visible hovered or dragged fronts. Reduced motion skips deal flights, tap springs, drag tilt, landing sparks and camera impacts.
 
 Enhanced scenery is off by default and available on the desktop bloom path. It reuses opaque depth for GTAO and mirrors only the shores of Ghostlight and Corsair’s Chart. The [frame budget](src/frame-budget.js) samples GPU time when available and adapts effects before reducing canvas supersampling. Card faces stay on the antialiased canvas. [Spatial foley](src/sound-field.js) follows projected positions after audio unlock. Playmat ambience defaults off and follows the effects mute, master volume and table visibility.
@@ -812,7 +819,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
-- Check frame pacing and adaptive resolution on integrated GPUs and physical phones. Verify stereo direction, the ambience toggle, sleeve reflections and card movement on touch hardware. Touch checks so far used Chromium emulation.
+- Check first-cast latency, frame pacing and adaptive resolution on integrated GPUs and physical phones. Verify stereo direction, the ambience toggle, sleeve reflections and card movement on touch hardware. Touch checks so far used Chromium emulation.
 - Test AirPlay on a physical iPhone or iPad and Apple TV, including switching out of public view. Check QR login, a password-protected game and spectator reconnect against a live server. Check feed and card readability on a TV and over a compressed Discord stream.
 
 - Cross-player control changes have simulated coverage. During the next live Cockatrice match, compare both clients’ stacking order when giving away and returning a permanent with multiple attachments. Check hover and selection on each client.
@@ -835,7 +842,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 Repeat the eight-seat captures on integrated graphics. On an RTX 3080 at 1984 × 1116, five warmed batches of 16 frames each gave median frame times of about 6.7 ms on Ghostlight and 6.6 ms on Caldera at default settings. With GTAO and reflections the medians were 9.6 and 7.1 ms, respectively, before the final vignette. These are offscreen throughput measurements. Keep the printed faces sharp.
 
-During the next mobile table check, tap the windmill, each moving ghost, the bell above the spiral stair, a lava pit, both lake vents, each Caldera summit three times, the kraken’s head and arms and both Frostfall props, then pan and pinch from the same spots to check gesture handling. Check the larger rear range and the far hand at different zoom levels and confirm reduced motion freezes the lake and sky. Switch between Summer Mill, Frostfall and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
+During the next mobile table check, cast a commander and check the landing after rotating the screen. Tap the windmill, each moving ghost, the bell above the spiral stair, a lava pit, both lake vents, each Caldera summit three times, the kraken’s head and arms and both Frostfall props, then pan and pinch from the same spots to check gesture handling. Check the larger rear range and the far hand at different zoom levels and confirm reduced motion freezes the lake and sky. Switch between Summer Mill, Frostfall and felt with the grid enabled and confirm that card annotations and zone guides stay legible.
 
 Prioritize Commander playtesting with real partner decks, battlefield transfers, long names and 2–8 seats. Exercise solo and partner reserves, free redraws and London bottom order with another Cockatrice client, including a four-player game on iPad. Pricing is deferred.
 
