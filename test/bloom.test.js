@@ -55,7 +55,13 @@ test('bloom bounds the source buffer, preserves cards and restores render state 
       assert.notEqual(obj.material.stencilRef, card.material.stencilRef)
     }
   }
-  bloom.render(scene, camera)
+  bloom.prepare(scene, camera, (depth, size) => {
+    assert.ok(depth.isDepthTexture)
+    assert.equal(size.x, 3840)
+  })
+  assert.equal(r.target, null)
+  assert.equal(camera.layers.mask, 1)
+  bloom.composite()
   assert.deepEqual(sizes, [1024, 512, 256, 128, 0])
   assert.equal(lamp.material, mat)
   let disposed = false
@@ -63,7 +69,7 @@ test('bloom bounds the source buffer, preserves cards and restores render state 
   r.render = () => {
     throw new Error('interrupted')
   }
-  assert.throws(() => bloom.render(scene, camera), /interrupted/)
+  assert.throws(() => bloom.prepare(scene, camera), /interrupted/)
   assert.equal(camera.layers.mask, 1)
   assert.equal(lamp.material, mat)
   assert.equal(r.autoClear, true)

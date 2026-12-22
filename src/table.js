@@ -86,8 +86,10 @@ export async function tabletop(canvas, events) {
       if (!event.persisted) bloom.dispose()
     })
   function renderTable() {
+    const glow = bloom && (room.hasBloom || arcs.size || previewArc)
+    if (glow) bloom.prepare(scene, camera, room.setDepth)
     renderer.render(scene, camera)
-    if (room.hasBloom || arcs.size || previewArc) bloom?.render(scene, camera)
+    if (glow) bloom.composite()
   }
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(32, 1, 0.5, 140)

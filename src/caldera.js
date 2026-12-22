@@ -1,3 +1,4 @@
+import { softUniforms, softEdge } from './atmosphere.js'
 import { emit } from './bloom.js'
 import * as T from 'three'
 import { ImprovedNoise } from 'three/addons/math/ImprovedNoise.js'
@@ -132,7 +133,7 @@ function plume(parent, clock, pressure, side) {
   const smoke = new T.Points(
     g,
     new T.ShaderMaterial({
-      uniforms: { clock, pressure },
+      uniforms: { ...softUniforms(), clock, pressure },
       transparent: true,
       depthWrite: false,
       vertexShader: `
@@ -148,13 +149,14 @@ function plume(parent, clock, pressure, side) {
         gl_PointSize=(0.5+position.y)*(480.0+life*1850.0)/gl_Position.w;
       }`,
       fragmentShader: `
+     ${softEdge}
       varying float life,angle,power;
       void main(){
         vec2 q=gl_PointCoord*2.0-1.0;
         float r=length(q)+0.084*sin(8.0*q.x+angle)*sin(q.y*11.0-angle);
         float opacity=(1.0-smoothstep(0.03,0.97,r))*sin(life*3.14159);
         vec3 color=mix(vec3(1.0,0.35,0.049),vec3(0.21,0.15,0.18),smoothstep(0.06,0.55,life));
-        gl_FragColor=vec4(color,opacity*(0.29+0.12*power));
+        gl_FragColor=vec4(color,intersectionFade(0.32)*opacity*(0.29+0.12*power));
       }`,
     }),
   )

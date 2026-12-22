@@ -68,6 +68,7 @@ export function createBloom(renderer) {
     (_, i) => new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, depthBuffer: i === 0 }),
   )
   const [hdr, near, mid, far] = targets
+  hdr.depthTexture = new T.DepthTexture(1, 1)
   const extract = pass(
     hdr,
     `
@@ -117,7 +118,7 @@ export function createBloom(renderer) {
     renderer.setRenderTarget(target)
     quad.render(renderer)
   }
-  function render(scene, camera) {
+  function prepare(scene, camera, setDepth) {
     renderer.getDrawingBufferSize(size)
     const scale = Math.min(0.5, 1024 / Math.max(size.x, size.y))
     targets.forEach((target, i) =>
@@ -127,7 +128,6 @@ export function createBloom(renderer) {
       ),
     )
     const mask = camera.layers.mask
-    const clear = renderer.autoClear
     try {
       camera.layers.set(layer)
       scene.traverseVisible((obj) => {
@@ -137,6 +137,17 @@ export function createBloom(renderer) {
       })
       renderer.setRenderTarget(hdr)
       renderer.render(scene, camera)
+      setDepth?.(hdr.depthTexture, size, camera)
+    } finally {
+      renderer.setRenderTarget(null)
+      camera.layers.mask = mask
+      for (const [obj, material] of originals) obj.material = material
+      originals.clear()
+    }
+  }
+  function compositeLight() {
+    const clear = renderer.autoClear
+    try {
       draw(extract, near)
       draw(soften, mid)
       draw(spread, far)
@@ -145,13 +156,10 @@ export function createBloom(renderer) {
     } finally {
       renderer.autoClear = clear
       renderer.setRenderTarget(null)
-      camera.layers.mask = mask
-      for (const [obj, material] of originals) obj.material = material
-      originals.clear()
     }
   }
   function dispose() {
     for (const item of [...targets, extract, soften, spread, composite, quad]) item.dispose()
   }
-  return { render, dispose }
+  return { prepare, composite: compositeLight, dispose }
 }

@@ -1,3 +1,4 @@
+import { atmosphere } from './atmosphere.js'
 import { emit, prepareBloom } from './bloom.js'
 import * as T from 'three'
 import { surface, image, texture, mesh, radiance, sharedGlow } from './paint.js'
@@ -247,6 +248,7 @@ export function sceneSetting(scene, centerZ) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const time = { value: 0 }
   let hasBloom,
+    setDepth,
     props,
     sky,
     maps,
@@ -309,6 +311,7 @@ export function sceneSetting(scene, centerZ) {
         theme.id === 'classic' ? astrolabe(props, maps, effects) : scenery(props, theme.id, maps, effects)
     }
     dressProps(props)
+    setDepth = atmosphere(props, theme.id)
     hasBloom = !!maps && prepareBloom(playmat)
     alignProps?.(clearCorner)
     time.value = 0
@@ -318,6 +321,9 @@ export function sceneSetting(scene, centerZ) {
   return {
     select,
     keyPosition: key.position,
+    get setDepth() {
+      return setDepth
+    },
     get hasBloom() {
       return hasBloom
     },
