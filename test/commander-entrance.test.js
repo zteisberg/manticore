@@ -406,6 +406,7 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
     },
   }
   const canvas = {
+    style: {},
     width: 0,
     height: 0,
     clientWidth: 1280,
@@ -419,7 +420,11 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
   const prevRaf = globalThis.requestAnimationFrame
   const prevCaf = globalThis.cancelAnimationFrame
   const prevWin = globalThis.window
-  globalThis.requestAnimationFrame = () => 42
+  let frame
+  globalThis.requestAnimationFrame = (fn) => {
+    frame = fn
+    return 42
+  }
   globalThis.cancelAnimationFrame = () => {}
   globalThis.window = {
     innerWidth: 1280,
@@ -458,10 +463,35 @@ test('createCommanderOverlay respects disable setting and skips cleanly', () => 
     assert.equal(overlay.skip(), true)
     assert.equal(audioStopped, true)
 
+    frame(performance.now() + 60)
+    assert.ok(+canvas.style.opacity > 0 && +canvas.style.opacity < 1)
+
     // Clear resets overlay cleanly.
     overlay.clear()
     assert.equal(overlay.isActive(), false)
     assert.equal(root.hidden, true)
+
+    // Two commanders in the same snapshot must get separate RAF chains.
+    let snapshots = 0
+    window.matchMedia = () => ({ matches: true })
+    const pair = createCommanderOverlay({
+      root,
+      canvas,
+      captureBoard() {
+        snapshots++
+      },
+    })
+    pair.enqueue({ name: 'One' })
+    pair.enqueue({ name: 'Two' })
+    assert.equal(canvas.style.opacity, '')
+    const first = frame
+    frame = null
+    first(performance.now() + ENTRANCE_TIMELINE.reducedTotalMs + 10)
+    assert.ok(pair.isActive())
+    assert.equal(typeof frame, 'function')
+    frame(performance.now() + ENTRANCE_TIMELINE.reducedTotalMs + 10)
+    assert.equal(pair.isActive(), false)
+    assert.equal(snapshots, 0)
   } finally {
     globalThis.requestAnimationFrame = prevRaf
     globalThis.cancelAnimationFrame = prevCaf

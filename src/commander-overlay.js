@@ -74,8 +74,8 @@ export function createCommanderOverlay({
   function syncCanvasSize() {
     if (!canvas || !root) return
     const rect = root.getBoundingClientRect?.()
-    const w = Math.max(320, Math.round(rect?.width || window.innerWidth || canvas.clientWidth || 1280))
-    const h = Math.max(240, Math.round(rect?.height || window.innerHeight || canvas.clientHeight || 720))
+    const w = Math.max(1, Math.round(rect?.width || window.innerWidth || canvas.clientWidth || 1280))
+    const h = Math.max(1, Math.round(rect?.height || window.innerHeight || canvas.clientHeight || 720))
     originX = rect?.left || 0
     originY = rect?.top || 0
     const nextDpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
@@ -97,6 +97,8 @@ export function createCommanderOverlay({
       skipFallbackTimer = 0
     }
     if (!active) return
+    if (rafId) cancelAnimationFrame(rafId)
+    rafId = 0
     active.audioHandle?.stop?.(60)
     glass.release()
     active = null
@@ -105,10 +107,6 @@ export function createCommanderOverlay({
       return
     }
     queue.length = 0
-    if (rafId) {
-      cancelAnimationFrame(rafId)
-      rafId = 0
-    }
     if (ctx && canvas) ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (root) {
       root.hidden = true
@@ -155,7 +153,7 @@ export function createCommanderOverlay({
   }
 
   function isChunkDetached(chunk, elapsedMs, phase) {
-    if (active?.reducedMotion || active?.skipStartMs != null) return true
+    if (active?.reducedMotion) return true
     if (!phase.chunkDetached) return false
     return elapsedMs >= ENTRANCE_TIMELINE.shatterMs + chunk.detachDelayMs
   }
@@ -363,6 +361,7 @@ export function createCommanderOverlay({
   }
 
   function renderFrame(now) {
+    rafId = 0
     if (!active || !ctx) return
     syncCanvasSize()
 
@@ -378,6 +377,13 @@ export function createCommanderOverlay({
       return
     }
 
+    // Fade what was actually on screen. Rebuilding a skipped frame as a
+    // completed reveal briefly exposed the art even during the first crack.
+    if (skipElapsedMs != null) {
+      canvas.style.opacity = String(phase.backdropAlpha)
+      rafId = requestAnimationFrame(renderFrame)
+      return
+    }
     const mesh = active.mesh
     const artImg = active.artImg || getPicture(active.item.card)
     const accent = active.item.accent || '#e5bd6c'
@@ -413,7 +419,7 @@ export function createCommanderOverlay({
     ctx.fillRect(0, 0, cssW, cssH)
     drawRevealedArt(mesh, phase, detachedChunks, artImg, accent, elapsedMs, targetPos)
 
-    if (!active.reducedMotion && active.skipStartMs == null) {
+    if (!active.reducedMotion) {
       const hasGlass =
         elapsedMs > ENTRANCE_TIMELINE.shatterMs + 1360 || glass.draw(ctx, active, phase, elapsedMs, dpr)
       if (!hasGlass) drawAttachedChunkRefractions(mesh, phase, attachedChunks, active.boardSnap, accent)
@@ -436,6 +442,7 @@ export function createCommanderOverlay({
     const item = queue.shift()
     const full = Boolean(isFullscreenMode())
     root.classList.toggle('full', full)
+    canvas.style.opacity = ''
     root.hidden = false
     root.classList.add('active')
     syncCanvasSize()
@@ -456,7 +463,7 @@ export function createCommanderOverlay({
         sfx?.play?.({ reducedMotion, force: Boolean(item.preview), hasTarget: item.uid != null }) || null,
     }
     onActiveChange(true)
-    if (!rafId) rafId = requestAnimationFrame(renderFrame)
+    rafId = requestAnimationFrame(renderFrame)
   }
 
   function enqueue(item, { force = false } = {}) {
