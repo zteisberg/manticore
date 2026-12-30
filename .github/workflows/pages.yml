@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -31,6 +33,10 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci
+
+      - name: Require new version and patch notes for each master merge
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: npm run release:check -- HEAD~1
 
       - name: Run tests
         run: npm test

@@ -2,14 +2,19 @@
 
 > **For agents:** Read this file at the start of a run and update it before finishing whenever code, plans, or builds change. Keep it high-level and scannable: track what changed, why, verification status, and what is planned next.
 
-**Last Updated:** 2026-12-22
+**Last Updated:** 2026-12-30
 **Last Git Tag:** `v0.2` (`eeb6068`; `v0.1` at `f0e3d9c` is the read-only companion baseline)
-**Integration branch:** `master` (package `manticore@0.5.1`). Use a separate [worktree and branch per task](AGENTS.md#start-each-task-in-its-own-worktree).
+**Integration branch:** `master` (see [package.json](package.json) for the current version). Use a separate [worktree and branch per task](AGENTS.md#start-each-task-in-its-own-worktree).
 **Latest Packaged Build:** `builds/Manticore-0.5.1/Manticore.exe` in the `t3/manticore-logo-concepts` worktree. The shared 0.5.0 build is unchanged.
 
 ---
 
 ## Run Log (Newest First)
+
+### 2026-12-30 — Main menu patch notes and release workflow
+
+- Added a latest update panel and dated history to desktop and web in `61df081`. The first new release is v0.6.0, with highlights from v0.5.1 and v0.5.0. Electron continues using the v0.5.1 session directory to preserve preferences.
+- Verified the release command and merged result against `17385b8` with 274 passing tests, both builds and Electron `Table ready` (exit 0). Checked the web menu and history at seven viewport sizes from 320×568 through 1440×900. Small screens allow vertical scrolling to the footer. No new Windows package.
 
 ### 2026-12-22 — Manticore gameplay trailer
 
@@ -741,6 +746,8 @@
 ---
 
 ## 1. Current State Summary
+
+Follow [Patch notes and versions](AGENTS.md#patch-notes-and-versions) for each push to master. Run `npm run release` with player-facing notes on the merged result before verification. Both menus bundle [the same history](releases.json). The Pages workflow checks the version increment against the merge's first parent.
 
 [Commander entrances](src/commander-overlay.js) use a separate WebGL2 canvas for the glass, capped at 2.4 MP. Canvas 2D handles the fallback. Reduced motion skips the capture and 3D pass and fades the artwork in place. Use the preview in Settings to replay the effect.
 

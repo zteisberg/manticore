@@ -90,6 +90,17 @@
         </div>
         <div class="menu-ornament" aria-hidden="true"><i></i></div>
       </div>
+      <aside class="menu-patch" aria-labelledby="patchTitle">
+        <div class="patch-heading">
+          <h2 id="patchTitle">Patch notes</h2>
+          <span id="menuVersion"></span>
+        </div>
+        <p id="patchPreview"></p>
+        <div class="patch-links">
+          <time id="patchDate"></time>
+          <button type="button" id="patchHistory" aria-haspopup="dialog">All patch notes</button>
+        </div>
+      </aside>
       <div class="menu-foot">
         <button
           type="button"
@@ -116,12 +127,14 @@
           Suggestions
         </button>
         <button type="button" class="link-btn" id="menuFull" title="Toggle fullscreen (F)">Fullscreen</button>
-        <div class="menu-meta">
-          <span id="menuCredit">Created by Zach Teisberg</span>
-          <span id="menuVersion"></span>
-        </div>
+        <span id="menuCredit">Created by Zach Teisberg</span>
       </div>
     </main>
+    <dialog id="patchDialog" class="panel" aria-labelledby="patchDialogTitle">
+      <button class="close" title="Close (Esc)"></button>
+      <h2 id="patchDialogTitle">Patch notes</h2>
+      <div id="patchReleases" tabindex="0"></div>
+    </dialog>
     <div id="hud" hidden>
       <header>
         <div class="brand"><img src="icon.svg" alt="" draggable="false" />Manticore</div>

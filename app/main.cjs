@@ -20,7 +20,8 @@ if (linked || fs.existsSync(root)) {
   const data = path.join(root, qa ? 'qa/electron' : 'profile')
   fs.mkdirSync(data, { recursive: true })
   app.setPath('userData', data)
-  const storage = path.join(data, 'session-' + app.getVersion())
+  // Keep the existing localStorage and IndexedDB profile across version bumps.
+  const storage = path.join(data, 'session-0.5.1')
   fs.mkdirSync(storage, { recursive: true })
   app.setPath('sessionData', storage)
 }
