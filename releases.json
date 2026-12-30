@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.6.1",
+    "date": "2026-12-30",
+    "notes": [
+      "Right-click a double-faced card to see the other face's name and stats, then transform it.",
+      "Use View related cards to preview the other face. Transform works from hand, graveyard, exile, battlefield and command zone.",
+      "On desktop, Ctrl+Shift+T transforms a card with a single related face or creates its related tokens."
+    ]
+  },
+  {
     "version": "0.6.0",
     "date": "2026-12-30",
     "notes": [

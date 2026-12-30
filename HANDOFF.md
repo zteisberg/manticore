@@ -11,6 +11,11 @@
 
 ## Run Log (Newest First)
 
+### 2026-12-30 — Cockatrice Transform actions
+
+- Matched Cockatrice 3.1.2's Transform labels, previews and zone handling in `91df0be`. Kept Transform visible in scrollable menus and let desktop card lookups run during the first image scan.
+- Verified v0.6.1 on `12cea02` with 276 passing tests, both builds, release checks and Electron `Table ready` (exit 0). Tested Delver of Secrets and Esika in Electron Practice, including cold startup, previews, keyboard activation, reverse transforms and patch notes. Mock TCP only. No new Windows package.
+
 ### 2026-12-30 — Main menu patch notes and release workflow
 
 - Added a latest update panel and dated history to desktop and web in `61df081`. The first new release is v0.6.0, with highlights from v0.5.1 and v0.5.0. Electron continues using the v0.5.1 session directory to preserve preferences.
@@ -747,6 +752,8 @@
 
 ## 1. Current State Summary
 
+[Card menus](src/menus.js) offer **View related cards** and **Token: Transform into** with the other face's printed stats. Owned cards stay on the battlefield or stack, or enter the battlefield from hand, graveyard or exile. Opponents' visible cards produce an untargeted copy. Desktop Ctrl+Shift+T runs the single relation or **All tokens**.
+
 Follow [Patch notes and versions](AGENTS.md#patch-notes-and-versions) for each push to master. Run `npm run release` with player-facing notes on the merged result before verification. Both menus bundle [the same history](releases.json). The Pages workflow checks the version increment against the merge's first parent.
 
 [Commander entrances](src/commander-overlay.js) use a separate WebGL2 canvas for the glass, capped at 2.4 MP. Canvas 2D handles the fallback. Reduced motion skips the capture and 3D pass and fades the artwork in place. Use the preview in Settings to replay the effect.
@@ -831,6 +838,7 @@ We pivoted from the read-only Qt-stderr log companion (`v0.1`) toward a **standa
 
 ## 2. Known Gaps & Things to Verify Live
 
+- Verify Transform with two connected clients, including an attached permanent with counters and a nondefault printing.
 - Check first-cast latency, frame pacing and adaptive resolution on integrated GPUs and physical phones. Verify stereo direction, the ambience toggle, sleeve reflections and card movement on touch hardware. Touch checks so far used Chromium emulation.
 - Test AirPlay on a physical iPhone or iPad and Apple TV, including switching out of public view. Check QR login, a password-protected game and spectator reconnect against a live server. Check feed and card readability on a TV and over a compressed Discord stream.
 

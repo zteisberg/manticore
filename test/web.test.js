@@ -1192,6 +1192,28 @@ test('web art resolver resolves Scryfall all_parts tokens, DFC transforms, and b
   )
 })
 
+test('a failed web lookup can recover both Transform actions from a cached front face', async () => {
+  let available = false
+  const meta = {
+    relatedChecked: true,
+    transformFaces: [
+      { name: 'Front', pt: '1/1' },
+      { name: 'Back', pt: '3/2' },
+    ],
+  }
+  const art = createWebArtResolver({
+    metaStore: {
+      getMany: async () => new Map(available ? [['front', { meta }]] : []),
+    },
+    maxRetries: 0,
+    fetcher: async () => ({ ok: false, status: 503 }),
+  })
+  assert.deepEqual(await art.relatedCards('Front'), [])
+  available = true
+  assert.equal((await art.relatedCards('Front'))[0].pt, '3/2')
+  assert.equal((await art.relatedCards('Back'))[0].pt, '1/1')
+})
+
 test('cached noncreature back faces do not inherit the front face P/T', async () => {
   const meta = {
     pt: '1/4',
@@ -1248,8 +1270,12 @@ test('formatRelatedLabel formats token, count, attach, emblem, and transform con
     "Emblem: Elspeth, Sun's Champion Emblem",
   )
   assert.equal(
-    formatRelatedLabel({ name: 'Insectile Aberration', attach: 'transform' }),
-    'Transform into Insectile Aberration',
+    formatRelatedLabel({ name: 'Insectile Aberration', pt: '3/2', attach: 'transform' }),
+    'Token: Transform into "3/2 Insectile Aberration"',
+  )
+  assert.equal(
+    formatRelatedLabel({ name: 'The Prismatic Bridge', attach: 'transform' }),
+    'Token: Transform into "The Prismatic Bridge"',
   )
 })
 

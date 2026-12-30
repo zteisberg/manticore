@@ -219,6 +219,7 @@ class Cache {
     this.tokens = []
     this.related = new Map() // normalizedCardName -> Array<RelatedCard>
     this.relatedCache = new Map() // normalizedCardName -> Array<RelatedCard> (Scryfall fallback cache)
+    this.backFaceNames = new Set()
     this.resolvedImageUrls = new Map() // normalized/folded name -> imageUrl
     this.pendingNameLookups = new Map() // lowName -> { name, resolvers: [] }
     this.nameBatchTimer = null
@@ -234,7 +235,7 @@ class Cache {
     this.apiQueue = createQueue(1, this.minGapMs)
     this.indexFile = indexFile
 
-    this.scan()
+    this.imageIndexReady = this.scan().catch(() => {})
     this.scanCustomPics()
     this.scanLocalArt()
     this.loadXmlDatabases()
@@ -509,7 +510,7 @@ class Cache {
     }
   }
 
-  scan() {
+  async scan() {
     if (!fs.existsSync(this.folder)) return
     const paths = new Set()
     for (const item of fs.readdirSync(this.folder, { recursive: true, withFileTypes: true })) {
@@ -523,7 +524,16 @@ class Cache {
         for (const file of data.seen || []) paths.delete(file)
       } catch {}
     }
-    for (const file of paths) this.index(file)
+    // A first run can have thousands of Qt cache files. Let the worker
+    // answer XML queries (including Transform) while indexing the artwork.
+    let batchStart = Date.now()
+    for (const file of paths) {
+      this.index(file)
+      if (parentPort && Date.now() - batchStart >= 16) {
+        await new Promise((resolve) => setImmediate(resolve))
+        batchStart = Date.now()
+      }
+    }
     if (this.indexFile) {
       const entries = Array.from(this.files)
       try {
@@ -558,7 +568,7 @@ class Cache {
   pictureLocal(name, print) {
     const norm = normalizeName(name)
     const info = this.lookupMeta(name)
-    const side = info?.side || 'front'
+    const side = info?.side || (this.backFaceNames.has(foldName(name)) ? 'back' : 'front')
     const cleanPrint = String(print || '')
       .trim()
       .toLowerCase()
@@ -612,7 +622,7 @@ class Cache {
 
   buildDownloadCandidates(name, print) {
     const info = this.lookupMeta(name)
-    const side = info?.side || 'front'
+    const side = info?.side || (this.backFaceNames.has(foldName(name)) ? 'back' : 'front')
     const cleanPrint = String(print || '')
       .trim()
       .toLowerCase()
@@ -718,6 +728,7 @@ class Cache {
               if (name) this.deckInfo.set(foldName(name), details)
             if (faces?.[1]?.name && DFC_LAYOUTS.has(card.layout)) {
               const backFace = faces[1]
+              this.backFaceNames.add(foldName(backFace.name))
               const backType = backFace.type_line || type
               this.deckInfo.set(foldName(backFace.name), {
                 ...details,
@@ -887,6 +898,7 @@ class Cache {
   }
 
   async pictureAsync(name, print) {
+    await this.imageIndexReady
     const local = this.pictureLocal(name, print)
     if (local) return local
     if (!this.allowDownload || !this.fetcher) return null
@@ -1241,10 +1253,7 @@ class Cache {
           body: JSON.stringify({ identifiers: [{ name: lookupName }] }),
         }),
       )
-      if (!resp || !resp.ok) {
-        this.relatedCache.set(key, [])
-        return []
-      }
+      if (!resp || !resp.ok) return []
       const json = await resp.json()
       const card = (json.data || [])[0]
       if (!card) {
@@ -1258,7 +1267,9 @@ class Cache {
 
       // Transform / DFC face
       if (Array.isArray(card.card_faces) && card.card_faces.length >= 2 && DFC_LAYOUTS.has(card.layout)) {
-        const idx = normalizeName(card.card_faces[1]?.name || '') === key ? 0 : 1
+        const back = foldName(card.card_faces[1]?.name)
+        if (back) this.backFaceNames.add(back)
+        const idx = back === foldName(raw) ? 0 : 1
         const other = card.card_faces[idx]
         if (other?.name) {
           items.push({

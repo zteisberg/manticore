@@ -1384,7 +1384,9 @@ export function createWebArtResolver(options = {}) {
     const frontLow = raw.split(' // ')[0].trim().toLowerCase()
     if (relatedCache.has(low)) return relatedCache.get(low).slice()
 
-    let meta = metaCache.get(low) || metaCache.get(frontLow)
+    const cachedMeta = () =>
+      metaCache.get(low) || metaCache.get(frontLow) || metaCache.get(foldName(frontLow))
+    let meta = cachedMeta()
     if ((!meta || !meta.relatedChecked) && metaDisk) {
       const diskHits = await metaDisk.getMany([...new Set([low, frontLow])])
       const row = diskHits.get(low) || diskHits.get(frontLow)
@@ -1392,9 +1394,6 @@ export function createWebArtResolver(options = {}) {
         meta = row.meta
         metaCache.set(low, meta)
         metaCache.set(frontLow, meta)
-        if (meta.transformFaces?.[1]?.name) {
-          backFaceNames.add(meta.transformFaces[1].name.toLowerCase())
-        }
       }
     }
 
@@ -1402,13 +1401,10 @@ export function createWebArtResolver(options = {}) {
       try {
         await fetchCollectionChunk([raw], 'api-collection-related')
       } catch {}
-      meta = metaCache.get(low) || metaCache.get(frontLow)
+      meta = cachedMeta()
     }
 
-    if (!meta) {
-      relatedCache.set(low, [])
-      return []
-    }
+    if (!meta) return []
 
     const items = []
     const parts = Array.isArray(meta.allParts) ? meta.allParts : []
@@ -1516,10 +1512,14 @@ export function createWebArtResolver(options = {}) {
     }
 
     if (Array.isArray(meta.transformFaces) && meta.transformFaces.length >= 2) {
-      const backName = String(meta.transformFaces[1]?.name || '').toLowerCase()
-      const target = backName && backName === low ? meta.transformFaces[0] : meta.transformFaces[1]
+      const backName = foldName(meta.transformFaces[1]?.name)
+      if (backName) backFaceNames.add(backName)
+      // Search results and disk hits may have populated only the first face.
+      for (const face of meta.transformFaces) {
+        if (face?.name) metaCache.set(foldName(face.name), meta)
+      }
+      const target = backName && backName === foldName(raw) ? meta.transformFaces[0] : meta.transformFaces[1]
       if (target?.name) {
-        if (target.side === 'back') backFaceNames.add(target.name.toLowerCase())
         items.push({
           name: target.name,
           pt: target.pt || '',
