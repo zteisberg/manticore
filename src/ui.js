@@ -1,6 +1,7 @@
 import {
   createElement,
   BookOpen,
+  ScrollText,
   Play,
   Pause,
   StepBack,
@@ -58,7 +59,7 @@ import {
   Sunset,
   Users,
 } from 'lucide'
-import { version } from '../package.json'
+import releases from '../releases.json'
 import { tabletop } from './table.js'
 import { createSharing } from './sharing.js'
 import { phases, beats, library } from './showcase.js'
@@ -232,7 +233,40 @@ for (const [id, shape] of Object.entries({
   el(id).prepend(createElement(shape))
 }
 for (const id of Object.keys(menuIcons)) el(id).append(createElement(ChevronRight))
-el('menuVersion').textContent = 'v' + version
+function setupPatchNotes() {
+  const [latest] = releases
+  const dates = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' })
+  function setDate(time, date) {
+    time.dateTime = date
+    time.textContent = dates.format(new Date(date))
+  }
+  el('patchTitle').prepend(createElement(ScrollText))
+  el('menuVersion').textContent = 'v' + latest.version
+  el('patchPreview').textContent = latest.notes[0]
+  setDate(el('patchDate'), latest.date)
+  el('patchHistory').append(createElement(ChevronRight))
+  el('patchHistory').onclick = () => {
+    const history = el('patchReleases')
+    if (!history.childElementCount) {
+      for (const { version, date, notes } of releases) {
+        const heading = document.createElement('h3')
+        const time = document.createElement('time')
+        setDate(time, date)
+        heading.append('v' + version, time)
+        const list = document.createElement('ul')
+        for (const note of notes) {
+          const item = document.createElement('li')
+          item.textContent = note
+          list.append(item)
+        }
+        history.append(heading, list)
+      }
+    }
+    el('patchDialog').showModal()
+    history.scrollTop = 0
+  }
+}
+setupPatchNotes()
 document.querySelector('.de-title-row').append(createElement(Pencil))
 
 // Scatter lights at the edges and along the forest silhouette. CSS handles all motion after setup.

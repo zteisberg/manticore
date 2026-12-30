@@ -77,7 +77,7 @@ Use PowerShell on Windows (Node.js 24):
   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
   npx electron . --check-renderer
   ```
-- **Packaging versions**: `scripts/build.mjs --package` writes to `D:\3dtrice\builds\3Dtrice-<version>`. Bump `version` in `package.json` when creating a new review build so older builds are preserved.
+- **Packaging versions** — Use a unique worktree-local `TRICE_BUILDS` directory for review packages. Reserve version increments for the publication step below.
 - **No `window.prompt()` / `window.alert()`**: Electron does not support `window.prompt()`. Use `<dialog>` modals as in `src/index.html`.
 - **Text selection in inputs**: `src/style.css` sets `* { user-select: none; }` for tabletop dragging; keep `input, textarea { user-select: text; }` intact.
 
@@ -107,6 +107,14 @@ Use PowerShell on Windows (Node.js 24):
 
 Keep entries high-level and scannable (general idea of changes, decisions, and next plans — not a line-by-line diff).
 
+## Patch notes and versions
+
+Every push to `master` must include one new release, including maintenance and documentation changes. The lead prepares it once on the merged result, after integrating all task commits. Leave version numbers and release history alone on individual task branches.
+
+- Run `npm run release -- "First note." "Optional second note."` to increment the patch version automatically. Add `--minor` after `--` for a feature or `--major` for a breaking change. The command dates the entry and updates `releases.json`, `package.json` and `package-lock.json` together.
+- Write short, concrete sentences for players. The first note is the main menu preview, so lead with the most useful change and aim for 100 characters or fewer. Cover the rest of the push in additional notes. Describe maintenance honestly. Keep internal paths, branch names, test counts and private details out of the public notes.
+- Check the preview and **All patch notes** when changing this UI. Pages checks for a new release relative to the merge's first parent. A local rebuild or a redeploy of the same commit needs no new version.
+
 ## Before finishing a task
 
 Unless the user says otherwise, **merge and push completed work to `origin/master`**. This triggers GitHub Pages. For a coordinated task, the lead integrates the other agents' commits and publishes once. If the user wants local review first, run the checks and update the handoff on the task branch, then keep its worktree for review.
@@ -122,7 +130,19 @@ Unless the user says otherwise, **merge and push completed work to `origin/maste
    git merge --no-ff --no-commit $branch
    ```
 
-3. Refresh dependencies with `npm ci` if the lockfile changed. Run `npm test`, `npm run build`, `npm run build:web` and `npx electron . --check-renderer` with `ELECTRON_RUN_AS_NODE` unset on the merged result. Require all tests and builds to pass, exit code `0` and `Table ready`.
+3. Refresh dependencies with `npm ci` if the task changed the lockfile. Prepare [patch notes and the version](#patch-notes-and-versions) on the merged result, replacing the example text. Run the checks below with `ELECTRON_RUN_AS_NODE` unset. Require all checks and builds to pass, exit code `0` and `Table ready`.
+
+   ```powershell
+   npm run release -- "Describe what changed for players."
+   npm run release:check
+   git add -- releases.json package.json package-lock.json
+   npm test
+   npm run build
+   npm run build:web
+   Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+   npx electron . --check-renderer
+   ```
+
 4. Add your `HANDOFF.md` entry to the merged version, preserving concurrent entries and plans. Format it, stage it and review `git diff --cached`. Commit and push the verified merge.
 
    ```powershell
@@ -131,5 +151,5 @@ Unless the user says otherwise, **merge and push completed work to `origin/maste
    git push origin HEAD:refs/heads/master
    ```
 
-5. If another push wins, keep `$merged` for reference, switch back to `$branch` and repeat from step 2 against the new tip. Reapply any resolutions and your log entry, then reverify. Never force-push. On an unresolved conflict or other blocker, preserve your worktree and report the branch and issue.
+5. If another push wins, keep `$merged` for reference, switch back to `$branch` and repeat from step 2 against the new tip. Rerun the release command with the same notes so the version follows the new tip. Reapply any resolutions and your log entry, then reverify. Never force-push. On an unresolved conflict or other blocker, preserve your worktree and report the branch and issue.
 6. After success, return to the task branch and fast-forward it to `$merged`. Only if the primary checkout is clean, idle and on `master`, fast-forward it with `git -C <primary> merge --ff-only origin/master`. Leave other checkouts alone. Let the runner manage its worktrees. For a worktree you created manually, confirm the commits reached `origin/master`, then remove only your clean worktree and merged branch with `git worktree remove` and `git branch -d` from outside it.
