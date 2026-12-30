@@ -751,6 +751,23 @@ test('standalone client sends all basic gameplay commands with valid protobuf pa
     assert.equal(transfer.target_zone, 'table')
     assert.equal(transfer.x, -1)
 
+    await client.createToken(99, {
+      zone: 'stack',
+      name: 'Insectile Aberration',
+      pt: '3/2',
+      targetZone: 'stack',
+      targetCardId: 0,
+      targetMode: 1,
+      destroyOnZoneChange: false,
+    })
+    const transform = gameCmds.at(-1).create_token
+    assert.equal(transform.zone, 'stack')
+    assert.equal(transform.target_zone, 'stack')
+    assert.equal(transform.target_card_id, 0)
+    assert.equal(transform.target_mode, 1)
+    assert.equal(transform.destroy_on_zone_change, false)
+    assert.equal(transform.pt, '3/2')
+
     const view = feed.state().current
     assert.equal(view.meId, 7)
     assert.equal(view.log.length, 4)
@@ -1020,6 +1037,12 @@ test('cache resolves creature, vehicle, and DFC front/back P/T via Scryfall and 
     assert.equal(cardMeta['Insectile Aberration'].pt, '3/2')
     assert.equal(cardMeta["Smuggler's Copter"].pt, '3/3')
     assert.equal(cardMeta['The Prismatic Bridge'].pt, '')
+    const [back] = await cache.relatedCards('Delver of Secrets')
+    assert.equal(back.pt, '3/2')
+    assert.match(cache.buildDownloadCandidates(back.name, back.providerId)[0].url, /\/back\//)
+    const [front] = await cache.relatedCards(back.name)
+    assert.equal(front.name, 'Delver of Secrets')
+    assert.match(cache.buildDownloadCandidates(front.name, front.providerId)[0].url, /\/front\//)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }

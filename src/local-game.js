@@ -777,17 +777,24 @@ export class LocalMatch {
         const list = p.zones[zoneName]
         if (!Array.isArray(list)) return fail('Invalid zone')
 
-        // Transform in place (targetMode === 1)
+        // The target is the source card. The command zone is the destination.
         if (opts.targetMode === 1 && opts.targetCardId != null) {
-          const target = list.find((c) => c.id === opts.targetCardId)
+          const sourceZone = opts.targetZone || zoneName
+          const source = p.zones[sourceZone]
+          const target = source?.find((c) => c.id === opts.targetCardId)
           if (!target) return fail('Target card not found')
+          if (source !== list) {
+            this._clearArrowsForCard(p.id, sourceZone, target.id)
+            source.splice(source.indexOf(target), 1)
+            Object.assign(target, allocateTableSlot(list, opts.y ?? 0, opts.x ?? -1))
+            list.push(target)
+          }
           target.name = opts.name || target.name
           target.pt = opts.pt || ''
-          target.print = opts.providerId || ''
-          if (target.art != null) {
-            delete target.art
-            target.type = ''
-          }
+          target.print = opts.providerId || target.print
+          target.type = opts.type || ''
+          target.destroyOnZoneChange = opts.destroyOnZoneChange === true
+          delete target.art
           this.record({ kind: 'action', who: p.name, text: `transformed card into ${target.name}` }, 'move')
           this._notify()
           return ok()

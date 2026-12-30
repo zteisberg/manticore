@@ -2486,6 +2486,15 @@ button.action {
   background: #e8c78926;
   color: #ffde9d;
 }
+#contextMenu .ctx-transform {
+  position: sticky;
+  bottom: 0;
+  background: #152b37;
+  color: var(--gold);
+}
+#contextMenu .ctx-transform:is(:hover, :focus-visible) {
+  background: #343937;
+}
 .ctx-item.danger {
   color: #ffa086;
 }

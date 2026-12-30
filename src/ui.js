@@ -96,6 +96,7 @@ import {
   isAltTokenShortcut,
   isConcedeShortcut,
   isCtrlTokenShortcut,
+  isTokenKey,
   tokenButtonShortcut,
 } from './shortcuts.js'
 import { parseCod, serializeCod } from './cod.js'
@@ -2176,6 +2177,10 @@ function inspect(card, img) {
     .filter(Boolean)
     .join('   ·   ')
   el('actions').replaceChildren()
+  if (card.zone === 'related') {
+    d.showModal()
+    return
+  }
   function action(title, fn, tip = '') {
     const b = document.createElement('button')
     b.textContent = title
@@ -2564,7 +2569,22 @@ function editingText(e) {
   return e.isComposing || e.target.isContentEditable || e.target.matches?.('input, textarea, select')
 }
 window.onkeydown = (e) => {
-  if (e.defaultPrevented || document.querySelector('dialog[open]') || editingText(e)) return
+  if (e.defaultPrevented || editingText(e)) return
+  if (
+    !window.trice?.isWeb &&
+    canPlay() &&
+    e.ctrlKey &&
+    e.shiftKey &&
+    !e.altKey &&
+    !e.metaKey &&
+    isTokenKey(e)
+  ) {
+    e.preventDefault()
+    if (e.repeat || menus?.useRelatedMenuShortcut() || document.querySelector('dialog[open]')) return
+    menus?.createRelated(hoveredCard || table?.selected?.()[0])
+    return
+  }
+  if (document.querySelector('dialog[open]')) return
   const key = e.key.toLowerCase()
   // Opt into specific Command chords. Leave Safari's tabs, location bar, reload,
   // bookmarks, search, print, save and system shortcuts alone.
@@ -2883,6 +2903,7 @@ function applyGameSnapshot(next, { reset = false, instant = false } = {}) {
   const last = game
   if (
     inspecting &&
+    inspecting.zone !== 'related' &&
     !(
       (inspecting.zone === 'deck' && next?.players?.[inspecting.side]?.deckTop?.name === inspecting.name) ||
       next?.cards.some(
@@ -3693,6 +3714,7 @@ async function start() {
     spawnLocalToken: (opts = {}) => {
       if (!edit()) return
       if (opts.transformCard) {
+        if (opts.transformCard.zone !== 'stack') opts.transformCard.zone = 'table'
         opts.transformCard.name = opts.name || opts.transformCard.name
         opts.transformCard.pt = opts.pt || ''
         opts.transformCard.print = opts.providerId || opts.transformCard.print || ''

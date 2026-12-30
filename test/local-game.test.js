@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allocateTableSlot, createDemoMatch, createPracticeMatch } from '../src/local-game.js'
+import { allocateTableSlot, createDemoMatch, createPracticeMatch, LocalMatch } from '../src/local-game.js'
 import { liveCardMoves } from '../src/card-moves.js'
 import { cardAnnotation } from '../src/annotation.js'
 import { LAND_ROW } from '../src/land-zone.js'
@@ -289,7 +289,7 @@ test('LocalMatch supports library dump/scry, undoDraw, top-card visibility, flip
   assert.equal(rotated.cards.filter((c) => c.side === 1 && c.zone === 'hand' && c.hidden).length, 7)
 })
 
-test('createMenus exposes full live context menu options in Practice and Demo via LocalMatch', async () => {
+function menuDom(t) {
   const prevWindow = globalThis.window
   const prevDocument = globalThis.document
   const elements = new Map()
@@ -353,122 +353,220 @@ test('createMenus exposes full live context menu options in Practice and Demo vi
     removeEventListener() {},
     trice: {},
   }
-
-  try {
-    for (const match of [createPracticeMatch([sampleDeck()], { seats: 2 }), createDemoMatch(0, 2)]) {
-      let current = match.view()
-      match.onUpdate = () => {
-        current = match.view()
-      }
-      const menus = createMenus({
-        el,
-        toast() {},
-        getGame: () => current,
-        getGameApi: () => match.api,
-        canPlay: () => true,
-        runGameCmd: (p) => p,
-        getTable: () => ({
-          inspect() {},
-          clearSelection() {},
-          setAttachSource() {},
-          picture: () => ({ src: '' }),
-        }),
-        draw() {},
-        tap() {},
-        moveCards() {},
-        playCards() {},
-        isLive: () => true,
-        browse() {},
-        inspect() {},
-      })
-
-      const menuLabels = () =>
-        el('contextMenu')
-          .children.filter((c) => c.tagName === 'BUTTON')
-          .map((b) => b.children[0]?.textContent)
-
-      // Deck menu has full live library options
-      menus.handleTableContext(
-        { uid: 'deck0', zone: 'deck', side: 0, count: current.players[0].deck },
-        50,
-        50,
-      )
-      const deckLabels = menuLabels()
-      for (const expected of [
-        'Draw card',
-        'Draw multiple cards…',
-        'Undo last draw',
-        'Shuffle library',
-        'Mulligan…',
-        'View library',
-        'View top cards…',
-        'View bottom cards…',
-        'Always reveal top card',
-        'Always look at top card',
-        'Top card → Battlefield',
-        'More library moves… ▸',
-      ]) {
-        assert.ok(deckLabels.includes(expected), `${match.mode} deck menu includes "${expected}"`)
-      }
-
-      // Hand menu has full live hand options
-      const handCard = current.cards.find((c) => c.side === 0 && c.zone === 'hand')
-      menus.openCardMenu(handCard, 50, 50)
-      const handLabels = menuLabels()
-      for (const expected of [
-        'Play to Battlefield',
-        'Play Face Down',
-        'Play Tapped',
-        'Reveal to… ▸',
-        'Reveal hand… ▸',
-        'Move to Graveyard',
-        'Move to Exile',
-        'Move to Top of Library',
-        'Move to Bottom of Library',
-      ]) {
-        assert.ok(handLabels.includes(expected), `${match.mode} hand menu includes "${expected}"`)
-      }
-
-      // Play a card onto the battlefield and verify full battlefield context menu
-      await match.api.moveCard(current.gameId, {
-        startPlayerId: 0,
-        startZone: 'hand',
-        cardId: handCard.cardId,
-        targetPlayerId: 0,
-        targetZone: 'table',
-        x: 0,
-        y: 0,
-      })
-      const tableCard = current.cards.find((c) => c.uid === handCard.uid)
-      menus.openCardMenu(tableCard, 50, 50)
-      const tableLabels = menuLabels()
-      for (const expected of [
-        'Tap',
-        'Toggle attacking',
-        'Doesn’t untap',
-        'Flip face down',
-        'Add counter (+1)',
-        'Remove counter (−1)',
-        'Set counters…',
-        'Set P/T…',
-        'Set annotation…',
-        'Attach to card…',
-        'Clone as token',
-        'Return to Hand',
-        'Move to Graveyard',
-        'Move to Exile',
-        'Move to Top of Library',
-        'Move to Bottom of Library',
-      ]) {
-        assert.ok(tableLabels.includes(expected), `${match.mode} table menu includes "${expected}"`)
-      }
-    }
-  } finally {
+  t.after(() => {
     if (prevWindow === undefined) delete globalThis.window
     else globalThis.window = prevWindow
     if (prevDocument === undefined) delete globalThis.document
     else globalThis.document = prevDocument
+  })
+  return el
+}
+
+test('createMenus exposes full live context menu options in Practice and Demo via LocalMatch', async (t) => {
+  const el = menuDom(t)
+  for (const match of [createPracticeMatch([sampleDeck()], { seats: 2 }), createDemoMatch(0, 2)]) {
+    let current = match.view()
+    match.onUpdate = () => {
+      current = match.view()
+    }
+    const menus = createMenus({
+      el,
+      toast() {},
+      getGame: () => current,
+      getGameApi: () => match.api,
+      canPlay: () => true,
+      runGameCmd: (p) => p,
+      getTable: () => ({
+        inspect() {},
+        clearSelection() {},
+        setAttachSource() {},
+        picture: () => ({ src: '' }),
+      }),
+      draw() {},
+      tap() {},
+      moveCards() {},
+      playCards() {},
+      isLive: () => true,
+      browse() {},
+      inspect() {},
+    })
+
+    const menuLabels = () =>
+      el('contextMenu')
+        .children.filter((c) => c.tagName === 'BUTTON')
+        .map((b) => b.children[0]?.textContent)
+
+    // Deck menu has full live library options
+    menus.handleTableContext({ uid: 'deck0', zone: 'deck', side: 0, count: current.players[0].deck }, 50, 50)
+    const deckLabels = menuLabels()
+    for (const expected of [
+      'Draw card',
+      'Draw multiple cards…',
+      'Undo last draw',
+      'Shuffle library',
+      'Mulligan…',
+      'View library',
+      'View top cards…',
+      'View bottom cards…',
+      'Always reveal top card',
+      'Always look at top card',
+      'Top card → Battlefield',
+      'More library moves… ▸',
+    ]) {
+      assert.ok(deckLabels.includes(expected), `${match.mode} deck menu includes "${expected}"`)
+    }
+
+    // Hand menu has full live hand options
+    const handCard = current.cards.find((c) => c.side === 0 && c.zone === 'hand')
+    menus.openCardMenu(handCard, 50, 50)
+    const handLabels = menuLabels()
+    for (const expected of [
+      'Play to Battlefield',
+      'Play Face Down',
+      'Play Tapped',
+      'Reveal to… ▸',
+      'Reveal hand… ▸',
+      'Move to Graveyard',
+      'Move to Exile',
+      'Move to Top of Library',
+      'Move to Bottom of Library',
+    ]) {
+      assert.ok(handLabels.includes(expected), `${match.mode} hand menu includes "${expected}"`)
+    }
+
+    // Play a card onto the battlefield and verify full battlefield context menu
+    await match.api.moveCard(current.gameId, {
+      startPlayerId: 0,
+      startZone: 'hand',
+      cardId: handCard.cardId,
+      targetPlayerId: 0,
+      targetZone: 'table',
+      x: 0,
+      y: 0,
+    })
+    const tableCard = current.cards.find((c) => c.uid === handCard.uid)
+    menus.openCardMenu(tableCard, 50, 50)
+    const tableLabels = menuLabels()
+    for (const expected of [
+      'Tap',
+      'Toggle attacking',
+      'Doesn’t untap',
+      'Flip face down',
+      'Add counter (+1)',
+      'Remove counter (−1)',
+      'Set counters…',
+      'Set P/T…',
+      'Set annotation…',
+      'Attach to card…',
+      'Clone as token',
+      'Return to Hand',
+      'Move to Graveyard',
+      'Move to Exile',
+      'Move to Top of Library',
+      'Move to Bottom of Library',
+    ]) {
+      assert.ok(tableLabels.includes(expected), `${match.mode} table menu includes "${expected}"`)
+    }
   }
+})
+
+test('Transform menu previews and swaps the selected printing, preserving stack and battlefield state', async (t) => {
+  const el = menuDom(t)
+  const match = new LocalMatch()
+  const me = match.addPlayer({ id: 0 })
+  const other = match.addPlayer({ id: 1 })
+  const front = { name: 'Delver of Secrets', pt: '1/1', attach: 'transform' }
+  const back = { name: 'Insectile Aberration', pt: '3/2', attach: 'transform', providerId: 'default' }
+  const token = { name: 'Fly Token', pt: '1/1' }
+  window.trice.relatedCards = async (name) => {
+    if (name === 'Mixed') return [back, token]
+    return name === front.name ? [back] : [front]
+  }
+  let preview
+  const menus = createMenus({
+    el,
+    getGame: () => match.view(),
+    getGameApi: () => match.api,
+    canPlay: () => true,
+    runGameCmd: (p) => p,
+    getTable: () => ({
+      inspect: (card) => {
+        preview = card
+      },
+    }),
+    isLive: () => true,
+  })
+  const buttons = () => el('contextMenu').children.filter((b) => b.tagName === 'BUTTON')
+  const label = (b) => b.children[0].textContent
+  const open = async (card) => {
+    menus.handleTableContext(card, 10, 10)
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  const transform = 'Token: Transform into "3/2 Insectile Aberration"'
+  for (const zone of ['hand', 'table', 'stack', 'grave', 'rfg']) {
+    const source = match._makeCard({
+      ...front,
+      print: 'selected',
+      gx: 6,
+      gy: 1,
+      tapped: true,
+      counters: { 0: 2 },
+    })
+    me.zones[zone].unshift(source)
+    const current = () => match.view().cards.find((c) => c.uid === source.uid)
+    await open(current())
+    assert.equal(label(buttons().at(-1)), transform)
+    buttons()
+      .find((b) => label(b).startsWith('View related cards'))
+      .onclick()
+    buttons()[0].onclick()
+    assert.equal(preview.name, back.name)
+    assert.equal(preview.print, 'selected')
+    assert.equal(current().name, front.name)
+    await open(current())
+    buttons().at(-1).onclick()
+    assert.equal(current().name, back.name)
+    assert.equal(current().pt, back.pt)
+    assert.equal(current().print, 'selected')
+    assert.equal(current().zone, zone === 'stack' ? 'stack' : 'table')
+    if (zone === 'table') {
+      assert.deepEqual([current().gx, current().gy], [6, 1])
+      assert.equal(current().tapped, true)
+      assert.equal(current().counters[0], 2)
+    }
+    await menus.createRelated(current())
+    assert.equal(current().name, front.name)
+  }
+
+  const opponent = match._makeCard(front)
+  opponent.id = me.zones.table[0].id
+  other.zones.table.push(opponent)
+  const count = me.zones.table.length
+  await open(match.view().cards.find((c) => c.uid === opponent.uid))
+  buttons().at(-1).onclick()
+  assert.equal(me.zones.table.length, count + 1)
+  assert.equal(me.zones.table.at(-1).name, back.name)
+  assert.equal(opponent.name, front.name)
+  assert.equal(me.zones.table[0].name, front.name)
+
+  const mixed = match._makeCard({ name: 'Mixed' })
+  me.zones.table.push(mixed)
+  await open(match.view().cards.find((c) => c.uid === mixed.uid))
+  assert.equal(label(buttons().at(-1)), 'All tokens')
+  buttons().at(-1).onclick()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(me.zones.table.at(-1).name, token.name)
+  assert.equal(mixed.name, 'Mixed')
+
+  const card = match.view().cards.find((c) => c.uid === mixed.uid)
+  await open(card)
+  mixed.down = true
+  buttons()
+    .find((b) => label(b) === transform)
+    .onclick()
+  assert.equal(mixed.name, 'Mixed')
+  await open({ ...card, faceDown: true, hidden: true, peeked: true })
+  assert.ok(!buttons().some((b) => label(b) === transform))
 })
 
 test('createOpeningHand reviews each seat once in multi-deck Practice via LocalMatch and stays closed in Demo', async () => {

@@ -1,5 +1,5 @@
 // Context menus, library viewer, prompt helper, and token picker for 3Dtrice.
-import { liveTableCoordsForPlay } from './land-zone.js'
+import { isLandCard, LAND_ROW, liveTableCoordsForPlay } from './land-zone.js'
 import { effectiveCardPt } from './card-stats.js'
 
 function adjustPt(current, dp, dt) {
@@ -28,13 +28,25 @@ function tokenColorCode(raw) {
 
 export function formatRelatedLabel(rel, { own = false, zone = '' } = {}) {
   if (!rel?.name) return ''
-  if (rel.attach === 'transform') return `Transform into ${rel.name}`
   const ptPart = rel.pt ? `${rel.pt} ` : ''
+  if (rel.attach === 'transform') return `Token: Transform into "${ptPart}${rel.name}"`
   const countPart = rel.variableCount ? 'X× ' : rel.count > 1 ? `${rel.count}× ` : ''
   const attachPart = rel.attach === 'attach' && own && zone === 'table' ? ' (attach)' : ''
   const isEmblem = /emblem/i.test(rel.type || rel.name)
   const prefix = isEmblem ? 'Emblem: ' : rel.isToken !== false ? 'Token: ' : 'Related: '
   return `${prefix}${countPart}${ptPart}${rel.name}${attachPart}`
+}
+
+const transformZones = new Set(['table', 'stack', 'hand', 'grave', 'rfg'])
+
+// Cockatrice's "All tokens" excludes transformations and attachments when there
+// is a choice. A single relation is itself the default action, even for a DFC.
+function defaultRelations(list) {
+  if (list.length <= 1) return list
+  const tokens = list.filter((rel) => !rel.attach)
+  const included = tokens.filter((rel) => !rel.exclude)
+  if (included.length === 1) return included
+  return (included.length ? included : tokens).filter((rel) => !rel.variableCount)
 }
 
 export function createMenus({
@@ -66,6 +78,7 @@ export function createMenus({
   const gameApi = () => getGameApi?.() || window.trice?.game
   const menuEl = el('contextMenu')
   let menuOpen = false
+  let relatedShortcut = null
   let menuSeq = 0
   let pendingMenuSeq = 0
   let pendingAttach = null // card being attached to another battlefield card
@@ -80,6 +93,7 @@ export function createMenus({
     pendingMenuSeq++
     if (!menuOpen) return
     menuOpen = false
+    relatedShortcut = null
     menuSeq++
     try {
       if (menuEl.matches(':popover-open')) menuEl.hidePopover()
@@ -106,9 +120,11 @@ export function createMenus({
         const b = document.createElement('button')
         b.type = 'button'
         b.className = 'ctx-item' + (item.danger ? ' danger' : '')
+        if (item.transform) b.className += ' ctx-transform'
         b.disabled = Boolean(item.disabled)
         b.append(document.createTextNode(item.label))
         if (item.shortcut) {
+          if (item.shortcut === 'Ctrl+Shift+T') relatedShortcut = b
           const k = document.createElement('kbd')
           k.textContent = item.shortcut
           b.append(k)
@@ -924,7 +940,8 @@ export function createMenus({
     const req = Promise.resolve()
       .then(() => window.trice.relatedCards(clean))
       .then((res) => {
-        const list = Array.isArray(res) ? res : []
+        const list = Array.isArray(res) ? res.filter((rel) => rel?.name) : []
+        if (!list.length) return list
         if (relatedCache.size >= 500) {
           const oldest = relatedCache.keys().next().value
           if (oldest !== undefined) relatedCache.delete(oldest)
@@ -945,31 +962,48 @@ export function createMenus({
     if (!rel?.name) return
 
     if (rel.attach === 'transform') {
-      if (!own || card.zone !== 'table') return
+      if (!transformZones.has(card.zone)) return
+      const providerId = card.print || rel.providerId || ''
       if (canPlay()) {
+        // Servatrice looks up the target in the sender's zones. Never send
+        // another player's id, even if their card has the same number.
+        const current = game.cards.find((c) => c.uid === card.uid)
+        if (
+          !current ||
+          current.hidden ||
+          current.faceDown ||
+          current.name !== card.name ||
+          current.zone !== card.zone ||
+          current.ownerId !== card.ownerId ||
+          current.cardId !== card.cardId ||
+          (current.ownerId === game.meId) !== own
+        )
+          return
         await runGameCmd(
           gameApi().createToken(game.gameId, {
             name: rel.name,
+            wireName: rel.wireName,
             pt: rel.pt || '',
+            type: rel.type,
             color: tokenColorCode(rel.colors),
-            providerId: rel.providerId || '',
+            providerId,
             destroyOnZoneChange: false,
-            targetZone: 'table',
-            targetCardId: card.cardId,
-            targetMode: 1,
+            zone: own && card.zone === 'stack' ? 'stack' : 'table',
+            y: isLandCard(rel) ? LAND_ROW : rel.pt || /\bcreature\b/i.test(rel.type) ? 0 : 1,
+            ...(own ? { targetZone: card.zone, targetCardId: card.cardId, targetMode: 1 } : {}),
           }),
-          `Transformed into ${rel.name}`,
+          own ? `Transformed into ${rel.name}` : `Created ${rel.name}`,
         )
         return
       }
       if (!game.interactive && spawnLocalToken) {
         spawnLocalToken({
-          transformCard: card,
+          transformCard: own ? card : null,
           name: rel.name,
           pt: rel.pt || '',
-          providerId: rel.providerId || '',
+          providerId,
         })
-        toast(`Transformed into ${rel.name}`)
+        toast(own ? `Transformed into ${rel.name}` : `Created ${rel.name}`)
       }
       return
     }
@@ -1028,20 +1062,55 @@ export function createMenus({
     }
   }
 
-  function buildRelatedMenuItems(card, relatedList, { own }) {
-    if (!Array.isArray(relatedList) || !relatedList.length) return []
-    const out = []
-    for (const rel of relatedList) {
-      if (!rel?.name) continue
-      if (rel.attach === 'transform' && (!own || card.zone !== 'table')) continue
-      const label = formatRelatedLabel(rel, { own, zone: card.zone })
-      if (!label) continue
+  async function createRelated(card) {
+    if (!canPlay() || !card?.name || card.hidden || card.faceDown || !transformZones.has(card.zone)) return
+    const game = getGame()
+    const own = card.ownerId === game.meId
+    const list = await fetchRelatedCards(card.name)
+    for (const rel of defaultRelations(list)) {
+      if (!canPlay() || getGame().gameId !== game.gameId) return
+      await triggerRelatedAction(card, rel, { own })
+    }
+  }
+
+  function buildRelatedMenuItems(card, list, own, x, y) {
+    if (!list.length) return []
+    const out = [
+      'sep',
+      {
+        label: 'View related cards ▸',
+        onClick: () =>
+          showContextMenu(x, y, [
+            { header: 'View related cards' },
+            ...list.map((rel) => ({
+              label: rel.name,
+              onClick: () =>
+                getTable().inspect({
+                  zone: 'related',
+                  name: rel.name,
+                  type: rel.type,
+                  pt: rel.pt,
+                  print: (rel.attach === 'transform' && card.print) || rel.providerId || '',
+                }),
+            })),
+          ]),
+      },
+    ]
+    if (!transformZones.has(card.zone)) return out
+    out.push('sep')
+    const shortcut = window.trice?.isWeb ? undefined : 'Ctrl+Shift+T'
+    for (const rel of list) {
       out.push({
-        label,
+        label: formatRelatedLabel(rel, { own, zone: card.zone }),
+        transform: rel.attach === 'transform',
+        shortcut: list.length === 1 ? shortcut : undefined,
         onClick: () => triggerRelatedAction(card, rel, { own }),
       })
     }
-    return out.length ? ['sep', ...out] : []
+    if (list.length > 1 && defaultRelations(list).length) {
+      out.push({ label: 'All tokens', shortcut, onClick: () => createRelated(card) })
+    }
+    return out
   }
 
   function showCardMenuWithRelated(card, x, y, items, { own, allowRelated }) {
@@ -1051,7 +1120,7 @@ export function createMenus({
     }
     const key = card.name.trim().toLowerCase()
     if (relatedCache.has(key)) {
-      const extra = buildRelatedMenuItems(card, relatedCache.get(key), { own })
+      const extra = buildRelatedMenuItems(card, relatedCache.get(key), own, x, y)
       showContextMenu(x, y, [...items, ...extra])
       return
     }
@@ -1064,13 +1133,13 @@ export function createMenus({
     ]).then((res) => {
       if (openId !== pendingMenuSeq) return
       if (res.ready) {
-        const extra = buildRelatedMenuItems(card, res.list, { own })
+        const extra = buildRelatedMenuItems(card, res.list, own, x, y)
         showContextMenu(x, y, [...items, ...extra])
         return
       }
       const seq = showContextMenu(x, y, items)
       req.then((list) => {
-        const extra = buildRelatedMenuItems(card, list, { own })
+        const extra = buildRelatedMenuItems(card, list, own, x, y)
         appendContextMenuItems(seq, extra, x, y)
       })
     })
@@ -1361,7 +1430,7 @@ export function createMenus({
 
   function openDeckCardMenu(c, x, y) {
     const stackLabel = getGame().commander ? 'Command Zone' : 'Stack'
-    showContextMenu(x, y, [
+    const items = [
       { header: c.name || 'Library card' },
       { label: 'Play to Battlefield', onClick: () => moveFromDeckView(c, 'table') },
       ...boardItems(x, y, 0, (_side, player) => moveFromDeckView(c, 'table', { targetPlayerId: player.id })),
@@ -1374,7 +1443,8 @@ export function createMenus({
       { label: 'Move to commander reserve', onClick: () => moveFromDeckView(c, 'sb') },
       { label: 'Move to Top of Library', onClick: () => moveFromDeckView(c, 'deck', { x: 0 }) },
       { label: 'Move to Bottom of Library', onClick: () => moveFromDeckView(c, 'deck', { x: -1 }) },
-    ])
+    ]
+    showCardMenuWithRelated({ ...c, zone: 'deck' }, x, y, items, { own: true, allowRelated: true })
   }
 
   el('deckViewFilter').oninput = () => renderDeckView()
@@ -1628,7 +1698,7 @@ export function createMenus({
         { label: 'Move top card to Bottom of Library', onClick: () => moveCardCmd(top, 'deck', { x: -1 }) },
       )
     }
-    showCardMenuWithRelated(card, x, y, items, { own: true, allowRelated: true })
+    showCardMenuWithRelated(top || card, x, y, items, { own, allowRelated: canPlay() })
   }
 
   function handSortMenuItems() {
@@ -2239,6 +2309,12 @@ export function createMenus({
     openDeckView,
     openTokenDialog,
     cloneCardAsToken,
+    createRelated,
+    useRelatedMenuShortcut() {
+      if (!menuOpen) return false
+      relatedShortcut?.click()
+      return true
+    },
     moveTopOfDeck,
     toggleTopCardMode,
     peekCard,
